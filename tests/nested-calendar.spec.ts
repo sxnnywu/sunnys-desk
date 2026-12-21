@@ -10,9 +10,26 @@ const dayList = (page: Page) =>
 const monday = (page: Page) =>
   page.locator('[data-block-id="wind-2027-03-01"]');
 
-async function sample(page: Page, wind = 1380, bed = 1440) {
+async function sample(
+  page: Page,
+  wind = 1380,
+  bed = 1440,
+  hourHeight?: number,
+) {
   const empty: RoutineData = {
-    items: [],
+    items: hourHeight
+      ? [
+          {
+            id: "dinner",
+            title: "Dinner",
+            kind: "event",
+            category: "Social",
+            date,
+            start: 1320,
+            end: 1380,
+          },
+        ]
+      : [],
     boundaries: [{ date, wind, bed }],
     series: [],
   };
@@ -27,16 +44,71 @@ async function sample(page: Page, wind = 1380, bed = 1440) {
     page.getByRole("button", { name: "Desk settings", exact: true }),
   ).toBeVisible();
   await page.evaluate(
-    ({ key, data }) => {
+    ({ key, data, hourHeight }) => {
       const doc = JSON.parse(localStorage.getItem(key)!);
       Object.assign(doc.data, data);
+      if (hourHeight)
+        Object.assign(doc.prefs.look, {
+          hourHeight,
+          calendarText: 11,
+          fitCalendar: false,
+        });
       localStorage.setItem(key, JSON.stringify(doc));
     },
-    { key, data },
+    { key, data, hourHeight },
   );
   await page.reload();
   await expect(dayList(page)).toBeVisible();
 }
+
+test("a short Week block shows full names in order with no overlapping native tooltips", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1560, height: 950 });
+  await sample(page, 1380, 1440, 44);
+  const block = monday(page);
+  const dinner = page.locator('[data-block-id="dinner"]');
+  await expect(dinner).toHaveAccessibleDescription(/10:00 PM.*11:00 PM/);
+  await expect(dinner).not.toHaveAttribute("title");
+  await expect(block.locator("[title]")).toHaveCount(0);
+  const names = block.locator(".nr-name");
+  await expect(names).toHaveText(["Journalling", "Reading"]);
+  await expect(names.first()).toBeVisible();
+  await expect(names.last()).toBeVisible();
+  const labels = await names.evaluateAll((rows) =>
+    rows.map((row) => ({
+      top: row.getBoundingClientRect().top,
+      bottom: row.getBoundingClientRect().bottom,
+      clipped: row.scrollWidth > row.clientWidth,
+    })),
+  );
+  expect(labels[0].bottom).toBeLessThanOrEqual(labels[1].top);
+  expect(labels.some((row) => row.clipped)).toBe(false);
+  await block.getByRole("checkbox", { name: /Complete Reading/ }).click();
+  await expect(
+    dayList(page).getByRole("checkbox", { name: /Reading/ }),
+  ).toBeChecked();
+  await expect(
+    dayList(page).getByRole("checkbox", { name: /Journalling/ }),
+  ).not.toBeChecked();
+});
+
+test("the smallest Week zoom opens a readable checklist in one click", async ({
+  page,
+}) => {
+  await sample(page, 1380, 1440, 32);
+  const parent = monday(page).getByRole("button", { name: /Open Wind down/ });
+  await expect(parent).toContainText("2 activities");
+  await expect(monday(page).getByRole("checkbox")).toHaveCount(0);
+  await parent.click();
+  const list = page
+    .getByRole("dialog")
+    .getByRole("group", { name: "Wind-down sessions" });
+  await expect(
+    list.getByRole("checkbox", { name: /Journalling/ }),
+  ).toBeVisible();
+  await expect(list.getByRole("checkbox", { name: /Reading/ })).toBeVisible();
+});
 
 test("the side panel blocks unrelated tasks inside the parent, even with no end time", async ({
   page,

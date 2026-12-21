@@ -81,8 +81,7 @@
   flex: none;
   align-self: flex-start;
 }
-.nr-list .nr-session,
-.nr-week .nr-session {
+.nr-list .nr-session {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -96,19 +95,16 @@
   font-weight: 520;
   color: var(--ink);
 }
-.nr-list .nr-session:disabled,
-.nr-week .nr-session:disabled {
+.nr-list .nr-session:disabled {
   opacity: 1;
 }
-.nr-list .nr-session:not(:disabled):hover,
-.nr-week .nr-session:not(:disabled):hover {
+.nr-list .nr-session:not(:disabled):hover {
   background-color: var(--tint);
 }
 .nr-session .nr-name {
   overflow-wrap: anywhere;
 }
-.nr-list .nr-session .nr-check,
-.nr-week .nr-session .nr-check {
+.nr-list .nr-session .nr-check {
   display: grid;
   place-content: center;
   width: 15px;
@@ -118,7 +114,7 @@
   background: var(--paper);
   color: transparent;
 }
-.nr-session[aria-checked="true"] .nr-check {
+.nr-list .nr-session[aria-checked="true"] .nr-check {
   background: var(--edge);
   color: var(--paper);
 }
@@ -136,21 +132,44 @@
   }
 }
 
-/* Week cells also cover the small phone layout and custom calendar zoom.
-   Give each session a share of the space, then scale to its own cell. */
-.calendar .block-event.nr-week.routine {
+/* One block on the grid. The title and each activity have their own
+   target. When they don't fit, the title opens the full checklist. */
+.calendar .block-event.routine.nr-week {
   container: nested-week / size;
-  justify-content: start;
+  --routine-hue: #a18bd3;
+  --routine-ink: color-mix(in srgb, var(--routine-hue) 27%, var(--ink));
+  background: color-mix(in srgb, var(--routine-hue) 15%, var(--paper));
+  color: var(--routine-ink);
+  font: 460 min(12px, var(--calendar-text, 11px))/1.1 var(--sans);
+  letter-spacing: -0.01em;
   padding: 0;
-  background: color-mix(in srgb, var(--edge) 14%, var(--paper));
-  color: var(--ink);
-  font: 560 min(11px, var(--calendar-text, 11px))/1.15 var(--sans);
+  border: 0;
+}
+.calendar .block-event.nr-week:has([data-parent="screen-free-morning"]) {
+  --routine-hue: #e5a55a;
+}
+.calendar .block-event.nr-week:is(:hover, .linked) {
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--routine-hue) 42%, transparent);
+}
+.nr-stack {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1px, calc(10cqh - 3px), 5px) 3px;
 }
 .nr-week .nr-open {
-  width: 100%;
   display: flex;
-  padding: 2px 4px;
+  flex: var(--heading, 1);
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100%;
+  padding: 0 3px;
+  gap: 2px;
   text-align: left;
+  min-height: 0;
 }
 .nr-week .nr-open::before {
   content: "";
@@ -160,127 +179,188 @@
 .nr-week button:focus-visible {
   outline-offset: -2px;
 }
-.nr-open .nr-heading {
+.calendar .nr-stack span {
+  white-space: nowrap;
+  font-weight: inherit;
+}
+.nr-week .nr-heading {
   display: flex;
   align-items: center;
   width: 100%;
-  gap: 3px;
-  height: 13px;
+  gap: 4px;
 }
-.nr-heading b {
+.calendar .nr-stack .nr-heading {
+  font-weight: 650;
+}
+.calendar .nr-stack svg {
+  position: static;
+  flex: none;
+  color: color-mix(in srgb, var(--routine-hue) 72%, var(--ink));
+}
+.calendar .nr-stack .nr-warning {
+  margin-left: auto;
   color: var(--alert);
 }
-.nr-heading .nr-short,
-.nr-week .nr-heading svg,
-.nr-week .nr-initial {
+.nr-week .nr-hint {
+  display: var(--fallback, block);
+  color: color-mix(in srgb, var(--routine-ink) 80%, transparent);
+}
+.nr-week .nr-at {
   display: none;
 }
-.nr-heading .nr-progress {
-  margin-left: auto;
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: 10px;
+@container nested-week (height < 28px) or (width < 60px) {
+  .nr-week .nr-hint {
+    display: none;
+  }
 }
-.nr-slots {
-  position: absolute;
-  inset: 16px 2px 2px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  pointer-events: none;
+@container nested-week (width < 88px) {
+  .nr-week .nr-stack {
+    padding-inline: 1px;
+    font-size: min(1em, 13.5cqw);
+  }
+  .calendar .nr-stack .nr-heading svg:first-child {
+    display: none;
+  }
 }
-.nr-cell {
-  container: session / size;
+@container nested-week (width < 60px) {
+  .nr-week .nr-heading {
+    justify-content: center;
+  }
+  .nr-week .nr-title {
+    display: none;
+  }
+  .calendar .nr-stack .nr-heading svg:first-child {
+    display: block;
+  }
+}
+
+/* Leave space for a heading and at least a line of text per activity. */
+@container nested-week (width >= 74px) and (height >= 29px) {
+  .nr-stack[data-rows="1"] {
+    --checklist: flex;
+    --fallback: none;
+    --heading: 0 0 clamp(14px, 32cqh, 21px);
+  }
+}
+@container nested-week (width >= 74px) and (height >= 39px) {
+  .nr-stack[data-rows="2"] {
+    --checklist: flex;
+    --fallback: none;
+    --heading: 0 0 clamp(13px, 32cqh, 21px);
+  }
+}
+@container nested-week (width >= 74px) and (height >= 56px) {
+  .nr-stack[data-rows="3"] {
+    --checklist: flex;
+    --fallback: none;
+    --heading: 0 0 16px;
+  }
+}
+@container nested-week (width >= 74px) and (height >= 74px) {
+  .nr-stack[data-rows="4"] {
+    --checklist: flex;
+    --fallback: none;
+    --heading: 0 0 17px;
+  }
+}
+.nr-stack .nr-slots {
+  display: var(--checklist, none);
   flex: 1;
   min-height: 0;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--edge) 23%, var(--paper));
-  border-radius: 3px;
+  flex-direction: column;
+}
+.nr-week .nr-cell {
+  flex: 1;
+  min-height: 0;
+  container: activity / size;
+  pointer-events: none;
 }
 .nr-week .nr-session {
-  grid-template-columns: auto minmax(0, 1fr);
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
   height: 100%;
+  gap: 5px;
   padding: 0 3px;
-  gap: 4px;
-  font-size: min(11px, var(--calendar-text, 11px));
-  border-radius: inherit;
-}
-.nr-week .nr-session .nr-check {
-  width: 11px;
-  height: 11px;
   border-radius: 3px;
+  font-size: min(11px, 1em, 88cqh);
+  color: color-mix(in srgb, var(--routine-ink) 87%, transparent);
 }
-.calendar .nr-week .nr-session svg {
-  position: static;
-  width: 10px;
-  height: 10px;
+.nr-week .nr-session:disabled {
+  opacity: 1;
+  pointer-events: none;
 }
-@container nested-week (width < 84px) {
-  .nr-heading .nr-title {
-    display: none;
-  }
-  .nr-heading .nr-short {
-    display: block;
-  }
-}
-@container nested-week (width < 48px) {
-  .nr-heading .nr-short {
-    display: none;
-  }
-  .calendar .nr-week .nr-heading svg {
-    display: block;
-    position: static;
-  }
-}
-@container nested-week (width < 70px) {
-  .nr-heading .nr-progress {
-    display: none;
-  }
-}
-@container nested-week (height < 44px) {
-  .nr-slots {
-    flex-direction: row;
-  }
-}
-@container session (width < 52px) or (height < 14px) {
-  .nr-week .nr-session {
-    display: flex;
-    justify-content: center;
-    gap: 2px;
-    font-size: 9px;
-    line-height: 1;
-  }
-  .nr-week .nr-session .nr-name {
-    display: none;
-  }
-  .nr-week .nr-initial {
-    display: block;
-  }
-}
-@container session (height < 10px) or (width < 24px) {
-  .nr-week .nr-session {
-    display: none;
-  }
-}
-@container session (height >= 14px) and (width >= 38px) {
-  .nr-week .nr-session:not(:disabled) {
-    pointer-events: auto;
-  }
-}
+/* On touch screens small rows open the full-size checklist. */
 @media (pointer: coarse) {
-  @container session (height < 32px) {
-    .nr-week .nr-session:not(:disabled) {
+  @container activity (height < 32px) {
+    .nr-week .nr-session {
       pointer-events: none;
     }
+  }
+}
+.nr-week .nr-session:not(:disabled):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--routine-hue) 18%, transparent);
+  color: var(--ink);
+}
+.nr-week .nr-check {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 10px;
+  flex: none;
+}
+.nr-week .nr-check::before {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--edge) 78%, var(--routine-hue));
+}
+.calendar .nr-week .nr-check svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  color: currentColor;
+}
+.nr-week .nr-session[aria-checked="true"] .nr-check::before {
+  opacity: 0;
+}
+.calendar .nr-week .nr-session[aria-checked="true"] .nr-check svg {
+  opacity: 1;
+}
+.nr-week
+  .nr-session[aria-checked="false"]:is(:enabled:hover, :focus-visible)
+  .nr-check::before {
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--routine-ink);
+  scale: 1.4;
+}
+@container nested-week (width >= 152px) {
+  .nr-week .nr-at {
+    display: block;
+    margin-left: auto;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.92em;
+    color: var(--muted);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .nr-session,
   .nr-session .nr-check,
-  .nr-session .nr-name {
+  .nr-session .nr-name,
+  .nr-week .nr-check::before,
+  .nr-week .nr-check svg {
     transition:
       color 140ms ease,
       background-color 140ms ease,
-      text-decoration-color 140ms ease;
+      text-decoration-color 140ms ease,
+      scale 120ms ease,
+      box-shadow 120ms ease,
+      opacity 120ms ease;
   }
 }

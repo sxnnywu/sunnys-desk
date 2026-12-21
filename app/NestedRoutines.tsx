@@ -90,19 +90,26 @@ function Session({
         .join(" · ")}
       aria-checked={done}
       disabled={!toggle || future}
-      title={child.title + " · " + child.category + " · " + info}
+      title={
+        weekDate
+          ? undefined
+          : child.title + " · " + child.category + " · " + info
+      }
       onClick={() => toggle?.(child.id)}
     >
       <span className="nr-check">
         <Check size={12} strokeWidth={3} aria-hidden />
       </span>
       <span className="nr-name">{child.title}</span>
-      {weekDate && (
-        <span className="nr-initial" aria-hidden>
-          {Array.from(child.title)[0]}
-        </span>
+      {weekDate ? (
+        child.start !== null && (
+          <span className="nr-at" aria-hidden>
+            {time(child.start)}
+          </span>
+        )
+      ) : (
+        <span className="nr-details">{info}</span>
       )}
-      {!weekDate && <span className="nr-details">{info}</span>}
     </button>
   );
 }
@@ -171,6 +178,17 @@ export function NestedWeek({
   toggle?: Toggle;
 }) {
   const rows = visibleChildren(group, item);
+  const count = group.children.length;
+  const done = group.children.filter((c) => c.status === "completed").length;
+  const hint = group.issue
+    ? "Check timing"
+    : done === count
+      ? "All done"
+      : done
+        ? done + " of " + count + " done"
+        : rows.length === 1
+          ? rows[0].title
+          : count + " activities";
   const summary = [
     item.title + " · " + time(item.start!) + " – " + time(item.end!),
     progress(group) + " done",
@@ -180,26 +198,30 @@ export function NestedWeek({
     .filter(Boolean)
     .join("\n");
   return (
-    <>
+    <div
+      className="nr-stack"
+      data-rows={rows.length}
+      data-parent={group.parent}
+    >
       <button
         className="nr-open"
         type="button"
         aria-label={"Open " + item.title + " on " + label(item.date)}
         aria-description={summary}
-        title={summary}
         onClick={open}
       >
         <span className="nr-heading">
-          {(group.issue || warnings) && <b>!</b>}
           {group.parent === "wind-down" ? (
-            <Moon size={12} aria-hidden />
+            <Moon size={11} aria-hidden />
           ) : (
-            <Sunrise size={12} aria-hidden />
+            <Sunrise size={11} aria-hidden />
           )}
           <span className="nr-title">{item.title}</span>
-          <span className="nr-short">{item.short || item.title}</span>
-          <span className="nr-progress">{progress(group)}</span>
+          {(group.issue || warnings) && (
+            <CircleAlert className="nr-warning" size={11} aria-hidden />
+          )}
         </span>
+        <span className="nr-hint">{hint}</span>
       </button>
       <div className="nr-slots">
         {rows.map((child) => (
@@ -213,6 +235,6 @@ export function NestedWeek({
           </div>
         ))}
       </div>
-    </>
+    </div>
   );
 }

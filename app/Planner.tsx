@@ -675,8 +675,14 @@ export function Calendar({ p }: { p: Props }) {
       week.map((date) => {
         const day = dayItems(p.items, date).filter((i) => i.start !== null);
         const visible = day.filter((i) => displayEnd(i, day) > first * 60);
+        // Browser tooltips open below the pointer and can cover the next
+        // block's checklist. Keep the time in its accessible description.
+        const checklists = visible.filter((i) => i.nesting?.children.length);
         return calendarBlocks(visible, first * 60, day).map((block) => ({
           ...block,
+          nearChecklist: checklists.some(
+            (i) => i.start! <= block.end + 15 && i.end! > block.start,
+          ),
           warning: !block.open && conflicts(day, block.item).length > 0,
         }));
       }),
@@ -926,16 +932,19 @@ export function Calendar({ p }: { p: Props }) {
                       data-completed={!!item.completed || undefined}
                       data-cat={item.category}
                       title={
-                        item.title +
-                        " · " +
-                        range +
-                        (item.routineKey ? " · Flexible routine" : "")
+                        block.nearChecklist
+                          ? undefined
+                          : item.title +
+                            " · " +
+                            range +
+                            (item.routineKey ? " · Flexible routine" : "")
                       }
                       aria-label={"Open " + item.title + " on " + label(date)}
                       aria-description={
                         item.category +
                         " · " +
                         range +
+                        (item.routineKey ? " · Flexible routine" : "") +
                         (open
                           ? " · No end time"
                           : item.end === null
