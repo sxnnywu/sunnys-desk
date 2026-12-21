@@ -1,0 +1,36 @@
+lib/googleCalendar.ts
+  s_1ca5bca6081975::t_7dbe0beb3554e5 4-10,185-189,196-202,211-213,219,228-237,248-253,268-273,342
+  s_1ca5bca6081975::t_12bf9544fe019e 14,193-195,263,277,343-344
+tests/google-calendar.spec.ts
+  s_1ca5bca6081975::t_7dbe0beb3554e5 155-157
+  s_1ca5bca6081975::t_970b76abe8b232 158-161
+lib/googleCalendar.test.ts
+  s_1ca5bca6081975::t_9d313e60c52d29 287,292
+  s_1ca5bca6081975::t_7dbe0beb3554e5 180-208
+app/GoogleCalendar.tsx
+  s_1ca5bca6081975::t_046ff40d5fa840 57,206,224,226,419,728-730,737-738,744
+  s_1ca5bca6081975::t_7dbe0beb3554e5 207-210,522-523,577-579,731-736,739-743,781
+  s_1ca5bca6081975::t_d0fa5ec5fa7207 745
+lib/deskFormat.ts
+  s_1ca5bca6081975::t_7dbe0beb3554e5 98-99
+docs/google-calendar.md
+  s_1ca5bca6081975::t_e21eaf593caa78 14
+lib/googleCalendarSync.ts
+  s_1ca5bca6081975::t_b9d3e79a568a21 70,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7923eaa7d5df4603e741df67461e53ebe8bc4ea3",
+  "prompts": {},
+  "sessions": {
+    "s_1ca5bca6081975": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a296b7-f831-70d1-9123-eb482de0dff3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Sunny Wu <163035570+sxnnywu@users.noreply.github.com>"
+    }
+  }
+}
