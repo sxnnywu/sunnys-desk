@@ -1,4 +1,5 @@
 import { addDays, monday, TODAY, type Item } from "./planner.ts";
+import { withRoutines, type Boundary } from "./boundaries.ts";
 
 export type RepeatRule = {
   frequency: "daily" | "weekdays" | "weekly" | "monthly";
@@ -274,6 +275,19 @@ export function materialize(
     }
   }
   return added.length ? [...items, ...added] : items;
+}
+
+// Use the same week, individual exceptions and protected routines when a
+// date is opened in the browser or requested through a planner read.
+export function itemsOn(
+  data: { items: Item[]; series: Series[]; boundaries: Boundary[] },
+  date: string,
+) {
+  return withRoutines(
+    materialize(data.items, data.series, date),
+    date,
+    data.boundaries,
+  );
 }
 
 function standalone(item: Item): Item {

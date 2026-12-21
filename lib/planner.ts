@@ -175,13 +175,27 @@ export function conflicts(items: Item[], item: Item): Item[] {
   });
 }
 
-export function capacity(items: Item[], date: string) {
+// Credit the full placed portion, even when it falls during wind-down.
+export function unplacedMinutes(item: Item, end: number | null, today = TODAY) {
+  if (item.kind !== "flex" || item.completed || item.date < today) return 0;
+  const placed =
+    item.start !== null && end !== null ? Math.max(0, end - item.start) : 0;
+  if (item.minutes === undefined && !placed) return null;
+  return Math.max(0, (item.minutes ?? 0) - placed);
+}
+
+export function capacity(
+  items: Item[],
+  date: string,
+  clock: DeskClock = { today: TODAY, now: NOW },
+) {
   const day = dayItems(items, date);
   const until =
     day.find((item) => item.id === "wind-" + date)?.start ?? 23 * 60;
   const morningEnd =
     day.find((item) => item.id === "morning-" + date)?.end ?? 8 * 60;
-  const from = date < TODAY ? 1440 : date === TODAY ? NOW : morningEnd;
+  const from =
+    date < clock.today ? 1440 : date === clock.today ? clock.now : morningEnd;
   const gaps: Interval[] = [];
   let cursor = from;
   let reserved = 0;
@@ -189,12 +203,9 @@ export function capacity(items: Item[], date: string) {
 
   for (const item of day) {
     const span = interval(item, day);
-    if (item.kind === "flex" && !item.completed && date >= TODAY) {
-      // Credit the full placed portion, even when it falls during wind-down.
-      const placed = span ? span.end - span.start : 0;
-      if (item.minutes === undefined && !placed) uncertain = true;
-      reserved += Math.max(0, (item.minutes ?? 0) - placed);
-    }
+    const remaining = unplacedMinutes(item, span?.end ?? null, clock.today);
+    if (remaining === null) uncertain = true;
+    else reserved += remaining;
     if (!span) {
       if (
         (item.start !== null || item.end !== null) &&

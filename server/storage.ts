@@ -6,20 +6,24 @@ import {
   openSync,
   closeSync,
   unlinkSync,
+  existsSync,
 } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { localFolder } from "./access";
 
-const object = "workspace/desk.json";
+type Store = "desk" | "connections";
 export type Stored = { document: unknown; version: string };
-function localRead(dir: string): Stored {
-  return JSON.parse(readFileSync(join(dir, "desk.json"), "utf8"));
+function localRead(dir: string, name: Store): Stored {
+  const path = join(dir, name + ".json");
+  if (name === "connections" && !existsSync(path))
+    return { document: null, version: "empty" };
+  return JSON.parse(readFileSync(path, "utf8"));
 }
-export async function readDesk(forUpdate = false) {
+async function readStore(name: Store, forUpdate = false) {
   const folder = localFolder();
-  if (folder) return { record: localRead(folder), etag: undefined };
-  const entry = await get(object, {
+  if (folder) return { record: localRead(folder, name), etag: undefined };
+  const entry = await get(`workspace/${name}.json`, {
     access: "private",
     useCache: false,
     // Compressed responses can carry a weak ETag. A conditional write
@@ -34,12 +38,15 @@ export async function readDesk(forUpdate = false) {
     etag: entry.blob.etag,
   };
 }
-export async function updateDesk(document: unknown, expected: string) {
+async function updateStore(name: Store, document: unknown, expected: string) {
   const folder = localFolder();
   const next = { version: randomUUID(), document };
   const raw = JSON.stringify(next);
   if (folder) {
-    const lock = join(folder, "saving.lock");
+    const lock = join(
+      folder,
+      name === "desk" ? "saving.lock" : "connections.lock",
+    );
     let fd;
     try {
       fd = openSync(lock, "wx", 0o600);
@@ -48,24 +55,25 @@ export async function updateDesk(document: unknown, expected: string) {
       throw error;
     }
     try {
-      const previous = localRead(folder);
+      const previous = localRead(folder, name);
       if (previous.version !== expected) return null;
-      const path = join(folder, "desk.json");
+      const path = join(folder, name + ".json");
       const temp = join(folder, next.version + ".tmp");
       writeFileSync(temp, raw, { mode: 0o600, flag: "wx", flush: true });
-      writeFileSync(join(folder, "previous.json"), JSON.stringify(previous), {
-        mode: 0o600,
-      });
+      if (name === "desk")
+        writeFileSync(join(folder, "previous.json"), JSON.stringify(previous), {
+          mode: 0o600,
+        });
       renameSync(temp, path);
     } finally {
       closeSync(fd);
       unlinkSync(lock);
     }
   } else {
-    const { record, etag } = await readDesk(true);
+    const { record, etag } = await readStore(name, true);
     if (record.version !== expected) return null;
     try {
-      await put(object, raw, {
+      await put(`workspace/${name}.json`, raw, {
         access: "private",
         contentType: "application/json",
         addRandomSuffix: false,
@@ -76,7 +84,7 @@ export async function updateDesk(document: unknown, expected: string) {
     } catch (error) {
       if (
         error instanceof BlobPreconditionFailedError ||
-        (!etag && (await readDesk()).record.version !== expected)
+        (!etag && (await readStore(name)).record.version !== expected)
       )
         return null;
       throw error;
@@ -84,3 +92,11 @@ export async function updateDesk(document: unknown, expected: string) {
   }
   return next.version;
 }
+
+// Grants live outside desk snapshots so restoring a backup cannot restore access.
+export const readDesk = () => readStore("desk");
+export const updateDesk = (document: unknown, expected: string) =>
+  updateStore("desk", document, expected);
+export const readConnections = () => readStore("connections");
+export const updateConnections = (document: unknown, expected: string) =>
+  updateStore("connections", document, expected);

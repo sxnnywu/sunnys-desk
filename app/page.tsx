@@ -29,6 +29,7 @@ import {
   Monitor,
   LockKeyhole,
   CalendarClock,
+  Plug,
 } from "lucide-react";
 import {
   seed,
@@ -45,14 +46,13 @@ import {
 import {
   applyBoundary,
   existingBoundaries,
-  withRoutines,
   type Boundary,
 } from "../lib/boundaries";
 import {
   changeRepeat,
   fillCatchUp,
   isExpired,
-  materialize,
+  itemsOn,
   pausedItems,
   saveRepeat,
   type Series,
@@ -78,7 +78,12 @@ import {
   type ThemeId,
 } from "./themes";
 import Planner from "./Layouts";
-import { filteredRows, type View, type Panel, type Filter } from "./Planner";
+import {
+  filteredRows,
+  type View,
+  type Panel as PlannerPanel,
+  type Filter,
+} from "./Planner";
 import type { ExtrasData } from "./Extras";
 import { type Activity, sampleLogs } from "../lib/logs";
 import EditItem, { type EditorFields } from "./EditItem";
@@ -100,6 +105,9 @@ import {
 // Keep the default planner and its inline editor ready on the first load.
 // Other sections can start loading on pointer or keyboard intent.
 const Designs = dynamic(() => import("./Designs"), { loading: SectionLoading });
+const Connections = dynamic(() => import("./Connections"), {
+  loading: SectionLoading,
+});
 const Month = dynamic(() => import("./Notebook").then((m) => m.Month));
 const Extras = dynamic(() => import("./Extras"), { loading: SectionLoading });
 const QuickLog = dynamic(() => import("./Extras").then((m) => m.QuickLog), {
@@ -124,6 +132,7 @@ const pages = {
   Insights: ChartNoAxesColumn,
 };
 type Page = keyof typeof pages;
+type Panel = PlannerPanel | "connections";
 const titles: Record<Panel, string> = {
   filter: "Show in daybook",
   shortcuts: "Shortcuts & history",
@@ -137,11 +146,13 @@ const titles: Record<Panel, string> = {
   earlier: "Earlier tasks",
   assistant: "Agent preview",
   settings: "Desk settings",
+  connections: "Connections",
   gallery: "Explore designs",
 };
 // Keep the draft when a row moves between the list and a dialog.
 type Popup = {
   name: Panel;
+  request?: string;
   item?: Item;
   date: string;
   focusTime?: boolean;
@@ -190,14 +201,6 @@ type Workspace = {
   prefs: Preferences;
   extras?: ExtrasData;
 };
-
-function itemsOn(data: Data, date: string) {
-  return withRoutines(
-    materialize(data.items, data.series, date),
-    date,
-    data.boundaries,
-  );
-}
 
 function Header({
   page,
@@ -453,6 +456,21 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         setPrefs(stored.prefs);
       }
       const params = new URLSearchParams(window.location.search);
+      if (params.size)
+        queueMicrotask(() =>
+          history.replaceState(null, "", window.location.pathname),
+        );
+      // DeskGate keeps the request in the URL through Google sign-in. Only
+      // the signed-in page consumes it, without applying other URL options.
+      if (live && params.has("connect")) {
+        show({
+          name: "connections",
+          date: TODAY,
+          request: params.get("connect")!,
+        });
+        setReady(true);
+        return;
+      }
       const requestedMode = params.get("mode") as TimelineMode;
       const requestedEditor = params.get("editor") as TaskEditor;
       const editor = taskEditors.includes(requestedEditor)
@@ -479,10 +497,6 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       if (params.get("view") === "phone") setPhone(true);
       if (editor && params.get("add") === "1") open("new");
       if (params.has("gallery")) show({ name: "gallery", date: TODAY });
-      if (params.size)
-        queueMicrotask(() =>
-          history.replaceState(null, "", window.location.pathname),
-        );
     } catch {}
     setReady(true);
   }, []);
@@ -957,7 +971,13 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
             <Modal
               key={popup.name}
               variant={variant}
-              title={variant === "quick" ? "Quick entry" : titles[popup.name]}
+              title={
+                popup.request !== undefined
+                  ? "Review connection"
+                  : variant === "quick"
+                    ? "Quick entry"
+                    : titles[popup.name]
+              }
               close={close}
               wide={pnl === "gallery"}
             >
@@ -1134,6 +1154,9 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                 </>
               )}
               {pnl === "assistant" && <Proposal {...param} close={close} />}
+              {pnl === "connections" && live && (
+                <Connections request={popup.request} />
+              )}
               {pnl === "settings" && (
                 <>
                   {connection ? (
@@ -1159,6 +1182,14 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                           </>
                         )}
                       </p>
+                      <button
+                        className="choice"
+                        onClick={() => open("connections")}
+                      >
+                        <Plug size={18} />
+                        Connections
+                        <ChevronRight size={15} />
+                      </button>
                       <ManageCategories
                         custom={prefs.categories ?? []}
                         save={(categories) =>

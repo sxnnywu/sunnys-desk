@@ -1,0 +1,153 @@
+import { createHash } from "node:crypto";
+import { clockAt, DEFAULT_TIME_ZONE, localTimestamp } from "./clock.ts";
+import { validDesk } from "./deskFormat.ts";
+import {
+  addDays,
+  capacity,
+  conflicts,
+  dayItems,
+  effectiveEnd,
+  unplacedMinutes,
+  type Item,
+} from "./planner.ts";
+import { isExpired, itemsOn } from "./recurrence.ts";
+
+export function isPlannerDate(value: string) {
+  return (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    value >= "1900-01-01" &&
+    value <= "2100-12-31" &&
+    Number.isFinite(Date.parse(value)) &&
+    addDays(value, 0) === value
+  );
+}
+
+// Use 24:00 exclusively for the end of this calendar day.
+function hhmm(minutes: number) {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return two(Math.floor(minutes / 60)) + ":" + two(minutes % 60);
+}
+
+function readDay(
+  document: unknown,
+  requested: string | undefined,
+  instant: Date,
+) {
+  const clock = clockAt(instant, DEFAULT_TIME_ZONE);
+  const date = requested === undefined ? clock.today : requested;
+  if (!isPlannerDate(date)) throw new RangeError("Invalid planner date.");
+  if (!validDesk(document)) throw new Error("Planner unavailable.");
+  const desk = document as { data: Parameters<typeof itemsOn>[0] };
+  const items = dayItems(itemsOn(desk.data, date), date);
+  // Repeat templates and routine rules can add rows absent from the stored
+  // item list. Check those too before sharing any part of a generated day.
+  if (
+    !validDesk({ ...desk, data: { ...desk.data, items } }) ||
+    items.some(
+      (item) =>
+        item.kind === "flex" &&
+        item.minutes !== undefined &&
+        (!Number.isSafeInteger(item.minutes) || item.minutes < 0),
+    )
+  )
+    throw new Error("Planner unavailable.");
+  return { items, date, clock };
+}
+
+function availability(
+  { items, date, clock }: ReturnType<typeof readDay>,
+  minMinutes: number,
+) {
+  const open = capacity(items, date, clock);
+  const gaps = open.gaps.map(({ start, end }) => ({
+    start: hhmm(start),
+    end: hhmm(end),
+    minutes: end - start,
+  }));
+  return {
+    date,
+    timeZone: DEFAULT_TIME_ZONE,
+    asOf: localTimestamp(clock),
+    committedMinutes: open.committed,
+    openMinutes: open.total,
+    reservedMinutes: open.reserved,
+    unclaimedMinutes: open.free,
+    largestGapMinutes: Math.max(0, ...gaps.map((gap) => gap.minutes)),
+    uncertain: open.uncertain,
+    openEndedStarts: items.flatMap((item) =>
+      item.start !== null && effectiveEnd(item, items) === null
+        ? [hhmm(item.start)]
+        : [],
+    ),
+    windows: gaps.filter((gap) => gap.minutes >= minMinutes),
+  };
+}
+
+// Deliberately exclude even titles and categories from availability reads.
+export function findOpenWindows(
+  document: unknown,
+  date?: string,
+  minMinutes = 1,
+  instant = new Date(),
+) {
+  if (!Number.isInteger(minMinutes) || minMinutes < 1 || minMinutes > 1440)
+    throw new RangeError("Invalid minimum duration.");
+  return availability(readDay(document, date, instant), minMinutes);
+}
+
+function status(item: Item, today: string) {
+  if (item.completed) return "completed";
+  if (isExpired(item, today)) return "expired";
+  if (item.kind !== "task") return "planned";
+  return item.inProgress ? "in_progress" : "not_started";
+}
+
+// Imported IDs embed Notion identifiers. Keep a stable reference without
+// returning those source IDs, source links, notes, logs or workspace data.
+function plannerId(item: Item) {
+  return createHash("sha256").update(item.id).digest("base64url").slice(0, 22);
+}
+
+export function getDay(document: unknown, date?: string, instant = new Date()) {
+  const day = readDay(document, date, instant);
+  const { items, clock } = day;
+  const now =
+    day.date === clock.today ? clock.now : day.date > clock.today ? -1 : 1440;
+  const next = items.find(
+    (item) =>
+      item.start !== null &&
+      item.start > now &&
+      item.kind !== "routine" &&
+      !item.completed,
+  )?.start;
+  const currentIds: string[] = [];
+  const nextIds: string[] = [];
+  const ids = new Map(items.map((item) => [item, plannerId(item)]));
+  const rows = items.map((item) => {
+    const id = ids.get(item)!;
+    const end = effectiveEnd(item, items);
+    if (item.start !== null && item.start <= now && end !== null && end > now)
+      currentIds.push(id);
+    if (item.start === next && item.kind !== "routine" && !item.completed)
+      nextIds.push(id);
+    const conflictIds = conflicts(items, item).map((other) => ids.get(other)!);
+    return {
+      id,
+      title: item.title,
+      category: item.category,
+      kind: item.kind,
+      status: status(item, clock.today),
+      start: item.start === null ? null : hhmm(item.start),
+      end: end === null ? null : hhmm(end),
+      endInferred: item.end === null && end !== null,
+      due: item.due && isPlannerDate(item.due) ? item.due : null,
+      ...(item.kind === "flex" && {
+        intendedMinutes: item.minutes ?? null,
+        reservedMinutes: unplacedMinutes(item, end, clock.today),
+      }),
+      ...(conflictIds.length > 0 && { conflictIds }),
+    };
+  });
+  return { ...availability(day, 1), currentIds, nextIds, items: rows };
+}

@@ -8,7 +8,8 @@
     "start": "next start --hostname 127.0.0.1",
     "test": "node --experimental-strip-types --test lib/*.test.ts",
     "check": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "mcp:sample": "node --experimental-strip-types scripts/mcp-sample.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
@@ -20,13 +21,15 @@
     "@fontsource-variable/playfair-display": "^5.3.1",
     "@fontsource/dm-serif-display": "^5.3.1",
     "@fontsource/space-mono": "^5.3.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@vercel/blob": "^3.0.0",
     "google-auth-library": "^11.4.1",
     "jose": "^6.3.1",
     "lucide-react": "^1.94.0",
     "next": "^16.0.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
