@@ -54,6 +54,7 @@ import {
 } from "../lib/planner";
 import { localTimestamp } from "../lib/clock";
 import { IconBtn, catIcon } from "./ui";
+import { NestedList, NestedWeek } from "./NestedRoutines";
 import dynamic from "next/dynamic";
 import CalendarGestures, { blockPosition } from "./CalendarGestures";
 import { calendarBlocks, displayEnd } from "../lib/calendarBlocks";
@@ -110,6 +111,7 @@ type Props = View & {
   focusDay: (d: string) => void;
   onSelect: (id: string) => void;
   toggle: (item: Item) => void;
+  toggleNested?: (id: string) => void;
   expand: () => void;
   tab: (week: boolean) => void;
   move: (item: Item) => void;
@@ -283,7 +285,9 @@ export function DayRow({ item, p }: { item: Item; p: Props }) {
             (routine ? "Protected time" : "Fixed event") + " · " + item.title
           }
         >
-          {routine ? (
+          {item.nesting?.parent === "screen-free-morning" ? (
+            <Sunrise size={17} />
+          ) : routine ? (
             <Moon size={17} />
           ) : item.kind === "flex" ? (
             <Coffee size={16} />
@@ -327,6 +331,7 @@ export function DayRow({ item, p }: { item: Item; p: Props }) {
         </button>
       )}
       <IconBtn icon={Ellipsis} label={"Edit " + item.title} onClick={edit} />
+      <NestedList group={item.nesting} item={item} toggle={p.toggleNested} />
     </div>
   );
 }
@@ -340,7 +345,12 @@ export function filteredRows(
   return dayItems(items, date).filter((i) => {
     if (!includeReservations && i.kind === "flex" && i.start === null)
       return false;
-    if (i.kind === "routine" && i.id !== "wind-" + date) return false;
+    if (
+      i.kind === "routine" &&
+      i.id !== "wind-" + date &&
+      !i.nesting?.children.length
+    )
+      return false;
     if (filter === "Remaining") {
       const end = effectiveEnd(i, items);
       return (
@@ -567,7 +577,9 @@ export function Calendar({ p }: { p: Props }) {
         ...p.items
           .filter(
             (i) =>
-              week.includes(i.date) && i.kind !== "routine" && i.start != null,
+              week.includes(i.date) &&
+              (i.kind !== "routine" || !!i.nesting?.children.length) &&
+              i.start != null,
           )
           .map((i) => Math.floor(i.start! / 60)),
       );
@@ -861,6 +873,52 @@ export function Calendar({ p }: { p: Props }) {
                   const movable =
                     (item.kind === "task" || item.kind === "flex") &&
                     !(item.routineKey && item.completed);
+                  const style = {
+                    ...blockPosition(first * 60, start, end, open),
+                    width: `calc(${width}% - 3px)`,
+                    left: `calc(${left}% + 1px)`,
+                  };
+                  const className =
+                    "block-event " +
+                    item.kind +
+                    (p.split?.category && p.split.category !== item.category
+                      ? " other-category"
+                      : "") +
+                    (open ? " calendar-point" : "") +
+                    (end - start <= 35 ? " short" : "") +
+                    (item.id === p.selected ? " linked" : "") +
+                    (warning ? " conflict" : "");
+                  const select = () => p.onSelect(item.id);
+                  const clear = () => p.onSelect("");
+                  const show = () => {
+                    p.focusDay(date);
+                    p.open(item.kind === "routine" ? "routines" : "edit", {
+                      item,
+                      date,
+                    });
+                  };
+                  if (item.nesting?.children.length)
+                    return (
+                      <div
+                        key={item.id}
+                        data-block-id={item.id}
+                        data-cat={item.category}
+                        className={className + " nr-week"}
+                        style={style}
+                        onFocus={select}
+                        onBlur={clear}
+                        onMouseEnter={select}
+                        onMouseLeave={clear}
+                      >
+                        <NestedWeek
+                          item={item}
+                          group={item.nesting}
+                          warnings={warning}
+                          open={show}
+                          toggle={p.toggleNested}
+                        />
+                      </div>
+                    );
                   return (
                     <button
                       key={item.id}
@@ -884,34 +942,14 @@ export function Calendar({ p }: { p: Props }) {
                             ? " · Until next item"
                             : "")
                       }
-                      className={
-                        "block-event " +
-                        item.kind +
-                        (p.split?.category && p.split.category !== item.category
-                          ? " other-category"
-                          : "") +
-                        (open ? " calendar-point" : "") +
-                        (end - start <= 35 ? " short" : "") +
-                        (item.id === p.selected ? " linked" : "") +
-                        (warning ? " conflict" : "")
-                      }
-                      style={{
-                        ...blockPosition(first * 60, start, end, open),
-                        width: `calc(${width}% - 3px)`,
-                        left: `calc(${left}% + 1px)`,
-                      }}
+                      className={className}
+                      style={style}
                       data-calendar-source={movable ? item.id : undefined}
-                      onFocus={() => p.onSelect(item.id)}
-                      onBlur={() => p.onSelect("")}
-                      onMouseEnter={() => p.onSelect(item.id)}
-                      onMouseLeave={() => p.onSelect("")}
-                      onClick={() => {
-                        p.focusDay(date);
-                        p.open(item.kind === "routine" ? "routines" : "edit", {
-                          item,
-                          date,
-                        });
-                      }}
+                      onFocus={select}
+                      onBlur={clear}
+                      onMouseEnter={select}
+                      onMouseLeave={clear}
+                      onClick={show}
                     >
                       {p.theme === "timeline" ? (
                         <span className="block-copy">

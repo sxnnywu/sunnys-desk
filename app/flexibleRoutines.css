@@ -130,6 +130,10 @@ dialog:has(.rf) .modal-title {
 .rf-warning {
   background: color-mix(in srgb, var(--alert) 9%, var(--paper));
 }
+.rf small.rf-issue {
+  margin-top: 4px;
+  color: color-mix(in srgb, var(--alert) 66%, var(--ink));
+}
 .rf [role="alert"],
 .rf [role="status"] {
   padding: 10px;
@@ -272,6 +276,9 @@ dialog:has(.rf) .modal-title {
 .rf-progress .rf-row small {
   font-size: 12px;
 }
+.rf-child + .rf-child {
+  border-top: 1px solid var(--rule);
+}
 .rf-meter {
   display: flex;
   gap: 3px;
@@ -281,6 +288,9 @@ dialog:has(.rf) .modal-title {
   flex: 1;
   background: var(--line);
   border-radius: 6px;
+}
+.rf-meter:empty {
+  display: none;
 }
 .rf-meter [data-state="completed"] {
   background: var(--tone, var(--ink));
@@ -320,7 +330,8 @@ dialog:has(.rf) .modal-title {
 .rf-change b {
   display: block;
 }
-.rf-change b:before {
+.rf-change b:before,
+.rf-child .rf-row b:before {
   content: "";
   display: inline-block;
   background: var(--edge, var(--accent));
@@ -328,6 +339,12 @@ dialog:has(.rf) .modal-title {
   height: 8px;
   border-radius: 50%;
   margin-right: 7px;
+}
+.rf-change.rf-bar > span {
+  text-align: right;
+}
+.rf-change.rf-bar > div {
+  flex-basis: 162px;
 }
 @media (max-width: 540px) {
   dialog:has(.rf) .dialog-body {
@@ -349,6 +366,12 @@ dialog:has(.rf) .modal-title {
   }
   .rf-main {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .rf-change.rf-bar {
+    gap: 3px;
+  }
+  .rf-change.rf-bar > span {
+    margin-left: auto;
   }
   .rf-stats {
     gap: 4px;
@@ -374,6 +397,7 @@ dialog:has(.rf) .modal-title {
 }
 @media (prefers-reduced-motion: no-preference) {
   .rf-screen,
+  .rf-screen form,
   .rf-box,
   .rf-change,
   .rf-step,
@@ -388,6 +412,7 @@ dialog:has(.rf) .modal-title {
   .rf-meter i {
     transition:
       transform var(--motion-enter) var(--motion-ease),
+      flex-grow var(--motion-enter) var(--motion-ease),
       background-color var(--motion-quick);
   }
 }

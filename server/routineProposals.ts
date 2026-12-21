@@ -9,12 +9,27 @@ import {
   type Routine,
   type RoutineData,
 } from "../lib/flexible.ts";
-import { duration, effectiveEnd, time, type Item } from "../lib/planner.ts";
-import { hhmm, plannerId, readDay } from "../lib/plannerRead.ts";
+import {
+  addDays,
+  duration,
+  effectiveEnd,
+  time,
+  type Item,
+} from "../lib/planner.ts";
+import { hhmm, localSpan, plannerId, readDay } from "../lib/plannerRead.ts";
 import { prepareRoutine, type RoutineAction } from "../lib/routineChanges.ts";
 import type { RoutineCommand } from "./routineTools.ts";
+import {
+  changeWindDown,
+  parentTitle,
+  previewParents,
+} from "./routineParents.ts";
 
 type Desk = { data: RoutineData; prefs: { categories: { name: string }[] } };
+type SingleCommand = Exclude<
+  RoutineCommand,
+  { action: "wind_down" | "report" }
+>;
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const asMinutes = (value: string) =>
   Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
@@ -23,7 +38,7 @@ const asMinutes = (value: string) =>
 // opaque references and rebuild every change inside the conditional write.
 function resolve(
   desk: Desk,
-  command: RoutineCommand,
+  command: SingleCommand,
   clock: DeskClock,
 ): RoutineAction {
   const { data } = desk;
@@ -44,6 +59,16 @@ function resolve(
     return found;
   }
   switch (command.action) {
+    case "windDownPair": {
+      const category = (name: string) =>
+        desk.prefs.categories.find(
+          (c) => c.name.toLowerCase() === name.toLowerCase(),
+        )?.name ?? "General";
+      return {
+        ...command,
+        categories: [category("Personal"), category("Learning")],
+      };
+    }
     case "create":
     case "edit": {
       const { time, ...input } = command.routine;
@@ -125,7 +150,11 @@ function definition(r: Routine): ChangeSnapshot {
     r.until ? "Through " + r.until : "Ongoing",
     (r.minimum ? "Minimum " + duration(r.minimum) : "No minimum set") +
       (r.preferred ? " · Preferred " + duration(r.preferred) : ""),
-    (r.time === undefined ? "Any time" : time(r.time)) +
+    (r.placement
+      ? parentTitle(r.placement.parent) + " · Step " + r.placement.order
+      : r.time === undefined
+        ? "Any time"
+        : time(r.time)) +
       " · " +
       (r.days?.map((n) => weekdays[n]).join(", ") || "Any day"),
     r.priority +
@@ -160,7 +189,8 @@ function definition(r: Routine): ChangeSnapshot {
 }
 
 function obligation(row: Occurrence): ChangeSnapshot {
-  const { block, first, last, completed, record } = row;
+  const { block, first, last, completed, record, nested } = row;
+  const span = nested && localSpan(nested.date, nested.start, nested.end);
   const details = [
     "For " + first + (first === last ? "" : " – " + last),
     completed
@@ -171,16 +201,22 @@ function obligation(row: Occurrence): ChangeSnapshot {
     details.push("Misses recorded · " + record.misses.length);
   if (block && block.title !== row.title)
     details.push("Block · " + block.title);
+  if (nested) {
+    details.push(parentTitle(nested.parent) + " · Step " + nested.order);
+    if (span?.endDate && span.endDate !== span.startDate)
+      details.push("Ends on " + span.endDate);
+    if (nested.issue) details.push(nested.issue);
+  }
   return {
     id: plannerId(row),
-    date: block?.date ?? first,
+    date: block?.date ?? span?.startDate ?? nested?.date ?? first,
     title: row.title,
     category: block?.category ?? row.routine.category,
     kind: "routine occurrence",
     completed: !!completed,
     automaticEnd: false,
-    start: block?.start == null ? null : hhmm(block.start),
-    end: block?.end == null ? null : hhmm(block.end),
+    start: block?.start == null ? (span?.start ?? null) : hhmm(block.start),
+    end: block?.end == null ? (span?.end ?? null) : hhmm(block.end),
     details,
   };
 }
@@ -206,6 +242,57 @@ function block(item: Item, desk: Desk, now: Date): ChangeSnapshot {
   };
 }
 
+// Resolve all reported occurrences against the same version before applying
+// any result. A failure discards the whole proposed report.
+function report(
+  desk: Desk,
+  command: Extract<RoutineCommand, { action: "report" }>,
+  clock: DeskClock,
+  seed: string,
+) {
+  const { date, results } = command;
+  if (
+    date > clock.today ||
+    new Set(results.map((row) => row.id)).size !== results.length
+  )
+    throw new RangeError(
+      "Report each session once, for today or a previous day.",
+    );
+  const rows = occurrences(desk.data, date, date, clock);
+  const targets = results.map(({ id, status }) => {
+    const row = rows.find(
+      (o) => plannerId(o) === id && o.nested?.date === date,
+    );
+    if (!row)
+      throw new RangeError("Use nested occurrence IDs for the original date.");
+    return { row, status };
+  });
+  const reasons: string[] = [];
+  let data = desk.data;
+  // Save completed ranges before a skip frees time for a sibling.
+  const ordered = [...targets].sort(
+    (a, b) =>
+      Number(b.status === "completed") - Number(a.status === "completed"),
+  );
+  for (const { row, status } of ordered) {
+    const action =
+      status === "completed"
+        ? "complete"
+        : status === "missed"
+          ? "miss"
+          : "skip";
+    const next = prepareRoutine(data, { action, id: row.id }, clock, seed);
+    data = next.data;
+    reasons.push(next.summary);
+  }
+  const preview: ChangePreview[] = targets.map(({ row }) => ({
+    before: obligation(row),
+    after: obligation(occurrenceById(data, row.id, clock)!),
+  }));
+  previewParents(desk.data, data, date, clock, preview, reasons);
+  return { document: { ...desk, data }, preview, reasons };
+}
+
 export function prepareRoutineRequest(
   document: unknown,
   command: RoutineCommand,
@@ -215,6 +302,9 @@ export function prepareRoutineRequest(
   if (!validDesk(document)) throw new Error("Planner unavailable.");
   const desk = document as Desk;
   const clock = clockAt(now);
+  if (command.action === "wind_down")
+    return changeWindDown(desk, command, clock, now);
+  if (command.action === "report") return report(desk, command, clock, seed);
   const action = resolve(desk, command, clock);
   const original = desk.data;
   const first = prepareRoutine(original, action, clock, seed);
@@ -226,6 +316,15 @@ export function prepareRoutineRequest(
   const updated = { ...desk, data };
   if (!validDesk(updated))
     throw new RangeError("This would leave an invalid routine.");
+  const parentDates = new Set<string>();
+  if (action.action === "windDownPair") {
+    const known = new Set(original.routines?.map((r) => r.id));
+    for (const r of data.routines ?? []) {
+      if (!known.has(r.id))
+        preview.push({ before: null, after: definition(r) });
+    }
+    parentDates.add(action.date);
+  }
   if (
     action.action === "create" ||
     action.action === "edit" ||
@@ -244,12 +343,26 @@ export function prepareRoutineRequest(
       before: before ? definition(before) : null,
       after: definition(after),
     });
+    if (before?.placement || after.placement) {
+      const date =
+        action.action === "pause" ? addDays(action.date, 1) : after.since;
+      const first = date < clock.today ? clock.today : date;
+      // The first session can fall later in a weekly or monthly period.
+      const row = occurrences(data, first, first, clock).find(
+        (o) => o.routine.id === after.id && o.nested,
+      );
+      parentDates.add(row?.nested?.date ?? first);
+    }
   }
   if (target) {
     const after = occurrenceById(data, target.id, clock);
     if (!after) throw new RangeError("Could not preview the occurrence.");
     preview.push({ before: obligation(target), after: obligation(after) });
+    if (target.nested) parentDates.add(target.nested.date);
+    if (after.nested) parentDates.add(after.nested.date);
   }
+  for (const date of parentDates)
+    previewParents(original, data, date, clock, preview, reasons);
   for (const { before, after, description } of first.changes) {
     if (!before && !after) continue;
     if (

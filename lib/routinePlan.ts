@@ -95,6 +95,7 @@ function groups(
   const result = new Map<string, Group>();
   for (const row of rows) {
     const { routine } = row;
+    if (routine.placement) continue;
     if (options.routineId && options.routineId !== routine.id) continue;
     const catchingUp = target && routine.carry && row.last < clock.today;
     if (
@@ -526,6 +527,37 @@ export function planRoutines(
   options: Options = {},
 ): Result {
   const scope = groups(data, date, clock, options);
+  const plan = standalone(data, scope, clock, options);
+  if (data.routines?.some((r) => r.placement)) {
+    const start = monday(date),
+      end = addDays(start, 6);
+    const target =
+      options.occurrenceId && occurrenceById(data, options.occurrenceId, clock);
+    const seen = new Set<string>();
+    for (const o of target ? [target] : occurrences(data, start, end, clock)) {
+      const n = o.nested;
+      if (
+        !n?.issue ||
+        n.date < clock.today ||
+        (!target && (n.date < start || n.date > end)) ||
+        (options.routineId && o.routine.id !== options.routineId)
+      )
+        continue;
+      const key = n.parent + n.date;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      plan.unplaced.push({ id: o.id, reason: n.date + " · " + n.issue });
+    }
+  }
+  return plan;
+}
+
+function standalone(
+  data: RoutineData,
+  scope: Group[],
+  clock: DeskClock,
+  options: Options,
+) {
   const plan = preview(data, scope, clock, options);
   if (!plan.unplaced.length || !plan.moves.length || scope.length < 2)
     return plan;

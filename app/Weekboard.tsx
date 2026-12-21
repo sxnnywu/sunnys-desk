@@ -35,6 +35,7 @@ import {
   type Item,
 } from "../lib/planner";
 import { filteredRows, isNow, type PlannerProps } from "./Planner";
+import { NestedList } from "./NestedRoutines";
 
 const compact = (n: number) => time(n).replace(":00", "");
 function range(item: Item, items: Item[]) {
@@ -217,10 +218,7 @@ function Stack({
       (effectiveEnd(i, p.items) ?? Infinity) <= NOW &&
       (i.completed || i.kind === "event"),
   );
-  const wind = cards.find((i) => i.kind === "routine");
-  const rows = cards.filter(
-    (i) => i.kind !== "routine" && (showEarlier || !earlier.includes(i)),
-  );
+  const rows = cards.filter((i) => showEarlier || !earlier.includes(i));
   const cap = capacity(p.items, date);
   return (
     <>
@@ -241,17 +239,26 @@ function Stack({
           {earlier.length} earlier
         </button>
       )}
-      {rows.map((item) => (
-        <Card key={item.id} item={item} p={p} drag={drag} />
-      ))}
-      {wind && (
-        <button
-          className="wb-wind"
-          onClick={() => p.open("routines", { date })}
-        >
-          <Moon size={13} />
-          {wind.title} <span>{compact(wind.start!)}</span>
-        </button>
+      {rows.map((item) =>
+        item.kind === "routine" ? (
+          <div key={item.id} className="nr-card">
+            <button className="wb-wind" onClick={() => edit(p, item)}>
+              {item.nesting?.parent === "screen-free-morning" ? (
+                <Sunrise size={13} />
+              ) : (
+                <Moon size={13} />
+              )}
+              <span>{item.title}</span> <span>{compact(item.start!)}</span>
+            </button>
+            <NestedList
+              group={item.nesting}
+              item={item}
+              toggle={p.toggleNested}
+            />
+          </div>
+        ) : (
+          <Card key={item.id} item={item} p={p} drag={drag} />
+        ),
       )}
       {typing ? (
         <form

@@ -21,7 +21,6 @@ import {
   duration,
   effectiveEnd,
   label,
-  NOW,
   time,
   timeRange,
   TODAY,
@@ -36,6 +35,8 @@ import {
   type Boundary,
 } from "../lib/boundaries";
 import "./timeTools.css";
+import type { NestedGroup } from "../lib/nested";
+import { NestedList } from "./NestedRoutines";
 
 type Props = {
   date: string;
@@ -63,36 +64,11 @@ function Reservation({
 }: Props & { item: Item; open: ReturnType<typeof capacity> }) {
   const [choice, setChoice] = useState<number>();
   const placed = item.start !== null;
-  const { date } = item;
   const minutes = item.minutes ?? 0;
   const reading = item.category === "Learning";
   const slots = open.gaps
     .filter(({ start, end }) => end - start >= minutes)
     .map(({ start }) => start);
-  const windSlots = new Map<number, string>();
-  for (const wind of items) {
-    if (
-      reading &&
-      (wind.id === "wind-" + date || wind.id === "wind-carry-" + date) &&
-      wind.start != null &&
-      wind.end != null &&
-      wind.end - wind.start >= minutes &&
-      (date !== TODAY || wind.start >= NOW) &&
-      !conflicts(items, {
-        ...item,
-        start: wind.start,
-        end: wind.start + minutes,
-      }).length
-    ) {
-      slots.push(wind.start);
-      windSlots.set(
-        wind.start,
-        wind.id === "wind-" + date
-          ? "Wind-down"
-          : "Wind-down · " + time(wind.start),
-      );
-    }
-  }
   const chosen =
     choice !== undefined && slots.includes(choice) ? choice : slots[0];
   function update() {
@@ -123,12 +99,7 @@ function Reservation({
         <span>{minutes ? duration(minutes) : "No duration"}</span>
       </div>
       {placed ? (
-        <span>
-          {timeRange(item, items)}
-          {item.start !== null && windSlots.has(item.start)
-            ? " · Wind-down"
-            : ""}
-        </span>
+        <span>{timeRange(item, items)}</span>
       ) : (
         <label className="tt-slot">
           <select
@@ -140,7 +111,7 @@ function Reservation({
             {!slots.length && <option value="">No slot</option>}
             {slots.map((start) => (
               <option key={start} value={start}>
-                {windSlots.get(start) ?? time(start)}
+                {time(start)}
               </option>
             ))}
           </select>
@@ -246,12 +217,16 @@ export function Routines({
   rules,
   save,
   itemsFor,
+  nestedFor,
+  toggleNested,
 }: {
   date: string;
   items: Item[];
   rules: Boundary[];
   save: (rule: Boundary) => void;
   itemsFor: (date: string) => Item[];
+  nestedFor?: (rules: Boundary[], day: string) => NestedGroup[];
+  toggleNested?: (id: string) => void;
 }) {
   const tomorrow = addDays(date, 1);
   const current = routineTimes(rules, date);
@@ -288,6 +263,7 @@ export function Routines({
   const changed = !!days || morningChanged || nightChanged;
   const repeatCurrent = !!days && !morningChanged && !nightChanged;
   const adjustNext = bedtimeChanged || (repeatCurrent && bed !== 1440);
+  const checkNext = adjustNext || (nightChanged && bed > 1440);
   const setNightTime = (t: string) => {
     if (t) {
       const minutes = bed - down;
@@ -376,18 +352,45 @@ export function Routines({
     early: boolean;
     end: number | null;
   }[] = [];
+  let blocked = false;
   if (valid)
     for (const [day, entries] of upcoming) {
       const same = day === date || !!days?.includes(weekday(day));
       const after =
         day === tomorrow ||
         (day > date && !!days?.includes(weekday(addDays(day, -1))));
-      if (!same && !(after && adjustNext)) continue;
+      if (!same && !(after && checkNext)) continue;
       const protectedTime = boundariesFor(updated, day);
       const all = [...entries, ...protectedTime];
       for (const item of entries) {
-        const hits = conflicts(all, item).filter((i) => i.kind === "routine");
+        const slot =
+          item.start !== null && effectiveEnd(item, all) === null
+            ? { ...item, end: item.start + 1 }
+            : item;
+        const hits = conflicts(all, slot).filter((i) => i.kind === "routine");
         if (!hits.length) continue;
+        if (nestedFor && !blocked) {
+          const before = conflicts(
+            [...entries, ...boundariesFor(rules, day)],
+            slot,
+          );
+          blocked = hits.some((hit) => {
+            if (
+              before.some((i) => i.id === hit.id) ||
+              hit.id.startsWith("sleep-")
+            )
+              return false;
+            const parentDate = hit.id.startsWith("wind-carry-")
+              ? addDays(day, -1)
+              : day;
+            const parent = hit.id.startsWith("wind-")
+              ? "wind-down"
+              : "screen-free-morning";
+            return nestedFor(updated, parentDate).some(
+              (g) => g.parent === parent,
+            );
+          });
+        }
         const early = hits.some(
           (i) =>
             i.id === "morning-" + day ||
@@ -398,7 +401,7 @@ export function Routines({
           early
             ? !(
                 (same && (morningChanged || repeatCurrent || day === date)) ||
-                (after && adjustNext)
+                (after && checkNext)
               )
             : !same
         )
@@ -429,6 +432,17 @@ export function Routines({
         .map((c) => c.item.start!),
     ) - 60;
   const earlierBed = bed - (next.wake - latestWake);
+  const sessions = valid ? nestedFor?.(updated, date) : undefined;
+  const morning = sessions?.find(
+    (group) => group.parent === "screen-free-morning",
+  );
+  const eveningGroup = sessions?.find((group) => group.parent === "wind-down");
+  const nextMorning =
+    valid && next.wake !== following.wake
+      ? nestedFor?.(updated, tomorrow).find(
+          (group) => group.parent === "screen-free-morning",
+        )
+      : undefined;
 
   return (
     <section className="tt">
@@ -456,6 +470,7 @@ export function Routines({
             </p>
           </div>
         </div>
+        <NestedList group={morning} toggle={toggleNested} preview={changed} />
       </div>
       <div className="tt-routine">
         <label>
@@ -484,6 +499,11 @@ export function Routines({
             {down >= 1440 ? " after midnight" : ""}
           </p>
         )}
+        <NestedList
+          group={eveningGroup}
+          toggle={toggleNested}
+          preview={changed}
+        />
         <label className="tt-duration">
           <input
             type="checkbox"
@@ -510,6 +530,7 @@ export function Routines({
             </div>
           </div>
         )}
+        <NestedList group={nextMorning} preview />
       </div>
       <label className="tt-scope">
         Apply to
@@ -571,7 +592,11 @@ export function Routines({
               </p>
             ))}
             {clashes.length > 6 && <p>{clashes.length - 6} more overlaps</p>}
-            <p>Your appointments will stay in place.</p>
+            <p>
+              {blocked
+                ? "Choose a protected time that leaves these plans free."
+                : "Your appointments will stay in place."}
+            </p>
             {suggestedWake > Math.max(0, previous.bed - 1440) &&
               suggestedWake < wake && (
                 <button onClick={() => setRise(clock(suggestedWake))}>
@@ -605,14 +630,16 @@ export function Routines({
       )}
       <button
         className="btn primary"
-        disabled={!valid || !changed}
+        disabled={!valid || !changed || blocked}
         onClick={() => save(rule)}
       >
-        {valid && clashes.length
-          ? "Save with overlap"
-          : days
-            ? "Save repeating routines"
-            : "Save for " + label(date)}
+        {blocked
+          ? "Choose another time"
+          : valid && clashes.length
+            ? "Save with overlap"
+            : days
+              ? "Save repeating routines"
+              : "Save for " + label(date)}
       </button>
     </section>
   );

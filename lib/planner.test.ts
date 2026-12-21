@@ -54,12 +54,12 @@ test("placing reading reduces gaps and reservations by exactly the same amount",
   assert.equal(partial.free, 165);
 });
 
-test("reading during wind-down frees all 20 minutes without a conflict", () => {
+test("a standalone Learning item conflicts with wind-down", () => {
   const plan = place("reading", 1380, 1400);
   const reading = plan.find((i) => i.id === "reading")!;
   assert.equal(capacity(plan, TODAY).free, 185);
-  assert.deepEqual(conflicts(plan, reading), []);
-  assert.deepEqual(conflicts(plan, get("wind-" + TODAY)), []);
+  assert.deepEqual(conflicts(plan, reading), [get("wind-" + TODAY)]);
+  assert.deepEqual(conflicts(plan, get("wind-" + TODAY)), [reading]);
 });
 
 test("partial overlap with wind-down only consumes minutes before the boundary", () => {

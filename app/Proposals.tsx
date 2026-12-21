@@ -85,7 +85,11 @@ function shift({ before, after }: ChangePreview) {
   const a = moving ? before.start : before.end;
   const b = moving ? after.start : after.end;
   if (!a || !b || a === b) return "";
-  const delta = minute(b) - minute(a);
+  const endMinute = (item: ChangeSnapshot, value: string) =>
+    !moving && item.start && minute(value) < minute(item.start)
+      ? 1440 + minute(value)
+      : minute(value);
+  const delta = endMinute(after, b) - endMinute(before, a);
   return (
     (moving ? "" : "Ends ") +
     duration(Math.abs(delta)) +

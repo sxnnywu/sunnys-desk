@@ -62,12 +62,17 @@ test("capacity, placement and release", async ({ page }) => {
   await expect(page.locator(".tt-equation")).toContainText("3h 10m");
   await button(page, "Release Reading").click();
   await summary.click();
-  await page
-    .getByLabel("Start time for Reading")
-    .selectOption({ label: "Wind-down" });
+  const slots = page.getByLabel("Start time for Reading");
+  await expect(
+    slots.getByRole("option", { name: /Wind-down|11:00 PM/ }),
+  ).toHaveCount(0);
+  await slots.selectOption({ label: "10:00 PM" });
   await button(page, "Place Reading").click();
-  await expect(summary).toContainText("3h 5m unclaimed");
+  await expect(summary).toContainText("2h 45m unclaimed");
+  const placed = button(page, "Open Reading on Mon, Mar 1");
+  await expect(placed).toHaveAttribute("title", /10:00 PM/);
   await button(page, "Undo").click();
+  await expect(placed).toHaveCount(0);
   await expect(summary).toContainText("2h 45m unclaimed");
 });
 test("jump dates, return, and detect conflicts for a morning exception", async ({

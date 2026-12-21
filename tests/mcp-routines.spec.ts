@@ -141,6 +141,15 @@ const decide = async (
   p: Receipt,
   action: "approve" | "undo" | "dismiss" = "approve",
 ) => decideChange({ id: p.id, version: p.version, action }, [grant]);
+const wind = (result: Result) =>
+  result.parents.find((p) => p.parent === "wind-down")!;
+const pair = { action: "windDownPair", date: tomorrow };
+const changeNight = (start: string, end = "24:00") => ({
+  action: "wind_down",
+  date: tomorrow,
+  start,
+  end,
+});
 
 test("routine tools are discoverable with existing scopes and reject read-only writes", async () => {
   await synthetic(async () => {
@@ -174,6 +183,344 @@ test("routine tools are discoverable with existing scopes and reject read-only w
     });
     expect(refused.status).toBe(403);
     expect((await readDesk()).record.history).toBeUndefined();
+  });
+});
+
+test("nested setup uses protected time once, including on filtered reads and after a move", async () => {
+  await synthetic(async () => {
+    const capacity = async () => {
+      const { windows, committedMinutes, reservedMinutes, unclaimedMinutes } =
+        await call("find_open_windows", { date: tomorrow });
+      return { windows, committedMinutes, reservedMinutes, unclaimedMinutes };
+    };
+    const before = await capacity();
+    expect(wind(await read())).toMatchObject({
+      remainingMinutes: 60,
+      children: [],
+    });
+    const suggestion = await propose("pair", "initial", pair);
+    expect(suggestion).toMatchObject({ direct: false, status: "pending" });
+    expect(suggestion.preview.map((p) => p.after?.title)).toEqual([
+      "Journalling",
+      "Reading",
+      "Wind down",
+    ]);
+    expect((await read()).routines).toHaveLength(0);
+    await decide(suggestion);
+    expect(await capacity()).toEqual(before);
+    const added = await read();
+    const { children } = wind(added);
+    expect(children).toMatchObject([
+      {
+        title: "Journalling",
+        start: "23:00",
+        end: "23:30",
+        status: "scheduled",
+      },
+      { title: "Reading", start: "23:30", end: "24:00", status: "scheduled" },
+    ]);
+    const reading = added.routines.find(
+      (r) => r.definition.title === "Reading",
+    )!;
+    const one: Result = await call("get_flexible_routines", {
+      date: tomorrow,
+      routineId: reading.id,
+    });
+    expect(one.routines).toHaveLength(1);
+    expect(one.routines[0].definition.placement).toEqual({
+      mode: "nested",
+      parent: "wind-down",
+      order: 2,
+    });
+    expect(one.routines[0].occurrences[0]).toMatchObject({
+      id: children[1].id,
+      nested: { start: "23:30", end: "24:00", remainingMinutes: 0 },
+    });
+    const move = {
+      action: "move",
+      id: children[1].id,
+      date: tomorrow,
+      toDate: tomorrow,
+    };
+    await propose(
+      "busy",
+      added.version,
+      { ...move, start: "12:15", end: "12:45" },
+      true,
+    );
+    await propose(
+      "parent",
+      added.version,
+      { ...move, start: "23:15", end: "23:45" },
+      true,
+    );
+    await decide(
+      await propose("outside", added.version, {
+        ...move,
+        start: "10:15",
+        end: "10:45",
+      }),
+    );
+    expect((await capacity()).unclaimedMinutes).toBe(
+      before.unclaimedMinutes - 30,
+    );
+    const detached = await read();
+    expect(wind(detached).remainingMinutes).toBe(30);
+    await decide(
+      await propose("return", detached.version, {
+        action: "unschedule",
+        id: move.id,
+        date: tomorrow,
+      }),
+    );
+    expect(wind(await read()).children).toEqual(children);
+    expect(await capacity()).toEqual(before);
+  });
+});
+
+test("a one-night change reviews compressed slots, protects sleep and restores the original rules on undo", async () => {
+  await synthetic(async () => {
+    const setup = await decide(await propose("pair", "initial", pair));
+    await propose(
+      "past",
+      setup.version,
+      { ...changeNight("22:00"), date: yesterday },
+      true,
+    );
+    await propose("overlap", setup.version, changeNight("12:15"), true);
+    await propose("sleep", setup.version, changeNight("23:45", "00:45"), true);
+    const earlier = await propose(
+      "early",
+      setup.version,
+      changeNight("22:00", "23:00"),
+    );
+    expect(earlier.preview[0].after?.details?.join(" ")).toContain("10:30 PM");
+    const applied = await decide(earlier);
+    expect(wind(await read()).children).toMatchObject([
+      { start: "22:00" },
+      { start: "22:30" },
+    ]);
+    expect(wind(await read(addDays(tomorrow, 1))).start).toBe("23:00");
+    const undo = await decide({ ...earlier, version: applied.version }, "undo");
+    expect(undo.document).toEqual(setup.document);
+    await decide(await propose("short", undo.version, changeNight("23:15")));
+    const short = await read();
+    expect(wind(short).children).toMatchObject([
+      { start: "23:15", end: "23:35" },
+      { start: "23:35", end: "24:00" },
+    ]);
+    const insufficient = await propose(
+      "shortfall",
+      short.version,
+      changeNight("23:40"),
+    );
+    expect(insufficient.reasons.join(" ")).toMatch(/minimum/i);
+    await decide(insufficient);
+    const limited = await read();
+    expect(wind(limited).issue).toBeTruthy();
+    expect(wind(limited).children.every((c) => c.start === null)).toBe(true);
+    expect(
+      limited.routines.every((r) => r.progress?.unallocatedMinutes === 0),
+    ).toBe(true);
+    const overnight = await propose("overnight", limited.version, {
+      ...changeNight("23:45", "00:45"),
+      allowLessSleep: true,
+    });
+    expect(overnight.reasons.join(" ")).toMatch(/reduces sleep/);
+    await decide(overnight);
+    const night = wind(await read());
+    const next = addDays(tomorrow, 1);
+    expect(night.children).toMatchObject([
+      { start: "23:45", end: "00:15", startDate: tomorrow, endDate: next },
+      { start: "00:15", end: "00:45", startDate: next, endDate: next },
+    ]);
+    const day = await call("get_day", { date: next });
+    expect(JSON.stringify(day.items)).toContain(night.children[1].id);
+  });
+});
+
+test("night changes check the following date and undo restores exceptions, weekday defaults and saved blocks", async () => {
+  await synthetic(async () => {
+    const next = addDays(tomorrow, 1);
+    const original = {
+      ...document,
+      data: {
+        ...document.data,
+        boundaries: [
+          {
+            date: tomorrow,
+            wind: 1350,
+            bed: 1410,
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+          },
+          { date: tomorrow, wake: 405, wind: 1470, bed: 1530, nextWake: 465 },
+        ],
+        items: [
+          ...document.data.items,
+          {
+            ...document.data.items[0],
+            date: next,
+            id: "PRIVATE_NEXT",
+            start: 10,
+            end: 20,
+          },
+          {
+            id: "wind-carry-" + next,
+            date: next,
+            kind: "routine",
+            title: "Wind down",
+            category: "Routine",
+            start: 30,
+            end: 90,
+          },
+        ],
+      },
+    };
+    const version = await updateDesk(original, "initial");
+    await propose("nextBusy", version!, changeNight("23:45", "00:45"), true);
+    const request = await propose(
+      "change",
+      version!,
+      changeNight("00:20", "01:20"),
+    );
+    const applied = await decide(request);
+    expect(wind(await read())).toMatchObject({
+      start: "00:20",
+      end: "01:20",
+      startDate: next,
+      endDate: next,
+    });
+    const following = await read(next);
+    expect(wind(following)).toMatchObject({ start: "22:30", end: "23:30" });
+    expect(
+      following.parents.find((p) => p.parent === "screen-free-morning")?.start,
+    ).toBe("07:45");
+    expect((await call("get_day", { date: next })).items).toContainEqual(
+      expect.objectContaining({
+        kind: "routine",
+        start: "00:20",
+        end: "01:20",
+      }),
+    );
+    const restored = await decide(
+      { ...request, version: applied.version },
+      "undo",
+    );
+    expect(restored.document).toEqual(original);
+  });
+});
+
+test("nested results share one review, preserve independent history, and undo together", async () => {
+  await synthetic(async () => {
+    const today = addDays(yesterday, 1);
+    const setup = await decide(
+      await propose("pair", "initial", { ...pair, date: today }),
+    );
+    const [journal, reading] = wind(await read(today)).children;
+    const done = { id: journal.id, status: "completed" };
+    const report = {
+      action: "report",
+      date: today,
+      results: [done, { id: reading.id, status: "missed" }],
+    };
+    await propose(
+      "duplicate",
+      setup.version,
+      { ...report, results: [done, done] },
+      true,
+    );
+    const suggestion = await propose("report", setup.version, report);
+    expect(suggestion.status).toBe("pending");
+    expect(wind(await read(today)).children[0].status).not.toBe("completed");
+    const applied = await decide(suggestion);
+    expect(wind(await read(today)).children).toMatchObject([
+      { id: journal.id, status: "completed", completedOn: today },
+      { id: reading.id, status: "missed" },
+    ]);
+    expect(
+      wind(await read()).children.every((row) => row.status === "scheduled"),
+    ).toBe(true);
+    const undo = await decide(
+      { ...suggestion, version: applied.version },
+      "undo",
+    );
+    expect(undo.document).toEqual(setup.document);
+    // A miss must not shift a completed sibling into the vacated slot.
+    await decide(
+      await propose("reverse", undo.version, {
+        ...report,
+        results: [
+          { id: journal.id, status: "missed" },
+          { id: reading.id, status: "completed" },
+        ],
+      }),
+    );
+    expect(wind(await read(today)).children[1]).toMatchObject({
+      status: "completed",
+      start: "23:30",
+    });
+  });
+});
+
+test("custom nested definitions support either parent and historical completion", async () => {
+  await synthetic(async () => {
+    const placement = {
+      mode: "nested",
+      parent: "screen-free-morning",
+      order: 1,
+    };
+    const routine = {
+      ...definition,
+      time: undefined,
+      period: "daily",
+      since: yesterday,
+      placement,
+    };
+    await propose(
+      "invalid",
+      "initial",
+      {
+        action: "create",
+        routine: {
+          ...routine,
+          placement: { ...placement, order: 0 },
+        },
+      },
+      true,
+    );
+    await decide(
+      await propose("morning", "initial", { action: "create", routine }),
+    );
+    const past = await read(yesterday);
+    const session = past.routines[0].occurrences[0];
+    expect(session).toMatchObject({
+      status: "expired",
+      nested: { start: "07:00", end: "07:30" },
+    });
+    await decide(
+      await propose("log", past.version, {
+        action: "complete",
+        id: session.id,
+        date: yesterday,
+      }),
+    );
+    const current = await read();
+    expect(current.routines[0]).toMatchObject({
+      historySummary: { required: 1, completed: 1, completionPercent: 100 },
+      carriedCount: 0,
+    });
+    const edit = await propose("evening", current.version, {
+      action: "edit",
+      routineId: current.routines[0].id,
+      routine: { ...routine, placement: { ...placement, parent: "wind-down" } },
+    });
+    await decide(edit);
+    expect(wind(await read()).children[0].start).toBe("23:00");
+    expect((await read(yesterday)).routines[0].occurrences[0]).toMatchObject({
+      id: session.id,
+      status: "completed",
+      nested: { start: "07:00" },
+    });
   });
 });
 

@@ -12,7 +12,7 @@ For a weekly check-in, ask “Which day has the most uninterrupted time and what
 
 Ask “Am I on track with workouts this week?” or “I missed today’s workout. Suggest a new plan for the rest of the week.” Existing connections can refresh their tools. Routine reads use `planner:read`. Every routine change requires `planner:changes` and a decision in **Schedule changes**, including requests from a connection with direct edits.
 
-1. Call `get_flexible_routines` with a date in the period. Check `progress` for completions, outstanding sessions, time already booked and time still needed. A missing block leaves an obligation open. A past end time does not establish completion.
+1. Call `get_flexible_routines` with a date in the period. Check `progress` for completions, outstanding sessions, time already booked and time still needed. A nested session uses its parent's protected window without a separate calendar block. A past end time does not establish completion.
 2. Use the returned `version`, a fresh `requestId` and one `command` in `propose_routine_change`. For an individual session, use its occurrence `id` and original `first` as `date`. Its calendar block has a separate ID. Share the review link and mention any sessions that could not fit.
 3. Check `get_schedule_change` after review. If the schedule, routine rules or recorded progress changed, request a fresh plan. **Undo** restores the previous rules, progress records and calendar blocks together.
 
@@ -23,6 +23,15 @@ Ask “Am I on track with workouts this week?” or “I missed today’s workou
 | `plan` | `routineId` and `date`. Set `rebalance` to true to reconsider scheduled slots. To place just one session, use `occurrenceId` and supply `occurrenceDate` if it belongs to an older period. |
 | `move`, `unschedule` | The occurrence `id` and original `date`. Move also takes `toDate`, `start` and `end`. Unscheduling removes only the block. |
 | `complete`, `miss`, `skip`, `reopen` | The occurrence `id` and original `date`. A miss with `rebalance` set to true includes the revised plan in the same approval. |
+| `windDownPair` | Start on `date` with daily journalling followed by reading. Each prefers 30 minutes. Their minimums are 10 and 15 minutes respectively. Both expire daily. |
+| `wind_down` | Adjust one night's `date`, `start` and `end` (bedtime). Check both days first. The next wake time stays fixed. Only set `allowLessSleep` when explicitly requested. The review shows the change in sleep. |
+| `report` | Supply `date` and up to 12 nested `results`, each with an occurrence `id` and `status` of `completed`, `missed` or `skipped`. All results share one review and undo. |
+
+### Nested sessions
+
+For a custom routine, include `"placement":{"mode":"nested","parent":"wind-down","order":1}` inside the definition on create or edit. The other parent is `screen-free-morning`. Omit placement to schedule independently. Use `move` to place a single occurrence in a free calendar slot outside its parent. Use `unschedule` to return that occurrence to the parent.
+
+Read `parents` for the original date, protected windows, child IDs, actual allocations, remaining unstructured minutes and any capacity issue. The full window remains reserved even when a session is missed or the children cannot fit. A crossing-midnight session keeps its original date and ID. Use `startDate` and `endDate` to display actual dates. For a shorter night ending at midnight, send `{"action":"wind_down","date":"2027-03-01","start":"23:30","end":"24:00"}`. The review shows the adjusted activities together. No additional reservations are required.
 
 For retrospective journaling, read the day being journaled about and complete that occurrence. Its `completedOn` gives the actual completion day. `historyDays` looks back 7 days by default and accepts 0–90. The response includes summaries of prior periods and up to 12 recent carried occurrences per routine in that window. Read an earlier `date` to see older details. Use `routineId` to focus on one definition or pass `nextOffset` as `offset` for more results.
 
@@ -40,7 +49,7 @@ Only the signed-in owner can decide. A request for a preview always goes to the 
 | Propose changes | Send changes to the inbox and check their status |
 | Direct edits | Also add, edit, move or complete one ordinary task immediately |
 
-Fixed events, repeats, flexible reservations, conflicts, deletions, reopening a task, multiple changes and adjustments to neighboring automatic ends always need review. Repeat changes apply to one occurrence. Edit protected routine rules in the planner. An assistant cannot approve, dismiss, undo or give itself access.
+Fixed events, repeats, flexible reservations, conflicts, deletions, reopening a task, multiple changes and adjustments to neighboring automatic ends always need review. Repeat changes apply to one occurrence. Assistants can propose a single night’s wind-down adjustment. Edit recurring protected routine rules in the planner. An assistant cannot approve, dismiss, undo or give itself access.
 
 Moving one work session leaves the others in place. Editing a shared title, category, deadline or completion updates all linked sessions and requires review. Send a shared edit once, separately from session moves. Deleted standalone tasks can be restored from **Task inbox → Trash**.
 

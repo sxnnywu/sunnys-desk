@@ -929,6 +929,11 @@ dialog::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Leave the last hour of the week grid reachable after checking a session. */
+.app-root:has(.nr-week) .toast {
+  top: max(12px, env(safe-area-inset-top));
+  bottom: auto;
+}
 .toast button {
   font-weight: 640;
   gap: 5px;

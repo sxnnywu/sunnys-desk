@@ -5,6 +5,7 @@ import { JumpDate } from "./WhenField";
 import {
   occurrences,
   occurrenceById,
+  nestedGroups,
   summarize,
   projectNeeds,
 } from "../lib/flexible";
@@ -510,9 +511,9 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   // Include both weeks of repeats for comparisons, without saving a browsed week.
   const insightItems = useMemo(() => {
     if (page !== "Insights") return items;
-    const week = itemsOn(data, clock.today);
-    return itemsOn({ ...data, items: week }, addDays(clock.today, -7));
-  }, [page, data, items, clock.today]);
+    const week = itemsOn(data, clock.today, clock);
+    return itemsOn({ ...data, items: week }, addDays(clock.today, -7), clock);
+  }, [page, data, items, clock]);
   const split =
     page === "Planner" && look.theme === "timeline" && look.mode === "split";
   const editor = look.editor ?? "inline";
@@ -930,7 +931,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   }
   function toggle(item: Item) {
     if (item.routineKey) {
-      routineAction(item, item.completed ? "reopen" : "complete");
+      routineAction(item.routineKey, item.completed ? "reopen" : "complete");
       return;
     }
     const completed = item.completed ? undefined : completedAt;
@@ -946,14 +947,22 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       completed ? "Completed " + item.title : "Reopened " + item.title,
     );
   }
+  function toggleNested(id: string) {
+    const row = occurrenceById(data, id, clock);
+    if (row?.nested)
+      routineAction(
+        id,
+        row.completed || row.status === "skipped" ? "reopen" : "complete",
+      );
+  }
   function routineAction(
-    item: Item,
+    id: string,
     action: "complete" | "reopen" | "unschedule",
   ) {
     try {
       const next = prepareRoutine(
         data,
-        { action, id: item.routineKey! },
+        { action, id },
         clock,
         crypto.randomUUID(),
       );
@@ -1131,7 +1140,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       save={save}
       remove={(item) =>
         item.routineKey
-          ? routineAction(item, "unschedule")
+          ? routineAction(item.routineKey, "unschedule")
           : item.seriesId
             ? repeatAction(item, "skip")
             : commitPlan(
@@ -1365,6 +1374,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               focusDay={focusDay}
               onSelect={onSelect}
               toggle={toggle}
+              toggleNested={toggleNested}
               expand={() => setWeek(!expanded, true)}
               tab={(v) => setWeek(v)}
               move={move}
@@ -1598,6 +1608,10 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                     <ChevronRight size={15} />
                   </button>
                   <Routines
+                    toggleNested={toggleNested}
+                    nestedFor={(rules, day) =>
+                      nestedGroups({ ...data, boundaries: rules }, day, clock)
+                    }
                     date={param.date}
                     items={items}
                     rules={data.boundaries}

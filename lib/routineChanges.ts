@@ -13,16 +13,21 @@ import {
 } from "./flexible.ts";
 import {
   addDays,
+  capacity,
   conflicts,
   dayItems,
   effectiveEnd,
+  unplacedMinutes,
   type Item,
 } from "./planner.ts";
 import { afterRemoval, itemsOn } from "./recurrence.ts";
 import { planRoutines } from "./routinePlan.ts";
+import { windDownMatches } from "./nested.ts";
+import { roomFor } from "./deskSuggestions.ts";
 
 type Definition = Omit<Routine, "id" | "until">;
 export type RoutineAction =
+  | { action: "windDownPair"; date: string; categories?: [string, string] }
   | { action: "create"; routine: Definition; plan?: boolean }
   | { action: "edit"; routineId: string; routine: Definition }
   | { action: "pause"; routineId: string; date: string }
@@ -95,7 +100,10 @@ export function blockProblem(
         other.status === "expired"
       )
         return false;
-      const when = other.completed?.slice(0, 10) ?? other.block?.date;
+      const when =
+        other.completed?.slice(0, 10) ??
+        other.block?.date ??
+        other.nested?.date;
       return (
         when &&
         Math.abs(Date.parse(date) - Date.parse(when)) < spacing * 86400000
@@ -108,7 +116,7 @@ export function blockProblem(
     data.items.filter((i) => i.id !== item.id),
     data.series,
   );
-  const day = dayItems(itemsOn({ ...data, items: rest }, date), date);
+  const day = dayItems(itemsOn({ ...data, items: rest }, date, clock), date);
   if (
     conflicts(day, item).length ||
     day.some(
@@ -120,12 +128,30 @@ export function blockProblem(
     )
   )
     return "That time is already occupied. Pick another slot.";
+  if (o.routine.placement) {
+    const { gaps } = capacity([...day, item], date, clock);
+    const reserved = day.flatMap((i) =>
+      i.kind === "routine"
+        ? (i.routineNeeds ?? [])
+        : i.kind === "flex"
+          ? [unplacedMinutes(i, effectiveEnd(i, day), clock.today) ?? Infinity]
+          : [],
+    );
+    if (
+      !roomFor(
+        gaps,
+        reserved.sort((a, b) => b - a),
+      )
+    )
+      return "That would use time reserved for other commitments.";
+  }
   return "";
 }
 
 function recordFor(o: Occurrence, clock: DeskClock, markMiss = false) {
   const record: RoutineRecord = { ...o.record, id: o.id };
   if (markMiss) {
+    delete record.returnedToParent;
     const when =
       o.block && o.status === "missed"
         ? localTimestamp({
@@ -263,7 +289,7 @@ export function prepareRoutine<T extends RoutineData>(
         end,
         inProgress: undefined,
       };
-      if (o.block || o.record?.misses?.length) {
+      if (o.block || o.nested || o.record?.misses?.length) {
         const r = recordFor(o, clock, !!o.block && o.status === "missed");
         r.moves = (r.moves ?? 0) + 1;
         data = updateRecord(data, r);
@@ -294,7 +320,46 @@ export function prepareRoutine<T extends RoutineData>(
   }
   const c = command;
   if (c.action === "plan") plan(c);
-  else if (
+  else if (c.action === "windDownPair") {
+    check(validDay(c.date), "Choose a valid start date.");
+    const routines = data.routines ?? [];
+    const additions: Routine[] = [];
+    for (const [i, matches] of windDownMatches(routines, c.date).entries()) {
+      const title = i === 0 ? "Journalling" : "Reading";
+      if (matches.length) {
+        check(
+          matches.length === 1 &&
+            matches[0].placement?.parent === "wind-down" &&
+            matches[0].since <= c.date,
+          title +
+            " already exists. Edit the existing routine to avoid a duplicate.",
+        );
+        continue;
+      }
+      additions.push({
+        id: id + (i === 0 ? "-journal" : "-read"),
+        title,
+        period: "daily",
+        since: c.date,
+        category: c.categories?.[i] ?? (i === 0 ? "Personal" : "Learning"),
+        count: 1,
+        minutes: 30,
+        preferred: 30,
+        minimum: i === 0 ? 10 : 15,
+        priority: "normal",
+        strategy: "flexible",
+        carry: false,
+        placement: { mode: "nested", parent: "wind-down", order: i + 1 },
+      });
+    }
+    check(additions.length, "Both routines are already in Wind down.");
+    data = { ...data, routines: [...routines, ...additions] };
+    summary =
+      "Add " +
+      additions.map((r) => r.title).join(" and ") +
+      " inside Wind down";
+    changes.push({ before: null, after: null, description: summary });
+  } else if (
     c.action === "create" ||
     c.action === "edit" ||
     c.action === "pause"
@@ -444,12 +509,20 @@ export function prepareRoutine<T extends RoutineData>(
       let after = before;
       switch (c.action) {
         case "complete":
-          check(o.first <= clock.today, "This period hasn’t started yet.");
+          check(
+            (o.nested?.date ?? o.first) <= clock.today,
+            "This session hasn’t started yet.",
+          );
           record.completed = stamp;
+          if (o.nested && o.nested.start !== null && o.nested.end !== null) {
+            const { date, start, end, parentStart, parentEnd } = o.nested;
+            record.nested = { date, start, end, parentStart, parentEnd };
+          }
           summary = "Complete " + o.title;
           break;
         case "reopen":
           delete record.completed;
+          delete record.nested;
           delete record.skipped;
           summary = "Reopen " + o.title;
           break;
@@ -465,6 +538,11 @@ export function prepareRoutine<T extends RoutineData>(
         case "unschedule":
           check(before, "This session has no block.");
           summary = "Remove block for " + o.title;
+          if (o.routine.placement) {
+            record.moves = (record.moves ?? 0) + 1;
+            if (record.misses?.length) record.returnedToParent = true;
+            summary = "Return " + o.title + " to its parent";
+          }
           after = null;
           break;
         default:

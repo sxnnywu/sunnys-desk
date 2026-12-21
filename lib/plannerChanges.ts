@@ -394,6 +394,18 @@ export function prepareChanges(
       if (item.start === null) continue;
       checked.add(item.id);
       for (const other of conflicts(slots, slots[index])) {
+        if (other.nesting) {
+          const prior = previous.find((i) => i.id === item.id);
+          if (
+            !prior ||
+            prior.start !== item.start ||
+            effectiveEnd(prior, previous) !== effectiveEnd(item, day)
+          )
+            throw new RangeError(
+              other.title +
+                " is protected. Use an open slot or propose a nested activity.",
+            );
+        }
         if (checked.has(other.id)) continue;
         reasons.add(
           item.title +

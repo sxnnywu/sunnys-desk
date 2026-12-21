@@ -318,6 +318,19 @@ export default function EditItem({
           ),
         )
       : [];
+  // A drag opens this panel with the proposed times already filled in.
+  const original = items.find((i) => i.id === item.id);
+  const protectedConflict = [
+    ...(fresh ||
+    !original ||
+    date !== original.date ||
+    start !== original.start ||
+    end !== original.end
+      ? overlaps
+      : []),
+    ...sessionClashes,
+    ...upcoming,
+  ].find((i) => i.nesting);
   const changingFixed =
     !fresh &&
     item.kind === "event" &&
@@ -329,6 +342,7 @@ export default function EditItem({
   const ready =
     draft.title &&
     !problem &&
+    !protectedConflict &&
     !recurrenceError &&
     (!changingFixed || changeKey === approved);
   const span = length > 0 ? length : flex ? Number(reserved) : 30;
@@ -1001,7 +1015,13 @@ export default function EditItem({
           {problem}
         </p>
       )}
-      {!problem && overlaps.length > 0 && (
+      {protectedConflict && (
+        <p className="ei-notice" role="alert">
+          {protectedConflict.title} is protected. Choose another time or add an
+          activity inside it in Flexible routines.
+        </p>
+      )}
+      {!problem && !protectedConflict && overlaps.length > 0 && (
         <div className="ei-notice" role="status">
           <strong>
             <TriangleAlert size={15} /> Overlapping plans
@@ -1097,11 +1117,13 @@ export default function EditItem({
             ? "Apply details ↵"
             : inbox
               ? "Save to inbox"
-              : overlaps.length || sessionClashes.length || upcoming.length
-                ? "Save with overlap"
-                : fresh
-                  ? "Add item"
-                  : "Save changes"}
+              : protectedConflict
+                ? "Choose another time"
+                : overlaps.length || sessionClashes.length || upcoming.length
+                  ? "Save with overlap"
+                  : fresh
+                    ? "Add item"
+                    : "Save changes"}
         </button>
       </div>
     </form>

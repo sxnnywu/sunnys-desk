@@ -12,6 +12,7 @@ import {
   Clock3,
   Dumbbell,
   History,
+  Moon,
   NotebookPen,
   Pencil,
   Plus,
@@ -29,6 +30,13 @@ import {
 } from "../lib/planner";
 import { clockText } from "../lib/picker";
 import {
+  parentWindow,
+  windDownMatches,
+  type NestedGroup,
+  type Parent,
+} from "../lib/nested";
+import {
+  nestedGroups,
   occurrenceById,
   occurrences,
   periodFor,
@@ -55,6 +63,7 @@ type Run = (command: RoutineAction, review?: boolean) => void;
 type Review = ReturnType<typeof prepareRoutine> & {
   command: RoutineAction;
   seed: string;
+  groups?: NestedGroup[];
 };
 type Screen =
   | { view: "home" | "templates" | "history" }
@@ -62,6 +71,12 @@ type Screen =
   | { view: "session"; row: Occurrence; from: "home" | "history" };
 
 const units = { daily: "day", weekly: "week", monthly: "month" };
+const parentNames = {
+  "wind-down": "Wind down",
+  "screen-free-morning": "Screen-free morning",
+};
+const nestedTime = (start: number, end: number) =>
+  time(start) + "–" + time(end) + (end > 1440 ? " (+1 day)" : "");
 const days = [
   "Monday",
   "Tuesday",
@@ -155,16 +170,51 @@ const templates = [
 
 function Templates({
   select,
+  routines,
+  date,
+  pair,
 }: {
   select: (draft: Omit<Definition, "since">) => void;
+  routines: Routine[];
+  date: string;
+  pair: () => void;
 }) {
+  const [journals, readings] = windDownMatches(routines, date);
+  const outside = [...journals, ...readings].find(
+    (r) => r.placement?.parent !== "wind-down",
+  );
   return (
     <>
       <p>
-        Start with an example or make your own. You can edit everything before
-        adding it to your calendar.
+        Start with an example or make your own. Review the plan before saving.
       </p>
       <div>
+        {outside ? (
+          <p className="rf-box">
+            {outside.title} already has a routine. Edit its placement to move it
+            into Wind down.
+          </p>
+        ) : (
+          !(journals.length && readings.length) && (
+            <button className="rf-row" data-cat="Personal" onClick={pair}>
+              <span className="rf-icon">
+                <Moon size={18} />
+              </span>
+              <span>
+                <b>Wind down</b>
+                <small>
+                  {journals.length
+                    ? "Add Reading"
+                    : readings.length
+                      ? "Add Journalling"
+                      : "Journalling + Reading"}
+                  {" · "}Daily, inside your protected time
+                </small>
+              </span>
+              <ChevronRight size={16} />
+            </button>
+          )
+        )}
         {templates.map(({ Icon, hint, routine }) => (
           <button
             className="rf-row"
@@ -387,13 +437,24 @@ function Editor({
   id,
   run,
   today,
+  routines,
 }: {
   initial: Definition;
   id?: string;
   run: Run;
   today: string;
+  routines: Routine[];
 }) {
-  const [r, set] = useState(initial);
+  const [r, set] = useState<Definition>(() =>
+    initial.placement
+      ? {
+          ...initial,
+          minutes: initial.preferred ?? initial.minutes,
+          minimum: initial.minimum ?? initial.minutes,
+          preferred: undefined,
+        }
+      : initial,
+  );
   const patch = (next: Partial<Definition>) => set({ ...r, ...next });
   const upcoming = initial.since > today;
   const earliest = upcoming ? initial.since : today;
@@ -404,8 +465,46 @@ function Editor({
       ? "Use at most 31 sessions per " + units[r.period] + "."
       : new Set(typeNames).size < typeNames.length
         ? "Give each session type a different name."
-        : "";
+        : r.placement && r.minimum && r.minutes && r.minimum > r.minutes
+          ? "Minimum minutes must fit within the preferred duration."
+          : "";
   const next = addDays(periodFor(initial.period, today).last, 1);
+  const placement = r.placement;
+  const dailyInside = placement && r.period === "daily";
+  const siblings = (parent: Parent) =>
+    routines.filter(
+      (other) =>
+        other.id !== id &&
+        other.placement?.parent === parent &&
+        (!other.until || other.until >= (id && !upcoming ? next : r.since)),
+    );
+  const sequence = placement && siblings(placement.parent);
+  function place(value: string) {
+    if (value === "standalone") {
+      patch({ placement: undefined });
+      return;
+    }
+    const parent = value as Parent;
+    const journal = !id && initial.title === "Journaling";
+    const reading = !id && initial.title === "Reading";
+    const orders = siblings(parent).map((s) => s.placement!.order);
+    const step =
+      parent === "wind-down" && (journal ? 1 : reading ? 2 : undefined);
+    const order =
+      step && !orders.includes(step) ? step : Math.max(0, ...orders) + 1;
+    const preferred =
+      r.preferred ??
+      (journal && !placement && r.minutes === 15 ? 30 : r.minutes);
+    patch({
+      placement: { mode: "nested", parent, order: Math.min(99, order) },
+      minutes: preferred,
+      preferred: undefined,
+      minimum:
+        r.minimum ??
+        Math.min(preferred, journal ? 10 : reading ? 15 : preferred),
+      carry: placement || id ? r.carry : false,
+    });
+  }
   return (
     <form
       className="rf-stack"
@@ -413,6 +512,10 @@ function Editor({
         e.preventDefault();
         const routine = {
           ...r,
+          ...(placement && {
+            time: undefined,
+            preferred: r.minutes,
+          }),
           title: r.title.trim(),
           subtypes: r.subtypes?.map((t) => ({ ...t, name: t.name.trim() })),
           sequence: r.sequence?.map((s) => s.trim()),
@@ -424,6 +527,7 @@ function Editor({
               action: "create",
               routine,
               plan:
+                !placement &&
                 (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
                   "value",
                 ) !== "link",
@@ -461,7 +565,47 @@ function Editor({
           onChange={(category) => patch({ category })}
         />
       </div>
-      <div className="rf-three">
+      <div className={placement ? "rf-pair rf-main" : "rf-stack"}>
+        <label>
+          Placement
+          <select
+            value={placement?.parent ?? "standalone"}
+            onChange={(e) => place(e.target.value)}
+          >
+            <option value="standalone">Independent calendar block</option>
+            <option value="wind-down">Inside Wind down</option>
+            <option value="screen-free-morning">
+              Inside Screen-free morning
+            </option>
+          </select>
+        </label>
+        {placement && (
+          <NumberField
+            title="Order in routine"
+            max={99}
+            value={placement.order || undefined}
+            change={(order) =>
+              patch({ placement: { ...placement, order: order ?? 0 } })
+            }
+          />
+        )}
+      </div>
+      {placement && (
+        <p>
+          Lower numbers go first. Each activity can shorten to its minimum.
+          {!!sequence?.length && placement.order > 0 && (
+            <small>
+              {[...sequence, r]
+                .sort((a, b) => a.placement!.order - b.placement!.order)
+                .map(
+                  (s) => s.placement!.order + ". " + (s.title || "New routine"),
+                )
+                .join(" · ")}
+            </small>
+          )}
+        </p>
+      )}
+      <div className={placement ? "rf-pair" : "rf-three"}>
         <label>
           Repeats
           <select
@@ -489,10 +633,18 @@ function Editor({
           />
         )}
         <NumberField
-          title="Minutes each"
+          title={placement ? "Preferred minutes" : "Minutes each"}
           value={r.minutes || undefined}
           change={(v) => patch({ minutes: v ?? 0 })}
         />
+        {placement && (
+          <NumberField
+            title="Minimum minutes"
+            max={r.minutes || 1440}
+            value={r.minimum}
+            change={(minimum) => patch({ minimum })}
+          />
+        )}
       </div>
       <div className="rf-pair">
         {!id && (
@@ -507,36 +659,38 @@ function Editor({
             />
           </label>
         )}
-        <label>
-          Preferred time
-          <WhenField
-            title="Preferred time"
-            kind="time"
-            value={clockText(r.time ?? null)}
-            change={(v) => patch({ time: minutes(v) })}
-            clear="Anytime"
-          />
-        </label>
-        {id && (
+        {!placement && (
+          <label>
+            Preferred time
+            <WhenField
+              title="Preferred time"
+              kind="time"
+              value={clockText(r.time ?? null)}
+              change={(v) => patch({ time: minutes(v) })}
+              clear="Anytime"
+            />
+          </label>
+        )}
+        {id && !placement && (
           <label>
             Priority{priority(r.priority, (v) => patch({ priority: v }))}
           </label>
         )}
-      </div>
-      <div className="rf-pair">
-        <label>
-          Schedule
-          <select
-            value={r.strategy}
-            onChange={(e) =>
-              patch({ strategy: e.target.value as Routine["strategy"] })
-            }
-          >
-            <option value="flexible">Flexible</option>
-            <option value="front">Earlier first</option>
-            <option value="even">Spread evenly</option>
-          </select>
-        </label>
+        {!dailyInside && (
+          <label>
+            Schedule
+            <select
+              value={r.strategy}
+              onChange={(e) =>
+                patch({ strategy: e.target.value as Routine["strategy"] })
+              }
+            >
+              <option value="flexible">Flexible</option>
+              <option value="front">Earlier first</option>
+              <option value="even">Spread evenly</option>
+            </select>
+          </label>
+        )}
         <label>
           Missed sessions
           <select
@@ -548,81 +702,90 @@ function Editor({
           </select>
         </label>
       </div>
-      <details>
-        <summary>
-          Scheduling preferences
-          <ChevronDown size={15} />
-        </summary>
-        <div className="rf-stack">
-          <div>
-            <b>Preferred days</b>
-            <p>Other days can work too. Leave all off for any day.</p>
+      {!dailyInside && (
+        <details>
+          <summary>
+            Scheduling preferences
+            <ChevronDown size={15} />
+          </summary>
+          <div className="rf-stack">
+            <div>
+              <b>Preferred days</b>
+              <p>Other days can work too. Leave all off for any day.</p>
+            </div>
+            <div className="rf-days">
+              {days.map((name, i) => {
+                const on = r.days?.includes(i) ?? false;
+                return (
+                  <button
+                    type="button"
+                    key={name}
+                    aria-label={name}
+                    aria-pressed={on}
+                    onClick={() => {
+                      const days = on
+                        ? r.days!.filter((d) => d !== i)
+                        : [...(r.days ?? []), i];
+                      patch({ days: days.length ? days : undefined });
+                    }}
+                  >
+                    {name.slice(0, 2)}
+                  </button>
+                );
+              })}
+            </div>
+            {!id && !placement && (
+              <label>
+                Priority{priority(r.priority, (v) => patch({ priority: v }))}
+              </label>
+            )}
+            {!placement && (
+              <div className="rf-pair">
+                <NumberField
+                  title="Minimum minutes"
+                  optional
+                  max={r.minutes || 1440}
+                  value={r.minimum}
+                  change={(minimum) => patch({ minimum })}
+                />
+                <NumberField
+                  title="Preferred minutes"
+                  optional
+                  min={r.minutes || 1}
+                  value={r.preferred}
+                  change={(preferred) => patch({ preferred })}
+                />
+              </div>
+            )}
+            <div className="rf-pair">
+              <NumberField
+                title="Days apart"
+                optional
+                min={0}
+                max={31}
+                value={r.spacing}
+                change={(spacing) => patch({ spacing })}
+              />
+              {!placement && (
+                <NumberField
+                  title="Same type, days apart"
+                  optional
+                  min={0}
+                  max={31}
+                  value={r.recovery}
+                  change={(recovery) => patch({ recovery })}
+                />
+              )}
+            </div>
+            <p>
+              One day apart allows consecutive days. Two leaves a rest day.{" "}
+              {placement
+                ? "Desk spaces sessions as far apart as the period allows."
+                : "Desk always respects the minimum gap and tries to leave extra recovery time between sessions of the same type."}
+            </p>
           </div>
-          <div className="rf-days">
-            {days.map((name, i) => {
-              const on = r.days?.includes(i) ?? false;
-              return (
-                <button
-                  type="button"
-                  key={name}
-                  aria-label={name}
-                  aria-pressed={on}
-                  onClick={() => {
-                    const days = on
-                      ? r.days!.filter((d) => d !== i)
-                      : [...(r.days ?? []), i];
-                    patch({ days: days.length ? days : undefined });
-                  }}
-                >
-                  {name.slice(0, 2)}
-                </button>
-              );
-            })}
-          </div>
-          {!id && (
-            <label>
-              Priority{priority(r.priority, (v) => patch({ priority: v }))}
-            </label>
-          )}
-          <div className="rf-pair">
-            <NumberField
-              title="Minimum minutes"
-              optional
-              max={r.minutes || 1440}
-              value={r.minimum}
-              change={(minimum) => patch({ minimum })}
-            />
-            <NumberField
-              title="Preferred minutes"
-              optional
-              min={r.minutes || 1}
-              value={r.preferred}
-              change={(preferred) => patch({ preferred })}
-            />
-            <NumberField
-              title="Days apart"
-              optional
-              min={0}
-              max={31}
-              value={r.spacing}
-              change={(spacing) => patch({ spacing })}
-            />
-            <NumberField
-              title="Same type, days apart"
-              optional
-              min={0}
-              max={31}
-              value={r.recovery}
-              change={(recovery) => patch({ recovery })}
-            />
-          </div>
-          <p>
-            One day apart allows consecutive days. Two leaves a rest day. Desk
-            always respects the minimum gap and tries to leave extra recovery
-            time between sessions of the same type.
-          </p>
-        </div>
-      </details>
+        </details>
+      )}
       <Quotas draft={r} patch={patch} />
       {id ? (
         <details>
@@ -658,10 +821,12 @@ function Editor({
           </div>
         </details>
       ) : (
-        <p>
-          Already have blocks on your calendar? Save without planning, then open
-          a session to link a block.
-        </p>
+        !placement && (
+          <p>
+            Already have blocks on your calendar? Save without planning, then
+            open a session to link a block.
+          </p>
+        )
       )}
       {problem && <p role="alert">{problem}</p>}
       <div className="rf-foot">
@@ -674,7 +839,7 @@ function Editor({
           {id ? "Review changes" : "Review plan"}
           <ArrowRight size={15} />
         </button>
-        {!id && (
+        {!id && !placement && (
           <button
             className="rf-link"
             value="link"
@@ -705,35 +870,69 @@ function priority(
   );
 }
 
+function allocation(o: Occurrence) {
+  const n = o.nested;
+  if (!n || n.start === null || n.end === null) return;
+  return [
+    o.routine.period !== "daily" && shortDay(n.date),
+    nestedTime(n.start, n.end),
+    duration(n.end - n.start),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function SessionRow({
   o,
   data,
   open,
   history = false,
+  grouped = false,
 }: {
   o: Occurrence;
   data: RoutineData;
   open: (o: Occurrence) => void;
   history?: boolean;
+  grouped?: boolean;
 }) {
+  const { placement } = o.routine;
+  const parent = placement && parentNames[placement.parent];
   const details = [
-    o.completed
-      ? "Done " + label(o.completed.slice(0, 10))
-      : o.block
-        ? blockLabel(o.block, data)
-        : duration(o.routine.minutes),
+    o.completed && "Done " + label(o.completed.slice(0, 10)),
+    parent && !grouped && (o.block ? "Outside " : "Inside ") + parent,
+    o.block
+      ? blockLabel(o.block, data)
+      : placement
+        ? allocation(o)
+        : !o.completed && duration(o.routine.minutes),
     o.record?.misses?.length && "Missed × " + o.record.misses.length,
     o.record?.moves && "Moved × " + o.record.moves,
+    grouped && o.routine.until && "Ends " + label(o.routine.until),
   ].filter(Boolean);
   return (
-    <button className="rf-row" onClick={() => open(o)}>
+    <button
+      className="rf-row"
+      data-cat={o.routine.category}
+      onClick={() => open(o)}
+    >
       <span>
-        <b>{history ? range(o) : o.subtype || o.routine.title}</b>
+        <b>
+          {history
+            ? range(o)
+            : grouped
+              ? o.title
+              : o.subtype || o.routine.title}
+        </b>
         {history && o.subtype && " · " + o.subtype}
         <small>{details.join(" · ")}</small>
+        {!grouped && o.nested?.issue && (
+          <small className="rf-issue">{o.nested.issue}</small>
+        )}
       </span>
       <span className="rf-state" data-state={o.status}>
-        {status[o.status]}
+        {o.nested?.issue && o.status === "unscheduled"
+          ? "Doesn’t fit"
+          : status[o.status]}
       </span>
       <ChevronRight size={15} />
     </button>
@@ -748,6 +947,8 @@ function Session({
   date,
 }: Omit<Props, "save"> & { o: Occurrence; run: Run }) {
   const { routine: r, block, first, last, id } = o;
+  const parent = r.placement && parentNames[r.placement.parent];
+  const slot = allocation(o);
   const catchUp = last < clock.today && r.carry;
   const target = catchUp
     ? clock.today
@@ -755,17 +956,18 @@ function Session({
       ? first
       : date;
   const earliest = first > clock.today ? first : clock.today;
-  const defaultDay = block?.date ?? target;
+  const defaultDay = block?.date ?? o.nested?.date ?? target;
   const [day, setDay] = useState(defaultDay < earliest ? earliest : defaultDay);
   const [start, setStart] = useState(block?.start ?? r.time);
   const [length, setLength] = useState(
     block ? block.end! - block.start! : r.minutes,
   );
   const [itemId, setItemId] = useState("");
+  const [move, setMove] = useState(false);
   const done = o.status === "completed" || o.status === "skipped";
   const expired = o.status === "expired";
   const choices =
-    block || done || expired
+    parent || block || done || expired
       ? []
       : data.items
           .filter(
@@ -791,6 +993,13 @@ function Session({
           {status[o.status]} · For {range(o)}
         </p>
         {block && <p>{blockLabel(block, data)}</p>}
+        {parent && (
+          <p>
+            {block ? "Outside " : "Inside "}
+            {parent}
+            {slot && " · " + slot}
+          </p>
+        )}
         {o.completed && <p>Completed {label(o.completed.slice(0, 10))}</p>}
         {!done && last < clock.today && (
           <small>
@@ -806,13 +1015,14 @@ function Session({
         ))}
         {!!o.record?.moves && <small>Rescheduled × {o.record.moves}</small>}
       </div>
+      {o.nested?.issue && <p className="rf-warning">{o.nested.issue}</p>}
       {done ? (
         <button className="btn" onClick={() => run({ action: "reopen", id })}>
           Reopen session
         </button>
       ) : (
         <>
-          {first <= clock.today && (
+          {(o.nested?.date ?? first) <= clock.today && (
             <button
               className="btn primary"
               onClick={() => run({ action: "complete", id })}
@@ -824,33 +1034,37 @@ function Session({
           {!expired && (
             <>
               <div className="rf-actions">
-                <button
-                  className="btn small"
-                  onClick={() =>
-                    run(
-                      {
-                        action: "plan",
-                        date: target,
-                        routineId: r.id,
-                        occurrenceId: id,
-                        rebalance: !!block,
-                      },
-                      true,
-                    )
-                  }
-                >
-                  <Clock3 size={14} /> Find time
-                </button>
+                {!parent && (
+                  <button
+                    className="btn small"
+                    onClick={() =>
+                      run(
+                        {
+                          action: "plan",
+                          date: target,
+                          routineId: r.id,
+                          occurrenceId: id,
+                          rebalance: !!block,
+                        },
+                        true,
+                      )
+                    }
+                  >
+                    <Clock3 size={14} /> Find time
+                  </button>
+                )}
                 {block && (
                   <button
                     className="btn small"
                     onClick={() => run({ action: "unschedule", id })}
                   >
-                    Unschedule
+                    {parent ? "Return to " + parent : "Unschedule"}
                   </button>
                 )}
-                {first <= clock.today &&
-                  (!o.record?.misses?.length || block) && (
+                {(o.nested?.date ?? first) <= clock.today &&
+                  (!o.record?.misses?.length ||
+                    o.record.returnedToParent ||
+                    block) && (
                     <button
                       className="btn small"
                       onClick={() => run({ action: "miss", id })}
@@ -865,7 +1079,8 @@ function Session({
                   Skip
                 </button>
               </div>
-              {r.period !== "daily" &&
+              {!parent &&
+                r.period !== "daily" &&
                 first <= clock.today &&
                 (block || !o.record?.misses?.length) && (
                   <button
@@ -877,71 +1092,89 @@ function Session({
                     <RefreshCw size={14} /> Mark missed &amp; review a new plan
                   </button>
                 )}
-              {block && (
+              {block && !parent && (
                 <small>
                   Unscheduling or marking missed releases the block and keeps
                   the session open. Skipping closes it.
                 </small>
               )}
-              <form
-                className="rf-stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (start !== undefined)
-                    run({
-                      action: "move",
-                      id,
-                      date: day,
-                      start,
-                      end: start + length,
-                    });
-                }}
-              >
-                <div className="rf-three">
-                  <label>
-                    Date
-                    <WhenField
-                      kind="date"
-                      title="Session date"
-                      min={earliest}
-                      max={r.carry ? undefined : last}
-                      value={day}
-                      change={setDay}
-                      required
+              {parent && !block && (
+                <button
+                  className="rf-link"
+                  aria-expanded={move}
+                  onClick={() => setMove(!move)}
+                >
+                  {move ? "Cancel move" : "Move outside " + parent}
+                  <ChevronDown size={15} />
+                </button>
+              )}
+              {(!parent || block || move) && (
+                <form
+                  className="rf-stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (start !== undefined)
+                      run({
+                        action: "move",
+                        id,
+                        date: day,
+                        start,
+                        end: start + length,
+                      });
+                  }}
+                >
+                  {parent && (
+                    <p>
+                      Only this session uses a separate calendar block. Choose a
+                      free time outside protected hours.
+                    </p>
+                  )}
+                  <div className="rf-three">
+                    <label>
+                      Date
+                      <WhenField
+                        kind="date"
+                        title="Session date"
+                        min={earliest}
+                        max={r.carry ? undefined : last}
+                        value={day}
+                        change={setDay}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Start
+                      <WhenField
+                        kind="time"
+                        title="Session start"
+                        value={clockText(start ?? null)}
+                        anchor={day}
+                        change={(v) => setStart(minutes(v))}
+                        required
+                        placeholder="Start time"
+                      />
+                    </label>
+                    <NumberField
+                      title="Minutes"
+                      min={r.minimum ?? 1}
+                      value={length || undefined}
+                      change={(v) => setLength(v ?? 0)}
                     />
-                  </label>
-                  <label>
-                    Start
-                    <WhenField
-                      kind="time"
-                      title="Session start"
-                      value={clockText(start ?? null)}
-                      anchor={day}
-                      change={(v) => setStart(minutes(v))}
-                      required
-                      placeholder="Start time"
-                    />
-                  </label>
-                  <NumberField
-                    title="Minutes"
-                    min={r.minimum ?? 1}
-                    value={length || undefined}
-                    change={(v) => setLength(v ?? 0)}
-                  />
-                </div>
-                <div className="rf-bar">
-                  <small>
-                    {start !== undefined &&
-                      !!length &&
-                      (start + length > 1440
-                        ? "End by midnight"
-                        : "Ends at " + time(start + length))}
-                  </small>
-                  <button className="btn" type="submit">
-                    {block ? "Move session" : "Schedule"}
-                  </button>
-                </div>
-              </form>
+                  </div>
+                  <div className="rf-bar">
+                    <small>
+                      {start !== undefined &&
+                        !!length &&
+                        (start + length > 1440
+                          ? "End by midnight"
+                          : "Ends at " + time(start + length))}
+                    </small>
+                    <button className="btn" type="submit">
+                      {block || parent ? "Move session" : "Schedule"}
+                    </button>
+                  </div>
+                </form>
+              )}
               {!!choices.length && (
                 <div className="rf-stack rf-rule">
                   <label>
@@ -982,6 +1215,61 @@ function Session({
         </>
       )}
     </>
+  );
+}
+
+// Keep the full quota breakdown for multi-session or longer periods.
+function dailyParent(o: Occurrence) {
+  return o.routine.period === "daily" && o.routine.count === 1
+    ? o.nested?.parent
+    : undefined;
+}
+
+function DailyProgress({
+  rows,
+  data,
+  open,
+  edit,
+}: {
+  rows: Occurrence[];
+  data: RoutineData;
+  open: (row: Occurrence) => void;
+  edit: (routine: Routine) => void;
+}) {
+  const { parent, date, issue, remaining } = rows[0].nested!;
+  const { start, end } = parentWindow(data.boundaries, date, parent);
+  return (
+    <section className="rf-progress">
+      <div className="rf-bar">
+        <div>
+          <b>{parentNames[parent]}</b>
+          <small>
+            {nestedTime(start, end)}
+            {!issue &&
+              remaining > 0 &&
+              " · " + duration(remaining) + " unstructured"}
+          </small>
+        </div>
+        <b>
+          {rows.filter((o) => o.completed).length}/{rows.length} done
+        </b>
+      </div>
+      {issue && <div className="rf-warning">{issue}</div>}
+      <div>
+        {rows.map((o) => (
+          <div key={o.id} className="rf-bar rf-child">
+            <SessionRow o={o} data={data} open={open} grouped />
+            {!o.routine.until && (
+              <IconBtn
+                icon={Pencil}
+                label={"Edit " + o.routine.title}
+                onClick={() => edit(o.routine)}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -1037,41 +1325,45 @@ function Progress({
             .join(" · ")}
         </p>
       )}
-      <div className="rf-stats">
-        <span>
-          <b>{duration(s.remainingMinutes)}</b>Remaining
-        </span>
-        <span>
-          <b>{duration(s.scheduledMinutes)}</b>
-          {s.scheduled} scheduled
-        </span>
-        <span>
-          <b>{duration(s.unallocatedMinutes)}</b>
-          {s.outstanding} unplanned
-        </span>
-      </div>
+      {!r.placement && (
+        <div className="rf-stats">
+          <span>
+            <b>{duration(s.remainingMinutes)}</b>Remaining
+          </span>
+          <span>
+            <b>{duration(s.scheduledMinutes)}</b>
+            {s.scheduled} scheduled
+          </span>
+          <span>
+            <b>{duration(s.unallocatedMinutes)}</b>
+            {s.outstanding} unplanned
+          </span>
+        </div>
+      )}
       <div>
         {rows.map((o) => (
           <SessionRow key={o.id} o={o} data={data} open={open} />
         ))}
       </div>
-      <div className="rf-actions">
-        {s.remainingMinutes > 0 && (
-          <button
-            className="btn small"
-            onClick={() =>
-              run(
-                { action: "plan", routineId: r.id, date, rebalance: true },
-                true,
-              )
-            }
-          >
-            <RefreshCw size={13} /> Rebalance{" "}
-            {r.period === "monthly" ? "month" : "week"}
-          </button>
-        )}
-        {r.until && <small>Ends {label(r.until)}</small>}
-      </div>
+      {(!r.placement || r.until) && (
+        <div className="rf-actions">
+          {s.remainingMinutes > 0 && !r.placement && (
+            <button
+              className="btn small"
+              onClick={() =>
+                run(
+                  { action: "plan", routineId: r.id, date, rebalance: true },
+                  true,
+                )
+              }
+            >
+              <RefreshCw size={13} /> Rebalance{" "}
+              {r.period === "monthly" ? "month" : "week"}
+            </button>
+          )}
+          {r.until && <small>Ends {label(r.until)}</small>}
+        </div>
+      )}
     </section>
   );
 }
@@ -1162,6 +1454,99 @@ function HistoryView({
   );
 }
 
+function previewGroups(
+  data: RoutineData,
+  command: RoutineAction,
+  clock: DeskClock,
+) {
+  if (command.action === "windDownPair")
+    return nestedGroups(data, command.date, clock).filter(
+      (g) => g.parent === "wind-down",
+    );
+  if (
+    (command.action !== "create" && command.action !== "edit") ||
+    !command.routine.placement
+  )
+    return;
+  // An edit creates a new version after the current period.
+  const r = data.routines!.at(-1)!;
+  const last = periodFor(r.period, r.since).last;
+  return nestedGroups(data, r.since, clock, last).filter((g) =>
+    g.children.some((c) => c.id.startsWith(r.id + ":")),
+  );
+}
+
+function InsidePreview({
+  group,
+  routines,
+}: {
+  group: NestedGroup;
+  routines: Routine[];
+}) {
+  const { start, end, remaining, issue, children } = group;
+  return (
+    <section className="rf-progress">
+      <div className="rf-bar">
+        <div>
+          <b>{parentNames[group.parent]}</b>
+          <small>
+            {label(group.date)} · {nestedTime(start, end)}
+          </small>
+        </div>
+        <b>{duration(end - start)} protected</b>
+      </div>
+      <div className="rf-meter" aria-hidden>
+        {children.map(
+          (c) =>
+            c.start !== null &&
+            c.end !== null && (
+              <i
+                key={c.id}
+                data-cat={c.category}
+                data-state="scheduled"
+                style={{ flex: c.end - c.start }}
+              />
+            ),
+        )}
+        {remaining > 0 && <i style={{ flex: remaining }} />}
+      </div>
+      {issue && <div className="rf-warning">{issue}</div>}
+      <div>
+        {children.map((c) => {
+          const r = routines.find((r) => c.id.startsWith(r.id + ":"))!;
+          return (
+            <div className="rf-change rf-bar" data-cat={c.category} key={c.id}>
+              <div>
+                <b>{c.title}</b>
+                <small>
+                  {duration(r.preferred ?? r.minutes)} preferred ·{" "}
+                  {duration(r.minimum ?? r.minutes)} minimum
+                </small>
+              </div>
+              {c.start !== null && c.end !== null ? (
+                <span>
+                  {nestedTime(c.start, c.end)}
+                  <small>{duration(c.end - c.start)} allocated</small>
+                </span>
+              ) : (
+                <small>
+                  {c.status === "unscheduled"
+                    ? "Doesn’t fit"
+                    : status[c.status]}
+                </small>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p>
+        {!issue && duration(remaining) + " unstructured · "}No extra calendar
+        time
+      </p>
+    </section>
+  );
+}
+
 function Preview({
   preview,
   clock,
@@ -1181,13 +1566,18 @@ function Preview({
       ? "Pause routine"
       : command.action === "edit"
         ? "Apply changes"
-        : command.action === "create" && !command.plan
+        : command.action === "create" &&
+            !command.plan &&
+            !command.routine.placement
           ? "Save routine"
           : "Apply plan";
   return (
     <>
       <div className="rf-box">
         <b>{summary}</b>
+        {command.action === "windDownPair" && (
+          <p>Daily from {label(command.date)} · Missed sessions expire</p>
+        )}
         {command.action === "create" && (
           <p>
             {command.routine.count} per {units[command.routine.period]} ·{" "}
@@ -1210,6 +1600,13 @@ function Preview({
         )}
         {!canApply && !unplaced.length && <p>No calendar changes needed.</p>}
       </div>
+      {preview.groups?.map((group) => (
+        <InsidePreview
+          key={group.date}
+          group={group}
+          routines={data.routines!}
+        />
+      ))}
       {!!unplaced.length && (
         <div className="rf-warning">
           <b>
@@ -1230,26 +1627,28 @@ function Preview({
           })}
         </div>
       )}
-      <div>
-        {changed.map(({ before, after, description }, i) => (
-          <div
-            key={i}
-            className="rf-change"
-            data-cat={(after ?? before)?.category}
-          >
-            {(before || after) && <b>{(after ?? before)!.title}</b>}
-            {before && (
-              <small>
-                <s>{blockLabel(before, data)}</s>
-              </small>
-            )}
-            {after && <span>{blockLabel(after, data)}</span>}
-            {description && description !== summary && (
-              <small>{description}</small>
-            )}
-          </div>
-        ))}
-      </div>
+      {!!changed.length && (
+        <div>
+          {changed.map(({ before, after, description }, i) => (
+            <div
+              key={i}
+              className="rf-change"
+              data-cat={(after ?? before)?.category}
+            >
+              {(before || after) && <b>{(after ?? before)!.title}</b>}
+              {before && (
+                <small>
+                  <s>{blockLabel(before, data)}</s>
+                </small>
+              )}
+              {after && <span>{blockLabel(after, data)}</span>}
+              {description && description !== summary && (
+                <small>{description}</small>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="rf-foot">
         <button className="rf-link" onClick={back}>
           {canApply ? "Cancel" : "Go back"}
@@ -1285,6 +1684,9 @@ export default function FlexibleRoutines({
   const [notice, setNotice] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const routines = data.routines ?? [];
+  const startDate = date < clock.today ? clock.today : date;
+  const category = (name: string) =>
+    names.includes(name) ? name : (names[0] ?? name);
   const active = useMemo(
     () => occurrences(data, date, date, clock),
     [data, date, clock],
@@ -1322,6 +1724,12 @@ export default function FlexibleRoutines({
     reset();
     setScreen(next);
   }
+  function edit({ id, until, ...initial }: Routine) {
+    go({ view: "edit", initial, id });
+  }
+  function open(row: Occurrence) {
+    go({ view: "session", row, from: "home" });
+  }
   function back() {
     if (!preview) return go({ view: backTo });
     if (screen.view === "edit" && "routine" in preview.command)
@@ -1332,23 +1740,25 @@ export default function FlexibleRoutines({
     const seed = preview?.seed ?? crypto.randomUUID();
     try {
       const result = prepareRoutine(data, command, clock, seed);
+      const groups = previewGroups(result.data, command, clock);
       const stale =
         preview &&
-        JSON.stringify([preview.changes, preview.unplaced]) !==
-          JSON.stringify([result.changes, result.unplaced]);
+        JSON.stringify([preview.changes, preview.unplaced, preview.groups]) !==
+          JSON.stringify([result.changes, result.unplaced, groups]);
       if (review || stale) {
         reset();
         if (stale)
           setError(
             "Your plan changed. Review the updated times before applying.",
           );
-        setPreview({ ...result, command, seed });
+        setPreview({ ...result, command, seed, groups });
         return;
       }
       save(result.data, result.summary);
       go({ view: backTo });
       setNotice(result.summary);
       if (command.action === "create") setDate(command.routine.since);
+      if (command.action === "windDownPair") setDate(command.date);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Couldn’t update this routine.",
@@ -1382,21 +1792,32 @@ export default function FlexibleRoutines({
           />
         ) : templates ? (
           <Templates
+            routines={routines}
+            date={startDate}
+            pair={() =>
+              run(
+                {
+                  action: "windDownPair",
+                  date: startDate,
+                  categories: [category("Personal"), category("Learning")],
+                },
+                true,
+              )
+            }
             select={(draft) =>
               go({
                 view: "edit",
                 initial: {
                   ...draft,
-                  since: date < clock.today ? clock.today : date,
-                  category: names.includes(draft.category)
-                    ? draft.category
-                    : (names[0] ?? draft.category),
+                  since: startDate,
+                  category: category(draft.category),
                 },
               })
             }
           />
         ) : screen.view === "edit" ? (
           <Editor
+            routines={routines}
             initial={screen.initial}
             id={screen.id}
             today={clock.today}
@@ -1454,19 +1875,39 @@ export default function FlexibleRoutines({
                 <History size={15} />
                 History{pending ? " · " + pending + " to catch up (30d)" : ""}
               </button>
-              {!!active.length && date >= clock.today && (
-                <button
-                  className="btn small primary"
-                  onClick={() => run({ action: "plan", date }, true)}
-                >
-                  <CalendarPlus size={14} />
-                  Find time
-                </button>
-              )}
+              {active.some((o) => !o.routine.placement) &&
+                date >= clock.today && (
+                  <button
+                    className="btn small primary"
+                    onClick={() => run({ action: "plan", date }, true)}
+                  >
+                    <CalendarPlus size={14} />
+                    Find time
+                  </button>
+                )}
             </div>
             {!active.length && <p>No active routines on {label(date)}.</p>}
+            {(["screen-free-morning", "wind-down"] as const).map((parent) => {
+              const rows = active
+                .filter((o) => dailyParent(o) === parent)
+                .sort(
+                  (a, b) =>
+                    a.nested!.order - b.nested!.order ||
+                    a.routine.id.localeCompare(b.routine.id),
+                );
+              return rows.length ? (
+                <DailyProgress
+                  key={parent}
+                  rows={rows}
+                  data={data}
+                  edit={edit}
+                  open={open}
+                />
+              ) : null;
+            })}
             {routines.map((r) => {
               const rows = active.filter((o) => o.routine.id === r.id);
+              if (rows.length && dailyParent(rows[0])) return null;
               if (!rows.length)
                 return (
                   r.since > date && (
@@ -1490,11 +1931,8 @@ export default function FlexibleRoutines({
                   data={data}
                   date={date}
                   run={run}
-                  edit={() => {
-                    const { id, until, ...initial } = r;
-                    go({ view: "edit", initial, id });
-                  }}
-                  open={(row) => go({ view: "session", row, from: "home" })}
+                  edit={() => edit(r)}
+                  open={open}
                 />
               );
             })}

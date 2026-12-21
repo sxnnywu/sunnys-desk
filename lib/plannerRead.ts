@@ -14,6 +14,7 @@ import {
 import { isExpired, itemsOn } from "./recurrence.ts";
 import { deadlines, type Collections } from "./taskPlan.ts";
 import { plannerWeek } from "./weeklyInsights.ts";
+import type { NestedGroup } from "./nested.ts";
 
 export function isPlannerDate(value: string) {
   return (
@@ -30,6 +31,42 @@ export function isPlannerDate(value: string) {
 export function hhmm(minutes: number) {
   const two = (n: number) => String(n).padStart(2, "0");
   return two(Math.floor(minutes / 60)) + ":" + two(minutes % 60);
+}
+
+export function localSpan(
+  date: string,
+  start: number | null,
+  end: number | null,
+) {
+  const edge = (minute: number | null, closing = false) => {
+    if (minute === null) return { date: null, time: null };
+    const offset = Math.floor(
+      (minute - (closing && minute > 0 ? 1 : 0)) / 1440,
+    );
+    return { date: addDays(date, offset), time: hhmm(minute - offset * 1440) };
+  };
+  const a = edge(start),
+    b = edge(end, true);
+  return { start: a.time, end: b.time, startDate: a.date, endDate: b.date };
+}
+
+export function publicNested(group: NestedGroup) {
+  return {
+    parent: group.parent,
+    date: group.date,
+    ...localSpan(group.date, group.start, group.end),
+    remainingMinutes: group.remaining,
+    issue: group.issue,
+    children: group.children.map((child) => ({
+      id: plannerId(child),
+      title: child.title,
+      category: child.category,
+      order: child.order,
+      status: child.status,
+      ...localSpan(group.date, child.start, child.end),
+      completedOn: child.completed?.slice(0, 10),
+    })),
+  };
 }
 
 export function readDay(
@@ -153,6 +190,7 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
       title: item.title,
       category: item.category,
       kind: item.kind,
+      ...(item.nesting && { nesting: publicNested(item.nesting) }),
       ...(item.routineKey && {
         routineOccurrenceId: plannerId({ id: item.routineKey }),
       }),
@@ -206,7 +244,7 @@ export function plannerSummary(
   const { data } = document as { data: Parameters<typeof itemsOn>[0] };
   const previous = addDays(day.date, -7);
   const blocks = (date: string) =>
-    itemsOn(data, date).map((i) =>
+    itemsOn(data, date, day.clock).map((i) =>
       i.google?.source === "import" ? { ...i, category: "Calendar" } : i,
     );
   const week = plannerWeek(blocks(day.date), day.date);

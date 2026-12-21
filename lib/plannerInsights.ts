@@ -1,4 +1,5 @@
 import { effectiveEnd, type Item } from "./planner.ts";
+import { nestedSegments } from "./nested.ts";
 
 type Allocation = { category: string; scheduled: number; inferred: number };
 type Source = "scheduled" | "inferred";
@@ -23,7 +24,7 @@ export function plannerTime(items: Item[], first: string, last: string) {
       item.date < first ||
       item.date > last ||
       item.start === null ||
-      item.kind === "routine"
+      (item.kind === "routine" && !item.nesting)
     )
       continue;
     if (!days.has(item.date)) days.set(item.date, []);
@@ -39,6 +40,36 @@ export function plannerTime(items: Item[], first: string, last: string) {
     const blocks = day.flatMap((item) => {
       const end = effectiveEnd(item, day);
       if (end === null) return [];
+      // Split the protected time in place. Only unallocated minutes keep
+      // the parent's category. A midnight carry contributes its slice once.
+      if (item.nesting) {
+        let cursor = item.start!;
+        const spans = [];
+        for (const child of nestedSegments(item)) {
+          if (child.start > cursor)
+            spans.push({
+              category: item.category,
+              start: cursor,
+              end: child.start,
+              inferred: false,
+            });
+          spans.push({
+            category: child.category,
+            start: child.start,
+            end: child.end,
+            inferred: false,
+          });
+          cursor = child.end;
+        }
+        if (cursor < end)
+          spans.push({
+            category: item.category,
+            start: cursor,
+            end,
+            inferred: false,
+          });
+        return spans;
+      }
       return {
         category: item.category,
         start: item.start!,

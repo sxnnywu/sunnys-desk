@@ -172,7 +172,10 @@ test("a post-midnight open gap belongs only to the next date", () => {
     start: 60,
     end: 80,
   };
-  assert.deepEqual(conflicts(a.items, reading), []);
+  assert.deepEqual(
+    conflicts(a.items, reading).map((i) => i.id),
+    ["wind-carry-" + next],
+  );
   assert.deepEqual(
     conflicts(a.items, { ...reading, category: "Work" }).map((i) => i.id),
     ["wind-carry-" + next],

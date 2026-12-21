@@ -1,4 +1,5 @@
 import { DEFAULT_TIME_ZONE, DEMO_CLOCK, type DeskClock } from "./clock.ts";
+import type { NestedGroup } from "./nested.ts";
 
 // Dates are ISO calendar days, times are local minutes since midnight.
 // Seeds are created once at module evaluation, before browser initialization.
@@ -32,6 +33,8 @@ export const categories: Category[] = [
 ];
 
 export type Item = {
+  // Display-only children, never separate calendar items.
+  nesting?: NestedGroup;
   routineKey?: string;
   // Temporary daily reservations on a projected morning boundary only.
   routineNeeds?: number[];
@@ -153,22 +156,23 @@ function interval(item: Item, day: Item[]): Interval | null {
   return start !== null && end !== null && end > start ? { start, end } : null;
 }
 
-function compatible(a: Item, b: Item): boolean {
-  // Reading inside the wind-down period is an allowed use of protected time.
-  return (
-    (a.id === "wind-" + a.date || a.id === "wind-carry-" + a.date) &&
-    b.kind === "flex" &&
-    b.category === "Learning"
-  );
-}
-
 export function conflicts(items: Item[], item: Item): Item[] {
   if (item.start === null) return [];
   const others = items.filter(
     (other) => other.date === item.date && other.id !== item.id,
   );
   const target = interval(item, others);
-  if (!target) return [];
+  if (!target) {
+    const start = item.start;
+    return others.filter(
+      (i) =>
+        i.nesting &&
+        i.start !== null &&
+        i.end !== null &&
+        i.start <= start &&
+        start < i.end,
+    );
+  }
   // Check the proposed schedule without the item's previous position.
   const day = [...others, item];
   return others.filter((other) => {
@@ -181,16 +185,12 @@ export function conflicts(items: Item[], item: Item): Item[] {
     )
       return false;
     const span = interval(other, day);
-    return (
-      span !== null &&
-      span.end > target.start &&
-      !compatible(other, item) &&
-      !compatible(item, other)
-    );
+    if (!span && item.nesting) return other.start >= target.start;
+    return span !== null && span.end > target.start;
   });
 }
 
-// Credit the full placed portion, even when it falls during wind-down.
+// Reservations track placed minutes separately from calendar conflicts.
 export function unplacedMinutes(item: Item, end: number | null, today = TODAY) {
   if (item.kind !== "flex" || item.completed || item.date < today) return 0;
   const placed =

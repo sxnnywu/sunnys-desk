@@ -9,8 +9,15 @@ import {
   type RoutineData,
 } from "../lib/flexible.ts";
 import { addDays } from "../lib/planner.ts";
-import { hhmm, isPlannerDate, plannerId } from "../lib/plannerRead.ts";
+import {
+  hhmm,
+  isPlannerDate,
+  localSpan,
+  plannerId,
+  publicNested,
+} from "../lib/plannerRead.ts";
 import type { Stored } from "./storage.ts";
+import { protectedGroups } from "./routineParents.ts";
 
 const date = z
   .string()
@@ -18,6 +25,7 @@ const date = z
   .refine(isPlannerDate);
 const id = z.string().regex(/^[a-zA-Z0-9_-]{22}$/);
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const endTime = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/);
 const count = z.int().min(1).max(31);
 const minutes = z.int().min(1).max(1440);
 const interval = z.int().min(0).max(31);
@@ -59,6 +67,16 @@ const definition = z.strictObject({
   minutes,
   minimum: minutes.optional(),
   preferred: minutes.optional(),
+  placement: z
+    .strictObject({
+      mode: z.literal("nested"),
+      parent: z.enum(["wind-down", "screen-free-morning"]),
+      order: z.int().min(1).max(99),
+    })
+    .describe(
+      "Use the protected parent's time in this order. Omit for standalone scheduling.",
+    )
+    .optional(),
   time: time.describe("Preferred local start, HH:mm.").optional(),
   days: z
     .array(z.int().min(0).max(6))
@@ -84,6 +102,39 @@ const target = {
   date: date.describe("A date in its original period, e.g. its first day."),
 };
 export const routineCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("windDownPair"),
+    date: date.describe(
+      "Start daily journalling and reading inside wind-down. Each prefers 30 minutes, with minimums of 10 and 15. Both expire daily.",
+    ),
+  }),
+  z.strictObject({
+    action: z.literal("wind_down"),
+    date: date.describe(
+      "Change only this night. Keep the following wake time.",
+    ),
+    start: time.describe("Start of wind-down, HH:mm."),
+    end: endTime.describe(
+      "Bedtime. Midnight is 24:00. Times before noon belong to the following morning.",
+    ),
+    allowLessSleep: z
+      .boolean()
+      .describe("Only when the owner explicitly requests less sleep.")
+      .optional(),
+  }),
+  z.strictObject({
+    action: z.literal("report"),
+    date: date.describe("Original day of the nested sessions."),
+    results: z
+      .array(
+        z.strictObject({
+          id: id.describe("Nested occurrence ID."),
+          status: z.enum(["completed", "missed", "skipped"]),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
   z.strictObject({
     action: z.literal("create"),
     routine: definition,
@@ -128,7 +179,7 @@ export const routineCommand = z.discriminatedUnion("action", [
     ...target,
     toDate: date,
     start: time,
-    end: z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/),
+    end: endTime,
   }),
 ]);
 export type RoutineCommand = z.infer<typeof routineCommand>;
@@ -136,7 +187,7 @@ export type RoutineCommand = z.infer<typeof routineCommand>;
 // Keep source IDs, free-form notes and external calendar metadata out of both
 // MCP response formats. A block's planner ID is distinct from the obligation.
 function publicOccurrence(row: Occurrence) {
-  const { block, completed, record } = row;
+  const { block, completed, record, nested } = row;
   return {
     id: plannerId(row),
     first: row.first,
@@ -146,8 +197,28 @@ function publicOccurrence(row: Occurrence) {
     completedOn: completed?.slice(0, 10),
     missedCount:
       (record?.misses?.length ?? 0) +
-      (block && (row.status === "missed" || row.status === "expired") ? 1 : 0),
+      ((block || (nested && !record?.misses?.length)) &&
+      (row.status === "missed" || row.status === "expired")
+        ? 1
+        : 0),
     moveCount: record?.moves ?? 0,
+    nested: nested && {
+      parent: nested.parent,
+      date: nested.date,
+      order: nested.order,
+      ...localSpan(nested.date, nested.start, nested.end),
+      allocatedMinutes:
+        nested.start === null || nested.end === null
+          ? 0
+          : nested.end - nested.start,
+      parentWindow: localSpan(
+        nested.date,
+        nested.parentStart,
+        nested.parentEnd,
+      ),
+      remainingMinutes: nested.remaining,
+      issue: nested.issue,
+    },
     block: block && {
       id: plannerId(block),
       date: block.date,
@@ -167,6 +238,11 @@ function publicDefinition(r: Routine) {
     minutes: r.minutes,
     minimum: r.minimum,
     preferred: r.preferred,
+    placement: r.placement && {
+      mode: r.placement.mode,
+      parent: r.placement.parent,
+      order: r.placement.order,
+    },
     time: r.time === undefined ? undefined : hhmm(r.time),
     days: r.days,
     priority: r.priority,
@@ -199,7 +275,9 @@ export function readRoutines(
     (r) => !routineId || plannerId(r) === routineId,
   );
   const page = definitions.slice(offset, offset + (historyDays > 31 ? 1 : 5));
-  const rows = occurrences({ ...data, routines: page }, from, day, clock);
+  // The other definitions still share the same parent when a client asks
+  // for a single routine or reads the next page.
+  const rows = occurrences(data, from, day, clock);
   const routines = page.map((r) => {
     const mine = rows.filter((o) => o.routine.id === r.id);
     const current = mine.filter((o) => o.first <= day && day <= o.last);
@@ -260,6 +338,7 @@ export function readRoutines(
     timeZone: DEFAULT_TIME_ZONE,
     asOf: localTimestamp(clock),
     date: day,
+    parents: protectedGroups(data, day, clock).map(publicNested),
     historyFrom: from,
     routines,
     nextOffset:

@@ -2,8 +2,16 @@ import type { DeskClock } from "./clock.ts";
 import type { Boundary } from "./boundaries.ts";
 import type { Series } from "./recurrence.ts";
 import { addDays, monday, type Item } from "./planner.ts";
+import {
+  assignNested,
+  type Placement,
+  type NestedSlot,
+  type NestedGroup,
+  type CompletedSlot,
+} from "./nested.ts";
 
 export type Routine = {
+  placement?: Placement;
   id: string;
   title: string;
   category: string;
@@ -27,11 +35,13 @@ export type Routine = {
 // Only exceptions and actions need storage. Empty periods, including periods
 // that elapsed while the desk was closed, are reconstructed on demand.
 export type RoutineRecord = {
+  nested?: CompletedSlot;
   id: string;
   completed?: string;
   skipped?: boolean;
   misses?: string[];
   moves?: number;
+  returnedToParent?: boolean;
 };
 export type RoutineData = {
   items: Item[];
@@ -41,6 +51,7 @@ export type RoutineData = {
   routineRecords?: RoutineRecord[];
 };
 export type Occurrence = {
+  nested?: NestedSlot;
   id: string;
   routine: Routine;
   first: string;
@@ -88,6 +99,11 @@ export function validRoutine(value: unknown): value is Routine {
     !["high", "normal", "low"].includes(r.priority) ||
     !["front", "even", "flexible"].includes(r.strategy) ||
     typeof r.carry !== "boolean" ||
+    (r.placement !== undefined &&
+      (!r.placement ||
+        r.placement.mode !== "nested" ||
+        !["wind-down", "screen-free-morning"].includes(r.placement.parent) ||
+        !int(r.placement.order, 1, 99))) ||
     !int(r.count, 1, 31) ||
     !int(r.minutes, 1, 1440) ||
     (r.minimum !== undefined && !int(r.minimum, 1, r.minutes)) ||
@@ -172,7 +188,7 @@ function state(
   return "unscheduled";
 }
 
-export function occurrences(
+function rawOccurrences(
   data: RoutineData,
   from: string,
   to: string,
@@ -221,6 +237,56 @@ export function occurrences(
   return result;
 }
 
+function project(
+  data: RoutineData,
+  from: string,
+  to: string,
+  clock: DeskClock,
+) {
+  const rows = rawOccurrences(data, from, to, clock);
+  if (!rows.some((o) => o.routine.placement))
+    return { rows, groups: [] as NestedGroup[] };
+  // A requested weekly or monthly occurrence can fall outside the day
+  // requested. Include its daily siblings before distributing minutes.
+  let first = from,
+    last = to;
+  for (const o of rows) {
+    if (!o.routine.placement) continue;
+    if (o.first < first) first = o.first;
+    if (o.last > last) last = o.last;
+  }
+  const all =
+    first === from && last === to
+      ? rows
+      : rawOccurrences(data, first, last, clock);
+  const groups = assignNested(all, data.boundaries, clock);
+  return {
+    rows:
+      all === rows ? rows : all.filter((o) => o.first <= to && o.last >= from),
+    groups,
+  };
+}
+
+export function occurrences(
+  data: RoutineData,
+  from: string,
+  to: string,
+  clock: DeskClock,
+) {
+  return project(data, from, to, clock).rows;
+}
+
+export function nestedGroups(
+  data: RoutineData,
+  date: string,
+  clock: DeskClock,
+  to = date,
+) {
+  return project(data, date, to, clock).groups.filter(
+    (g) => g.date >= date && g.date <= to,
+  );
+}
+
 function periodOf(key: string, routines: Map<string, Routine>) {
   if (typeof key !== "string") return;
   const [id, first, index, ...extra] = key.split(":");
@@ -255,13 +321,19 @@ export function occurrenceById(
   const p = periodOf(id, new Map(data.routines?.map((r) => [r.id, r])));
   return (
     p &&
-    occurrences({ ...data, routines: [p.r] }, p.first, p.first, clock).find(
-      (o) => o.id === id,
-    )
+    occurrences(
+      p.r.placement ? data : { ...data, routines: [p.r] },
+      p.first,
+      p.first,
+      clock,
+    ).find((o) => o.id === id)
   );
 }
 
 export function summarize(rows: Occurrence[]) {
+  let nestedMinutes = 0,
+    nestedCount = 0,
+    nestedUnplaced = 0;
   let completed = 0,
     scheduled = 0,
     outstanding = 0,
@@ -276,7 +348,7 @@ export function summarize(rows: Occurrence[]) {
     if (
       o.record?.misses?.length ||
       o.status === "missed" ||
-      (o.status === "expired" && o.block)
+      (o.status === "expired" && (o.block || o.nested))
     )
       missed++;
     switch (o.status) {
@@ -292,15 +364,24 @@ export function summarize(rows: Occurrence[]) {
       case "scheduled":
       case "in_progress":
         scheduled++;
-        scheduledMinutes += o.block!.end! - o.block!.start!;
+        if (o.nested) {
+          const minutes = o.nested.end! - o.nested.start!;
+          nestedMinutes += minutes;
+          nestedCount++;
+          scheduledMinutes += minutes;
+        } else scheduledMinutes += o.block!.end! - o.block!.start!;
         break;
       default:
         outstanding++;
-        unallocatedMinutes += o.routine.minutes;
+        if (o.nested) nestedUnplaced++;
+        else unallocatedMinutes += o.routine.minutes;
     }
   }
   return {
     required: rows.length,
+    nestedCount,
+    nestedMinutes,
+    nestedUnplaced,
     completed,
     scheduled,
     outstanding,
@@ -326,8 +407,14 @@ export function projectNeeds(
   if (!data.routines?.length) return items;
   const week = periodFor("weekly", date);
   const needs = new Map<string, number[]>();
-  for (const o of occurrences(data, week.first, week.last, clock)) {
-    if (excluded?.has(o.id)) continue;
+  const { rows, groups } = project(
+    data,
+    addDays(week.first, -1),
+    week.last,
+    clock,
+  );
+  for (const o of rows) {
+    if (o.routine.placement || excluded?.has(o.id)) continue;
     if (
       o.last < clock.today ||
       o.last > week.last ||
@@ -339,15 +426,25 @@ export function projectNeeds(
     list.push(o.routine.minutes);
     needs.set(o.last, list);
   }
-  return items.map((i) =>
-    i.kind === "routine" &&
-    i.id === "morning-" + i.date &&
-    i.date >= week.first &&
-    i.date <= week.last &&
-    (i.routineNeeds || needs.has(i.date))
-      ? { ...i, routineNeeds: needs.get(i.date) }
-      : i,
-  );
+  const byBlock = new Map<string, NestedGroup>();
+  for (const group of groups) {
+    byBlock.set(
+      (group.parent === "wind-down" ? "wind-" : "morning-") + group.date,
+      group,
+    );
+    if (group.parent === "wind-down" && group.end > 1440)
+      byBlock.set("wind-carry-" + addDays(group.date, 1), group);
+  }
+  return items.map((i) => {
+    if (i.kind !== "routine" || i.date < week.first || i.date > week.last)
+      return i;
+    const routineNeeds =
+      i.id === "morning-" + i.date ? needs.get(i.date) : undefined;
+    const nesting = byBlock.get(i.id);
+    return routineNeeds || nesting || i.routineNeeds || i.nesting
+      ? { ...i, routineNeeds, nesting }
+      : i;
+  });
 }
 
 export function validRoutines(data: RoutineData) {
@@ -366,13 +463,28 @@ export function validRoutines(data: RoutineData) {
     validDay(s.slice(0, 10)) &&
     /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
   for (const entry of routineRecords) {
+    const period = entry && periodOf(entry.id, byId);
+    const saved = entry?.nested;
     if (
       !entry ||
       records.has(entry.id) ||
-      !periodOf(entry.id, byId) ||
+      !period ||
+      (saved !== undefined &&
+        (!saved ||
+          !period.r.placement ||
+          !entry.completed ||
+          !validDay(saved.date) ||
+          saved.date < period.first ||
+          saved.date > period.last ||
+          !int(saved.parentStart, 0, 2159) ||
+          !int(saved.parentEnd, saved.parentStart + 1, 2160) ||
+          !int(saved.start, saved.parentStart, saved.parentEnd - 1) ||
+          !int(saved.end, saved.start + 1, saved.parentEnd))) ||
       (entry.completed !== undefined &&
         (!stamp(entry.completed) || entry.skipped)) ||
       (entry.skipped !== undefined && typeof entry.skipped !== "boolean") ||
+      (entry.returnedToParent !== undefined &&
+        (typeof entry.returnedToParent !== "boolean" || !period.r.placement)) ||
       (entry.misses !== undefined &&
         (!Array.isArray(entry.misses) || !entry.misses.every(stamp))) ||
       (entry.moves !== undefined &&
@@ -400,6 +512,7 @@ export function validRoutines(data: RoutineData) {
       i.end === null ||
       i.end <= i.start ||
       records.get(i.routineKey)?.skipped ||
+      records.get(i.routineKey)?.nested ||
       records.get(i.routineKey)?.completed !== i.completed
     )
       return false;

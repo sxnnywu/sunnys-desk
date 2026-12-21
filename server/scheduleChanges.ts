@@ -36,6 +36,7 @@ export type ChangeHistory = {
     id: string;
     items: Patches<Item>;
     series: Patches<Series>;
+    boundaries?: RoutineData["boundaries"];
     routines?: Patches<Routine> | null;
     routineRecords?: Patches<RoutineRecord> | null;
   };
@@ -155,6 +156,9 @@ function saveEntry(record: Stored, entry: Entry, document?: unknown): Stored {
           id: entry.id,
           items: inverse(before.items, after.items),
           series: inverse(before.series, after.series),
+          ...(before.boundaries !== after.boundaries && {
+            boundaries: before.boundaries,
+          }),
           ...((before.routines !== after.routines ||
             before.routineRecords !== after.routineRecords) && {
             routines: before.routines
@@ -308,6 +312,7 @@ export async function decideChange(
             ...doc.data,
             items,
             series,
+            ...(undo.boundaries && { boundaries: undo.boundaries }),
             ...(undo.routines !== undefined && {
               routines: undo.routines
                 ? revert(doc.data.routines ?? [], undo.routines)

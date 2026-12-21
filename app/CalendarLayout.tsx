@@ -14,6 +14,7 @@ import {
   Check,
   Coffee,
   Moon,
+  Sunrise,
   CalendarRange,
   List,
 } from "lucide-react";
@@ -38,6 +39,7 @@ import {
 } from "./Planner";
 import { IconBtn } from "./ui";
 import { changeView } from "./motion";
+import { NestedList } from "./NestedRoutines";
 
 function Entry({ item, p }: { item: Item; p: PlannerProps }) {
   const done = !!item.completed;
@@ -48,11 +50,13 @@ function Entry({ item, p }: { item: Item; p: PlannerProps }) {
       date: p.date,
     });
   const Icon =
-    item.kind === "routine"
-      ? Moon
-      : item.kind === "flex"
-        ? Coffee
-        : CalendarDays;
+    item.nesting?.parent === "screen-free-morning"
+      ? Sunrise
+      : item.kind === "routine"
+        ? Moon
+        : item.kind === "flex"
+          ? Coffee
+          : CalendarDays;
   return (
     <li data-cat={item.category} className={now ? "live" : ""}>
       {item.kind === "task" ? (
@@ -80,6 +84,7 @@ function Entry({ item, p }: { item: Item; p: PlannerProps }) {
           {now && <b>Now</b>}
         </small>
       </button>
+      <NestedList group={item.nesting} item={item} toggle={p.toggleNested} />
     </li>
   );
 }

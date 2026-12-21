@@ -40,6 +40,7 @@ import { weekRows } from "./SplitTools";
 import CatchUp, { Replan } from "./CatchUp";
 import { filteredRows, isNow, type PlannerProps } from "./Planner";
 import { RowMotion } from "./RowMotion";
+import { NestedList } from "./NestedRoutines";
 
 export function Dates({ p }: { p: PlannerProps }) {
   const start = monday(p.date);
@@ -101,7 +102,12 @@ function Entry({
   const routine = item.kind === "routine";
   const done = !!item.completed;
   const now = isNow(item, p.items);
-  const Icon = routine ? Moon : catIcon(item.category);
+  const Icon =
+    item.nesting?.parent === "screen-free-morning"
+      ? Sunrise
+      : routine
+        ? Moon
+        : catIcon(item.category);
   const title = item.companion
     ? item.title + " + " + item.companion
     : item.title;
@@ -231,6 +237,7 @@ function Entry({
           )}
         </button>
       )}
+      <NestedList group={item.nesting} item={item} toggle={p.toggleNested} />
     </li>
   );
 }

@@ -77,7 +77,7 @@ test("the example day has 2h 45m unclaimed, but no 61-minute opening", () => {
   assert.deepEqual(findOpenWindows(desk, TODAY, 61, monday).windows, []);
 });
 
-test("reservations release exactly the placed portion, including protected reading time", () => {
+test("reservations release the placed portion and flag standalone reading inside wind-down", () => {
   function place(start: number, end: number) {
     const desk = workspace(
       seed.map((item) =>
@@ -98,7 +98,10 @@ test("reservations release exactly the placed portion, including protected readi
   assert.equal(full.unclaimedMinutes, 165);
   const wind = place(1380, 1400);
   assert.equal(wind.unclaimedMinutes, 185);
-  assert.ok(wind.items.every((item) => !item.conflictIds));
+  const overlapping = wind.items.filter((i) => i.conflictIds);
+  assert.equal(overlapping.length, 2);
+  assert.deepEqual(overlapping[0].conflictIds, [overlapping[1].id]);
+  assert.deepEqual(overlapping[1].conflictIds, [overlapping[0].id]);
 });
 
 test("overlaps, auto ends, ties and unknown duration match the day's plan", () => {
