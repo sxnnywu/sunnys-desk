@@ -30,6 +30,25 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".tl-split .tl-overview")).toBeVisible();
 });
 
+test("a fixed event stands out from a flexible task in the same category", async ({
+  page,
+}) => {
+  const fixed = mondayBlock(page, "Oro call");
+  const task = mondayBlock(page, "Prep demo");
+  for (const block of [fixed, task])
+    await expect(block).toHaveAttribute("data-cat", "Work");
+
+  await expect(fixed).toHaveAttribute("aria-description", /Fixed time/);
+  await expect(task).toHaveAttribute("aria-description", /Flexible time/);
+  await expect(fixed).toHaveCSS("border-left-style", "solid");
+  await expect(fixed).not.toHaveCSS("border-left-width", "0px");
+  await expect(task).toHaveCSS("border-left-width", "0px");
+  const taskFill = await task.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
+  await expect(fixed).not.toHaveCSS("background-color", taskFill);
+});
+
 test("a start-only task fills up to the next item and keeps its end blank", async ({
   page,
 }) => {

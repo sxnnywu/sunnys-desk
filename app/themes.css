@@ -628,7 +628,6 @@
   border-radius: 0;
 }
 .desk[data-theme="clean"] .block-event {
-  border-left-width: 0;
   border-radius: 3px;
 }
 .desk[data-theme="clean"] .day-label {
@@ -666,7 +665,7 @@
 .desk[data-theme="city"] .block-event:not(.routine) {
   background: linear-gradient(
     125deg,
-    var(--tint),
+    var(--block-fill),
     color-mix(in srgb, var(--paper) 90%, var(--edge))
   );
 }
@@ -685,10 +684,10 @@
   text-transform: uppercase;
   font-size: 17px;
 }
-.desk[data-theme="retro"] .block-event:not(.routine) {
+:where(.desk[data-theme="retro"]) .block-event:not(.routine) {
   border: 1px solid var(--edge);
 }
-.desk[data-theme="pop"] .block-event:not(.routine) {
+:where(.desk[data-theme="pop"]) .block-event:not(.routine) {
   border: 1.3px solid var(--tone);
   border-radius: 10px;
 }

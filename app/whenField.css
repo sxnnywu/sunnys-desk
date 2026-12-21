@@ -118,12 +118,8 @@
   text-align: left;
   isolation: isolate;
 }
-.pf-pop:popover-open:has(.pf-times) {
-  display: flex;
-  flex-direction: column;
-}
-.pf-pop > :not(.pf-times) {
-  flex: none;
+.pf-pop:has(.pf-times) {
+  width: min(336px, 100vw - 16px);
 }
 .pf-pop .pf-heading,
 .pf-foot,
@@ -136,9 +132,12 @@
 .pf-pop .pf-heading {
   display: none;
 }
-.pf-hours,
-.pf-offsets {
+.pf-hours {
   padding-bottom: 8px;
+}
+.pf-offsets {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 .pf-hours button,
 .pf-offsets button,
@@ -161,27 +160,30 @@
   background: color-mix(in srgb, var(--ink) 4%, var(--paper));
   font-weight: 560;
 }
-.pf-hours .pf-now {
-  flex: 1.6;
+.pf-hours button {
+  flex-direction: column;
+  height: 44px;
+  gap: 2px;
+  padding: 0 2px;
   font-size: 12px;
+}
+.pf-hours button span {
+  font-size: 11px;
+  font-weight: 460;
 }
 .pf-offsets button {
   font-size: 12px;
+  padding-inline: 4px;
+}
+.pf-offsets button:last-child {
+  flex: 1.45;
 }
 .pf-times {
-  position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
-  max-height: 242px;
-  min-height: 76px;
-  padding-top: 5px;
+  padding-block: 5px;
   border-top: 1px solid var(--line);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
-  scroll-padding-block: 6px;
 }
 .pf-times button:nth-child(4n + 1) {
   font-weight: 650;
@@ -190,10 +192,13 @@
   background: var(--soft);
   color: var(--ink);
 }
-.pf-pop :is(.pf-hours, .pf-times) button[aria-pressed="true"] {
+.pf-pop :is(.pf-hours, .pf-times, .pf-offsets) button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 680;
+}
+.pf-pop :is(.pf-hours, .pf-times, .pf-offsets) button:disabled {
+  opacity: 0.36;
 }
 .pf-pop .pf-times button:focus-visible {
   outline-offset: -2px;
@@ -211,7 +216,8 @@
   color: var(--ink);
 }
 @media (max-width: 559px) {
-  .pf-pop {
+  .pf-pop,
+  .pf-pop:has(.pf-times) {
     width: min(374px, 100vw - 18px);
     padding: 12px 12px max(12px, env(safe-area-inset-bottom));
     border-radius: 18px;
@@ -235,9 +241,6 @@
     margin-left: auto;
     width: 38px;
   }
-  .pf-times {
-    max-height: 536px;
-  }
 }
 @media (pointer: coarse) {
   .pf-hours button,
@@ -246,6 +249,8 @@
   .pf-foot button,
   .pf-heading button {
     height: 42px;
+  }
+  .pf-times button {
     font-size: 14px;
   }
   .pf-field > input[type="text"] {

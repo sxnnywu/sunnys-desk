@@ -78,8 +78,6 @@ button[data-calendar-source]:not(:disabled) {
   padding-inline: 4px;
   font: 600 var(--calendar-text, 12px)/1.5 var(--sans);
   text-overflow: ellipsis;
-  color: var(--tone);
-  background: color-mix(in srgb, var(--tint) 88%, transparent);
   outline-color: var(--edge);
   outline-offset: -1px;
   box-shadow: 0 3px 12px #0001;

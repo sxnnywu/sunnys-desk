@@ -17,6 +17,8 @@ const fullDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 const nameOf = (day: string) => fullDate.format(Date.parse(day + "T00:00:00Z"));
+type View = "days" | "months" | "years";
+const yearsPerPage = 12;
 
 // Retain the day when paging, clamping Jan 31 to the last day of February.
 function shiftMonth(day: string, offset: number) {
@@ -41,16 +43,27 @@ export default function DateChoices({
 }) {
   const clamp = (d: string) => (d < min ? min : d > max ? max : d);
   const [cursor, setCursor] = useState(() => clamp(value || anchor || TODAY));
+  const [view, setView] = useState<View>("days");
   const active = useRef<HTMLButtonElement>(null);
   const moveFocus = useRef(false);
   useLayoutEffect(() => {
     if (moveFocus.current) active.current?.focus();
     moveFocus.current = false;
-  }, [cursor]);
+  }, [cursor, view]);
 
   const [year, month] = cursor.split("-").map(Number);
   const firstYear = Number(min.slice(0, 4));
   const lastYear = Number(max.slice(0, 4));
+  const years = view === "years";
+  const pageStart =
+    firstYear + Math.floor((year - firstYear) / yearsPerPage) * yearsPerPage;
+  const pageEnd = Math.min(lastYear, pageStart + yearsPerPage - 1);
+  const pageSize = years ? yearsPerPage * 12 : view === "months" ? 12 : 1;
+  const unit = years
+    ? `${yearsPerPage} years`
+    : view === "months"
+      ? "year"
+      : "month";
   const first = monday(cursor.slice(0, 8) + "01");
   const past = max <= TODAY;
   const shortcuts: [string, string][] = [
@@ -59,30 +72,42 @@ export default function DateChoices({
     [past ? "Last week" : "Next week", addDays(TODAY, past ? -7 : 7)],
   ];
 
+  // Browsing months or years never commits a date. Return to the day grid
+  // with the same day of the month, or the closest available one.
+  function show(nextView: View, day = cursor) {
+    moveFocus.current = true;
+    setView(nextView);
+    setCursor(clamp(day));
+  }
+
   function navigate(e: KeyboardEvent<HTMLButtonElement>, day: string) {
+    const columns = years ? 4 : view === "months" ? 3 : 7;
     const step: Record<string, number> = {
       ArrowLeft: -1,
       ArrowRight: 1,
-      ArrowUp: -7,
-      ArrowDown: 7,
+      ArrowUp: -columns,
+      ArrowDown: columns,
     };
     let next: string;
-    if (e.key in step) next = addDays(day, step[e.key]);
-    else if (e.key === "Home") next = monday(day);
-    else if (e.key === "End") next = addDays(monday(day), 6);
-    else if (e.key === "PageUp" || e.key === "PageDown")
-      next = shiftMonth(
-        day,
-        (e.key === "PageUp" ? -1 : 1) * (e.shiftKey ? 12 : 1),
-      );
-    else return;
+    if (e.key in step)
+      next =
+        view === "days"
+          ? addDays(day, step[e.key])
+          : shiftMonth(day, step[e.key] * (years ? 12 : 1));
+    else if (e.key === "Home" || e.key === "End") {
+      const end = e.key === "End";
+      if (years)
+        next = shiftMonth(day, ((end ? pageEnd : pageStart) - year) * 12);
+      else if (view === "months")
+        next = shiftMonth(day, (end ? 12 : 1) - month);
+      else next = addDays(monday(day), end ? 6 : 0);
+    } else if (e.key === "PageUp" || e.key === "PageDown") {
+      const size = view === "days" && e.shiftKey ? 12 : pageSize;
+      next = shiftMonth(day, e.key === "PageUp" ? -size : size);
+    } else return;
     e.preventDefault();
     e.stopPropagation();
-    next = clamp(next);
-    if (next !== cursor) {
-      moveFocus.current = true;
-      setCursor(next);
-    }
+    if (clamp(next) !== cursor) show(view, next);
   }
 
   return (
@@ -101,99 +126,127 @@ export default function DateChoices({
         ))}
       </div>
       <div className="dc-nav">
-        <span className="dc-jump">
-          {months[month - 1]}
-          <ChevronDown size={13} aria-hidden />
-          <select
-            aria-label="Month"
-            value={month}
-            onChange={(e) =>
-              setCursor(
-                clamp(shiftMonth(cursor, Number(e.target.value) - month)),
-              )
-            }
-          >
-            {months.map((text, i) => {
-              const key = year + "-" + String(i + 1).padStart(2, "0");
-              return (
-                <option
-                  key={text}
-                  value={i + 1}
-                  disabled={key < min.slice(0, 7) || key > max.slice(0, 7)}
-                >
-                  {text}
-                </option>
-              );
-            })}
-          </select>
-        </span>
-        <span className="dc-jump">
-          {year}
-          <ChevronDown size={13} aria-hidden />
-          <select
-            aria-label="Year"
-            value={year}
-            onChange={(e) =>
-              setCursor(
-                clamp(shiftMonth(cursor, (Number(e.target.value) - year) * 12)),
-              )
-            }
-          >
-            {Array.from({ length: lastYear - firstYear + 1 }, (_, i) => (
-              <option key={i}>{firstYear + i}</option>
-            ))}
-          </select>
-        </span>
         <button
           type="button"
-          aria-label="Previous month"
-          disabled={cursor.slice(0, 7) === min.slice(0, 7)}
-          onClick={() => setCursor(clamp(shiftMonth(cursor, -1)))}
+          className="dc-jump"
+          aria-label={`Choose month, ${months[month - 1]}`}
+          aria-expanded={view === "months"}
+          onClick={() => show(view === "months" ? "days" : "months")}
+        >
+          {months[month - 1]}
+          <ChevronDown size={13} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="dc-jump"
+          aria-label={`Choose year, ${year}`}
+          aria-expanded={years}
+          onClick={() => show(years ? "days" : "years")}
+        >
+          {year}
+          <ChevronDown size={13} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="dc-prev"
+          aria-label={`Previous ${unit}`}
+          disabled={
+            years
+              ? pageStart === firstYear
+              : view === "months"
+                ? year === firstYear
+                : cursor.slice(0, 7) === min.slice(0, 7)
+          }
+          onClick={() => setCursor(clamp(shiftMonth(cursor, -pageSize)))}
         >
           <ChevronLeft size={16} aria-hidden />
         </button>
         <button
           type="button"
-          aria-label="Next month"
-          disabled={cursor.slice(0, 7) === max.slice(0, 7)}
-          onClick={() => setCursor(clamp(shiftMonth(cursor, 1)))}
+          className="dc-next"
+          aria-label={`Next ${unit}`}
+          disabled={
+            years
+              ? pageEnd === lastYear
+              : view === "months"
+                ? year === lastYear
+                : cursor.slice(0, 7) === max.slice(0, 7)
+          }
+          onClick={() => setCursor(clamp(shiftMonth(cursor, pageSize)))}
         >
           <ChevronRight size={16} aria-hidden />
         </button>
       </div>
-      <div className="dc-grid" role="group" aria-label="Calendar days">
-        <span className="sr-only" aria-live="polite" aria-atomic="true">
-          {months[month - 1]} {year}
-        </span>
-        {weekdays.map((d) => (
-          <span key={d} aria-hidden>
-            {d}
-          </span>
-        ))}
-        {Array.from({ length: 42 }, (_, i) => {
-          const day = addDays(first, i);
-          return (
-            <button
-              key={day}
-              type="button"
-              ref={day === cursor ? active : undefined}
-              tabIndex={day === cursor ? 0 : -1}
-              aria-label={nameOf(day)}
-              aria-current={day === TODAY ? "date" : undefined}
-              aria-pressed={day === value}
-              data-day={day}
-              className={
-                day.slice(5, 7) !== cursor.slice(5, 7) ? "dc-other" : ""
-              }
-              disabled={day !== clamp(day)}
-              onKeyDown={(e) => navigate(e, day)}
-              onClick={() => choose(day)}
-            >
-              {Number(day.slice(-2))}
-            </button>
-          );
-        })}
-      </div>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {years ? `${pageStart}–${pageEnd}` : `${months[month - 1]} ${year}`}
+      </span>
+      {view !== "days" ? (
+        <div
+          className={years ? "dc-options dc-years" : "dc-options"}
+          role="group"
+          aria-label={years ? "Years" : "Months"}
+        >
+          {Array.from(
+            { length: years ? yearsPerPage : months.length },
+            (_, i) => {
+              const offset = years
+                ? (pageStart + i - year) * 12
+                : i + 1 - month;
+              const day = shiftMonth(cursor, offset);
+              const digits = years ? 4 : 7;
+              const label = years ? String(pageStart + i) : months[i];
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  ref={offset === 0 ? active : undefined}
+                  tabIndex={offset === 0 ? 0 : -1}
+                  aria-label={label}
+                  aria-pressed={offset === 0}
+                  disabled={
+                    day.slice(0, digits) !== clamp(day).slice(0, digits)
+                  }
+                  onKeyDown={(e) => navigate(e, day)}
+                  onClick={() => show("days", day)}
+                >
+                  {years ? label : label.slice(0, 3)}
+                </button>
+              );
+            },
+          )}
+        </div>
+      ) : (
+        <div className="dc-grid" role="group" aria-label="Calendar days">
+          {weekdays.map((d) => (
+            <span key={d} aria-hidden>
+              {d}
+            </span>
+          ))}
+          {Array.from({ length: 42 }, (_, i) => {
+            const day = addDays(first, i);
+            return (
+              <button
+                key={day}
+                type="button"
+                ref={day === cursor ? active : undefined}
+                tabIndex={day === cursor ? 0 : -1}
+                aria-label={nameOf(day)}
+                aria-current={day === TODAY ? "date" : undefined}
+                aria-pressed={day === value}
+                data-day={day}
+                className={
+                  day.slice(5, 7) !== cursor.slice(5, 7) ? "dc-other" : ""
+                }
+                disabled={day !== clamp(day)}
+                onKeyDown={(e) => navigate(e, day)}
+                onClick={() => choose(day)}
+              >
+                {Number(day.slice(-2))}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

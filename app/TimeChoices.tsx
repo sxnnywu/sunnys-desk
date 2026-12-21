@@ -1,6 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { NOW, time, duration } from "../lib/planner";
 import { clockText } from "../lib/picker";
+
+const periods = ["Night", "Morning", "Afternoon", "Evening"];
+const periodLength = 6 * 60;
+const step = 15;
 
 export default function TimeChoices({
   value,
@@ -15,120 +19,114 @@ export default function TimeChoices({
 }) {
   const [hour, minute] = value.split(":").map(Number);
   const current = value ? hour * 60 + minute : null;
+  // Midnight is the end of the selected day when a start is set.
+  const endOfDay = after != null && after > 0;
+  const selected = current === 0 && endOfDay ? 1440 : current;
   const suggested =
-    after == null
-      ? today
-        ? NOW
-        : 9 * 60
-      : after >= 1425
-        ? 0
-        : Math.min(after + 30, 1439);
-  const initial = current ?? suggested;
-  const [half, setHalf] = useState(initial >= 720 ? 1 : 0);
+    after == null ? (today ? NOW : 9 * 60) : Math.min(after + 30, 1440);
+  const valid = (t: number) => after == null || t > after;
+  const initial = selected !== null && valid(selected) ? selected : suggested;
+  const [period, setPeriod] = useState(() =>
+    Math.min(3, Math.floor(initial / periodLength)),
+  );
   const grid = useRef<HTMLDivElement>(null);
-  const first = half * 720;
-  const target = initial >= first && initial < first + 720 ? initial : first;
-  const active = Math.floor(target / 15) * 15;
+  const first = period * periodLength;
+  const times = Array.from({ length: 24 }, (_, i) => first + i * step);
+  const target = Math.min(1440 - step, Math.floor(initial / step) * step);
+  const active =
+    times.includes(target) && valid(target) ? target : times.find(valid);
 
-  useLayoutEffect(() => {
-    const group = grid.current!;
-    const option = group.querySelector<HTMLElement>('[tabindex="0"]');
-    if (!option) return;
-    // The parent promotes the picker to the top layer after the children
-    // mount. Wait for its visible size before centering the selected row.
-    const observer = new ResizeObserver(() => {
-      const step = option.offsetHeight + 2;
-      group.scrollTop =
-        Math.max(
-          0,
-          Math.floor((active % 720) / 60) -
-            Math.floor(group.clientHeight / (2 * step)),
-        ) * step;
-    });
-    observer.observe(group);
-    return () => observer.disconnect();
-  }, [active]);
+  function navigate(e: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const move: Record<string, number> = {
+      ArrowDown: 4,
+      ArrowUp: -4,
+      ArrowRight: 1,
+      ArrowLeft: -1,
+    };
+    if (!(e.key in move)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const t = times[i] + move[e.key] * step;
+    if (!valid(t) || t < 0 || t >= 1440) return;
+    const page = Math.floor(t / periodLength);
+    setPeriod(page);
+    requestAnimationFrame(() =>
+      (
+        grid.current?.children[(t % periodLength) / step] as
+          HTMLButtonElement | undefined
+      )?.focus(),
+    );
+  }
 
   return (
     <>
-      <div className="pf-hours">
-        {["AM", "PM"].map((period, i) => (
+      <div className="pf-hours" role="group" aria-label="Time of day">
+        {periods.map((part, i) => (
           <button
             type="button"
-            key={period}
-            aria-pressed={half === i}
-            onClick={() => setHalf(i)}
+            key={part}
+            aria-label={part}
+            aria-pressed={period === i}
+            disabled={!valid((i + 1) * periodLength - step) && i !== 3}
+            onClick={() => setPeriod(i)}
           >
-            {period}
+            {part}
+            <span>{time(i * periodLength).replace(":00", "")}</span>
           </button>
         ))}
-        {today && after == null && (
-          <button
-            type="button"
-            className="pf-now"
-            onClick={() => choose(clockText(NOW))}
-          >
-            Now · {time(NOW)}
-          </button>
-        )}
       </div>
-      {after != null && (
-        <div className="pf-offsets">
-          {[15, 30, 45, 60].map((n) => (
-            <button
-              type="button"
-              key={n}
-              disabled={after + n > 1440}
-              onClick={() => choose(clockText(after + n))}
-            >
-              +{duration(n)}
-            </button>
-          ))}
-        </div>
-      )}
       <div
         ref={grid}
         className="pf-times"
         role="group"
         aria-label="Quarter hours"
       >
-        {Array.from({ length: 48 }, (_, i) => {
-          const t = first + i * 15;
-          const end = after != null && t === 0 ? 1440 : t;
-          const valid = after == null || end > after;
-          return (
+        {times.map((t, i) => (
+          <button
+            type="button"
+            key={t}
+            aria-label={time(t)}
+            aria-pressed={selected === t}
+            tabIndex={active === t ? 0 : -1}
+            disabled={!valid(t)}
+            title={valid(t) && after != null ? duration(t - after) : undefined}
+            onClick={() => choose(clockText(t))}
+            onKeyDown={(e) => navigate(e, i)}
+          >
+            {time(t).slice(0, -3)}
+          </button>
+        ))}
+      </div>
+      {after != null && (
+        <div
+          className="pf-offsets"
+          role="group"
+          aria-label="Duration from start"
+        >
+          {[15, 30, 45, 60].map((n) => (
             <button
               type="button"
-              key={t}
-              aria-label={time(t)}
-              aria-pressed={current === t}
-              tabIndex={active === t ? 0 : -1}
-              disabled={!valid}
-              title={valid && after != null ? duration(end - after) : undefined}
-              onClick={() => choose(clockText(t))}
-              onKeyDown={(e) => {
-                const step = (
-                  {
-                    ArrowDown: 4,
-                    ArrowUp: -4,
-                    ArrowRight: 1,
-                    ArrowLeft: -1,
-                  } as Record<string, number>
-                )[e.key];
-                if (!step) return;
-                e.preventDefault();
-                e.stopPropagation();
-                (
-                  grid.current?.children[i + step] as
-                    HTMLButtonElement | undefined
-                )?.focus();
-              }}
+              key={n}
+              disabled={after + n > 1440}
+              title={after + n <= 1440 ? time(after + n) : undefined}
+              onClick={() => choose(clockText(after + n))}
             >
-              {time(t).slice(0, -3)}
+              +{duration(n)}
             </button>
-          );
-        })}
-      </div>
+          ))}
+          {endOfDay && (
+            <button
+              type="button"
+              aria-label="Midnight, 12:00 AM"
+              aria-pressed={selected === 1440}
+              tabIndex={active === undefined ? 0 : undefined}
+              onClick={() => choose("00:00")}
+            >
+              Midnight
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }

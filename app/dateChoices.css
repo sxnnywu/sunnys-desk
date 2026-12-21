@@ -1,21 +1,23 @@
 .date-choices {
   --dc-radius: min(var(--button-radius), 8px);
+  --dc-day-size: 27px;
+  --dc-control-size: 30px;
   display: grid;
-  gap: 6px;
+  gap: 5px;
   font: 480 13px/1 var(--sans);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.date-choices button,
-.date-choices .dc-jump {
+.date-choices button {
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--dc-radius);
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--dc-control-size);
 }
 .dc-shortcuts,
+.dc-options,
 .dc-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -32,54 +34,60 @@
   align-items: center;
 }
 .dc-jump {
-  position: relative;
   gap: 3px;
   padding-inline: 6px;
   font-weight: 640;
   font-size: 14px;
 }
 .dc-jump svg,
-.dc-nav button {
+.dc-prev,
+.dc-next {
   color: var(--muted);
 }
-.dc-nav button {
-  width: 32px;
+.dc-prev,
+.dc-next {
+  width: var(--dc-control-size);
+  flex: none;
 }
-.dc-nav button:first-of-type {
+.dc-prev {
   margin-left: auto;
 }
-.date-choices .dc-jump select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  font-size: 16px;
-  opacity: 0;
+.dc-jump[aria-expanded="true"] {
+  background: var(--soft);
+}
+.dc-jump[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.dc-options {
+  /* Keep the popup still while replacing six weeks and the weekday row. */
+  height: calc(6 * var(--dc-day-size) + 30px);
+  font-weight: 560;
+}
+.dc-years {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .dc-grid {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
 }
 .dc-grid > span[aria-hidden] {
-  padding-block: 3px 6px;
+  height: 18px;
+  padding-top: 3px;
   font-size: 11px;
   color: var(--muted);
 }
-.dc-grid button {
+.date-choices .dc-grid button {
   position: relative;
+  min-height: var(--dc-day-size);
 }
 .dc-grid .dc-other {
   color: color-mix(in srgb, var(--muted) 76%, var(--paper));
 }
-.date-choices button:not(:disabled):hover,
-.dc-nav .dc-jump:hover {
+.date-choices button:not(:disabled):hover {
   background: var(--soft);
   color: var(--ink);
 }
-.date-choices .dc-grid button[aria-pressed="true"] {
+.date-choices :is(.dc-grid, .dc-options) button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 700;
@@ -87,24 +95,20 @@
 .dc-grid [aria-current="date"]::after {
   content: "";
   position: absolute;
-  bottom: 3px;
+  bottom: 2px;
   width: 4px;
   height: 4px;
   border-radius: 50%;
   background: currentColor;
 }
-.date-choices button:focus-visible,
-.dc-jump:has(select:focus-visible) {
+.date-choices button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -1px;
 }
 @media (pointer: coarse) {
-  .date-choices button,
-  .date-choices .dc-jump {
-    min-height: 39px;
-  }
-  .dc-nav button {
-    width: 39px;
+  .date-choices {
+    --dc-day-size: 39px;
+    --dc-control-size: 39px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

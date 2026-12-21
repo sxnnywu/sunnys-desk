@@ -88,6 +88,42 @@ function minutes(value: string) {
   return value ? h * 60 + m : null;
 }
 
+function Adjust({
+  field,
+  canGoEarlier,
+  canGoLater,
+  move,
+}: {
+  field: "Date" | "Start" | "End";
+  canGoEarlier: boolean;
+  canGoLater: boolean;
+  move: (delta: number) => void;
+}) {
+  const day = field === "Date";
+  const step = day ? 1 : 15;
+  const amount = day ? "1 day" : "15 minutes";
+  return (
+    <div className="ei-adjust" data-field={field}>
+      <button
+        type="button"
+        aria-label={`${field} ${amount} earlier`}
+        disabled={!canGoEarlier}
+        onClick={() => move(-step)}
+      >
+        {day ? "−1d" : "−15m"}
+      </button>
+      <button
+        type="button"
+        aria-label={`${field} ${amount} later`}
+        disabled={!canGoLater}
+        onClick={() => move(step)}
+      >
+        {day ? "+1d" : "+15m"}
+      </button>
+    </div>
+  );
+}
+
 export type EditorFields = ReturnType<typeof fieldsFor>;
 
 function fieldsFor(item: Item, series: Series[]) {
@@ -116,10 +152,6 @@ function fieldsFor(item: Item, series: Series[]) {
   };
 }
 
-function when(item: Item, items: Item[]) {
-  return label(item.date) + " · " + timeRange(item, items);
-}
-
 export default function EditItem({
   shelf,
   targets,
@@ -146,6 +178,8 @@ export default function EditItem({
   const { rule, scope, inProgress } = fields;
   const update = (patch: Partial<EditorFields>) =>
     setFields({ ...fields, ...patch });
+  const changeKind = (kind: Item["kind"]) =>
+    update({ kind, inbox: false, weeklyCount: undefined });
   const endHint = useId();
   const [bookQuery, setBookQuery] = useState("");
   const [details, setDetails] = useState(!quick);
@@ -156,7 +190,6 @@ export default function EditItem({
   const form = useRef<HTMLFormElement>(null);
   const [deleting, setDeleting] = useState(false);
   const addAnother = useRef(false);
-  const [approved, setApproved] = useState("");
   useLayoutEffect(() => {
     if (inline && !deleting) form.current?.scrollIntoView({ block: "nearest" });
   }, [inline, deleting]);
@@ -192,6 +225,8 @@ export default function EditItem({
   const flex = kind === "flex";
   const book = shelf.find((r) => r.id === fields.shelfId);
   const linked = !!item.taskId;
+  const canChangeKind =
+    !item.routineKey && !linked && !fields.additional.length;
   const canInbox =
     kind === "task" &&
     !item.routineKey &&
@@ -318,33 +353,24 @@ export default function EditItem({
           ),
         )
       : [];
-  // A drag opens this panel with the proposed times already filled in.
+  // A manually scheduled fixed event may overlap a protected routine.
+  // Keep the conflict visible without moving the routine or its activities.
   const original = items.find((i) => i.id === item.id);
-  const protectedConflict = [
-    ...(fresh ||
+  // Compare with the saved slot since a drag pre-fills the proposed times.
+  const rescheduled =
+    fresh ||
     !original ||
+    kind !== original.kind ||
     date !== original.date ||
     start !== original.start ||
-    end !== original.end
-      ? overlaps
-      : []),
-    ...sessionClashes,
-    ...upcoming,
-  ].find((i) => i.nesting);
-  const changingFixed =
-    !fresh &&
-    item.kind === "event" &&
-    (date !== item.date ||
-      start !== item.start ||
-      end !== item.end ||
-      kind !== item.kind);
-  const changeKey = JSON.stringify([kind, date, from, to, scope, rule]);
+    end !== original.end;
+  const protectedConflict =
+    kind !== "event" &&
+    [...(rescheduled ? overlaps : []), ...sessionClashes, ...upcoming].find(
+      (i) => i.nesting,
+    );
   const ready =
-    draft.title &&
-    !problem &&
-    !protectedConflict &&
-    !recurrenceError &&
-    (!changingFixed || changeKey === approved);
+    draft.title && !problem && !protectedConflict && !recurrenceError;
   const span = length > 0 ? length : flex ? Number(reserved) : 30;
   const gaps =
     panel && dateValid && !automatic && span > 0
@@ -511,12 +537,8 @@ export default function EditItem({
                   key={id}
                   type="button"
                   aria-pressed={kind === id}
-                  disabled={
-                    id !== "task" && (linked || fields.additional.length > 0)
-                  }
-                  onClick={() =>
-                    update({ kind: id, inbox: false, weeklyCount: undefined })
-                  }
+                  disabled={id !== "task" && !canChangeKind}
+                  onClick={() => changeKind(id)}
                 >
                   <Icon size={15} />
                   {name}
@@ -529,7 +551,7 @@ export default function EditItem({
               {flex
                 ? "Set aside minutes for this day. Pick a slot whenever you like."
                 : kind === "event"
-                  ? "A fixed commitment. You’ll confirm before moving it."
+                  ? "Fixed events stay in place until you edit their date or time."
                   : start === null
                     ? "Leave times blank for a to-do, or pick a slot to schedule it."
                     : "A time block you can check off. Its deadline is separate."}
@@ -548,7 +570,7 @@ export default function EditItem({
               Keep in inbox without a work date
             </label>
           )}
-          <div className="ei-pair">
+          <div className="ei-pair ei-adjustable">
             {!inbox && (
               <label>
                 Date
@@ -565,6 +587,14 @@ export default function EditItem({
               value={category}
               onChange={(category) => update({ category })}
             />
+            {!inbox && dateValid && (
+              <Adjust
+                field="Date"
+                canGoEarlier={date > "1900-01-01"}
+                canGoLater={date < "2100-12-31"}
+                move={(days) => update({ date: addDays(date, days) })}
+              />
+            )}
           </div>
           {flex && (
             <div className="ei-pair">
@@ -590,7 +620,7 @@ export default function EditItem({
           {!inbox && (
             <>
               <div>
-                <div className="ei-pair">
+                <div className="ei-pair ei-adjustable">
                   <label>
                     Start
                     <WhenField
@@ -621,6 +651,24 @@ export default function EditItem({
                       clear={to ? "Auto end" : undefined}
                     />
                   </label>
+                  {start !== null && (
+                    <Adjust
+                      field="Start"
+                      canGoEarlier={start >= 15}
+                      canGoLater={
+                        start + 15 < 1440 && (end ?? start) + 15 <= 1440
+                      }
+                      move={(delta) => changeStart(clock(start + delta))}
+                    />
+                  )}
+                  {end !== null && (
+                    <Adjust
+                      field="End"
+                      canGoEarlier={end - 15 > (start ?? -1)}
+                      canGoLater={end + 15 <= (start ? 1440 : 1439)}
+                      move={(delta) => update({ to: clock(end + delta) })}
+                    />
+                  )}
                 </div>
                 {automatic && (
                   <small id={endHint} role="status">
@@ -1017,8 +1065,22 @@ export default function EditItem({
       )}
       {protectedConflict && (
         <p className="ei-notice" role="alert">
-          {protectedConflict.title} is protected. Choose another time or add an
-          activity inside it in Flexible routines.
+          {protectedConflict.title} is protected.{" "}
+          {canChangeKind ? (
+            <>
+              Choose another time or{" "}
+              <button
+                type="button"
+                className="ei-override"
+                onClick={() => changeKind("event")}
+              >
+                switch to a fixed event
+              </button>{" "}
+              to keep this time.
+            </>
+          ) : (
+            "Choose another time or add an activity inside it in Flexible routines."
+          )}
         </p>
       )}
       {!problem && !protectedConflict && overlaps.length > 0 && (
@@ -1046,22 +1108,6 @@ export default function EditItem({
             </p>
           ))}
           <p>Other plans will stay in place.</p>
-        </div>
-      )}
-      {!problem && changingFixed && (
-        <div className="ei-notice">
-          <p>From {when(item, itemsFor(item.date))}</p>
-          <p>To {when(draft, items)}</p>
-          <label className="ei-check">
-            <input
-              type="checkbox"
-              checked={changeKey === approved}
-              onChange={(e) => setApproved(e.target.checked ? changeKey : "")}
-            />
-            {kind === "event"
-              ? "Move this fixed event"
-              : "Remove the fixed time constraint"}
-          </label>
         </div>
       )}
       <div className="ei-actions">

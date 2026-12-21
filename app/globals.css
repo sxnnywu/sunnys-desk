@@ -724,14 +724,44 @@ h3 {
   z-index: 1;
   padding: clamp(3px, 0.43cqw, 7px) 4px 0 6px;
   border-radius: 6px;
-  background: var(--tint);
-  color: var(--tone);
-  border-left: 3px solid var(--edge);
   font-size: clamp(10.5px, 0.86cqw, 13px);
   line-height: 1.2;
   font-weight: 610;
   letter-spacing: -0.017em;
   min-height: 16px;
+}
+/* The hue identifies the category. Only fixed events get a bar and a
+   stronger fill. Drag previews use the same light fill as movable blocks. */
+.calendar {
+  --event-strength: calc(30% + var(--strength));
+}
+:is([data-palette="linear"], [data-palette="city"], [data-palette="library"])
+  .calendar {
+  --event-strength: calc(16% + var(--strength) * 0.4);
+}
+.calendar .block-event:not(.routine),
+.calendar .calendar-ghost {
+  --block-edge: var(--edge, var(--muted));
+  --block-strength: calc(var(--event-strength) * 0.32);
+  --block-fill: color-mix(
+    in srgb,
+    var(--block-edge) var(--block-strength),
+    var(--paper)
+  );
+  background: var(--block-fill);
+  color: var(--ink);
+}
+/* Keep custom colors near black or white legible on either palette. */
+@supports (color: oklch(from red l c h)) {
+  .calendar .block-event:not(.routine),
+  .calendar .calendar-ghost {
+    --block-edge: oklch(from var(--edge, var(--muted)) clamp(0.7, l, 0.84) c h);
+  }
+}
+.calendar .block-event.event {
+  --block-strength: var(--event-strength);
+  border-left: clamp(3px, 0.45cqw, 5px) solid
+    color-mix(in srgb, var(--block-edge) 42%, var(--ink));
 }
 .block-event:hover,
 .block-event.linked {
@@ -804,11 +834,6 @@ h3 {
   font-weight: 500;
   font-size: 11px;
   padding-top: 3px;
-}
-.expanded .block-event svg {
-  position: absolute;
-  bottom: 6px;
-  right: 5px;
 }
 .cal-help {
   padding: 12px var(--pad);
@@ -1098,7 +1123,6 @@ dialog::backdrop {
     font-size: 10px;
     padding-inline: 2px;
     letter-spacing: -0.035em;
-    border-left-width: 2px;
   }
   .calendar {
     --gutter: 40px;
@@ -1397,7 +1421,6 @@ dialog::backdrop {
     width: 100%;
     font-size: 10.5px;
     letter-spacing: -0.02em;
-    border-left-width: 2px;
     padding: 4px 2px;
   }
   .hour-labels span {

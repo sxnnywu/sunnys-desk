@@ -127,6 +127,50 @@ test("the side panel blocks unrelated tasks inside the parent, even with no end 
   await expect(form.getByRole("button", { name: "Add item" })).toBeEnabled();
 });
 
+test("a fixed flight can overlap wind-down without changing the routine or the next day", async ({
+  page,
+}) => {
+  await sample(page);
+  const boundaries = () =>
+    page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key)!).data.boundaries,
+      key,
+    );
+  const before = await boundaries();
+  const form = page.locator("form.ei");
+  const save = form.getByRole("button", { name: "Save with overlap" });
+  const flight = page.getByRole("button", {
+    name: "Open Flight on Mon, Mar 1",
+    exact: true,
+  });
+  await page.getByRole("button", { name: "Quick add", exact: true }).click();
+  await form.getByLabel("Title", { exact: true }).fill("Flight");
+  await form.getByLabel("Start", { exact: true }).fill("23:10");
+  await form.getByRole("button", { name: "switch to a fixed event" }).click();
+  await expect(
+    form.getByRole("button", { name: "Fixed event", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(save).toBeEnabled();
+  await form.getByLabel("End", { exact: true }).fill("23:40");
+  await expect(
+    form.getByRole("status").filter({ hasText: "Overlapping plans" }),
+  ).toContainText("Wind down");
+  await save.click();
+  await expect(flight).toHaveAccessibleDescription(
+    /11:10 PM.*11:40 PM.*Fixed time/,
+  );
+  await flight.click();
+  await form.getByLabel("End", { exact: true }).fill("00:00");
+  await save.click();
+  await expect(flight).toHaveAccessibleDescription(/11:10 PM.*12:00 AM/);
+  await page.reload();
+  await expect(flight).toHaveAccessibleDescription(
+    /11:10 PM.*12:00 AM.*Fixed time/,
+  );
+  await expect(dayList(page)).toContainText("0/2 done");
+  expect(await boundaries()).toEqual(before);
+});
+
 test("Daybook and Week check the same sessions, persist progress and undo independently", async ({
   page,
 }, info) => {

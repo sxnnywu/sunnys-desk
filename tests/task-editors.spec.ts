@@ -192,24 +192,43 @@ test("custom categories can be added before capture and reject duplicates", asyn
   await expect(button(page, "Edit Choose a book")).toBeVisible();
 });
 
-test("Quick entry previews the exact time and protects moves to fixed events", async ({
+test("Quick entry previews the exact time and saves fixed event changes directly", async ({
   page,
 }) => {
   await split(page, "quick");
   await button(page, "Edit Oro call").click();
   await title(page).fill("Oro call 17:15-18:00 #Work");
   await title(page).press("Enter");
-  await expect(save(page, "Save changes")).toBeDisabled();
-  await form(page).getByLabel("Move this fixed event").check();
+  await expect(form(page)).toContainText("5:15 PM – 6:00 PM");
+  await expect(form(page).getByLabel("Move this fixed event")).toHaveCount(0);
   await save(page, "Save changes").click();
   await expect(button(page, "Open Oro call on Mon, Mar 1")).toHaveAttribute(
     "title",
-    /5:15 PM/,
+    /5:15 PM – 6:00 PM/,
   );
   await button(page, "Quick add").click();
   await title(page).fill("Review pitch 18:00-18:30 #Work");
   await expect(form(page)).toContainText("6:00 PM");
   await expect(form(page)).not.toContainText("Anytime");
+});
+
+test("Inline rejects invalid times and saves a valid fixed event edit through reload", async ({
+  page,
+}) => {
+  await split(page, "inline");
+  await button(page, "Edit Oro call").click();
+  const end = form(page).getByLabel("End", { exact: true });
+  await end.fill("16:45");
+  await expect(form(page).getByRole("alert")).toContainText(
+    "Choose an end after the start",
+  );
+  await expect(save(page, "Save changes")).toBeDisabled();
+  await end.fill("17:45");
+  await save(page, "Save changes").click();
+  const call = button(page, "Open Oro call on Mon, Mar 1");
+  await expect(call).toHaveAttribute("title", /5:00 PM – 5:45 PM/);
+  await page.reload();
+  await expect(call).toHaveAttribute("title", /5:00 PM – 5:45 PM/);
 });
 
 test("switching editors keeps an inline draft and its deadline", async ({

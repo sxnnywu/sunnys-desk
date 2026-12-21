@@ -3,8 +3,8 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { CalendarDays, Clock3, Keyboard, X } from "lucide-react";
-import { label, time, TODAY } from "../lib/planner";
-import { typedDate, typedTime } from "../lib/picker";
+import { label, time, NOW, TODAY } from "../lib/planner";
+import { clockText, typedDate, typedTime } from "../lib/picker";
 import DateChoices from "./DateChoices";
 import TimeChoices from "./TimeChoices";
 import "./whenField.css";
@@ -49,23 +49,32 @@ function usePosition(
       const compact = w < 560;
       const below = y + h - box.bottom - 14;
       const above = box.top - y - 14;
-      const up = !compact && below < 380 && above > below;
-      el.style.maxHeight =
-        (compact
-          ? h - 24
-          : Math.min(h - 16, Math.max(245, up ? above : below))) + "px";
-      const top = compact
-        ? y + h - el.offsetHeight - 10
-        : up
-          ? box.top - el.offsetHeight - 6
-          : box.bottom + 6;
+      // On short screens, try beside the field before shrinking the grid.
+      // Keep the value visible so it can still be typed or corrected.
+      el.style.maxHeight = Math.max(0, h - (compact ? 24 : 16)) + "px";
+      let left = box.left;
+      let top = box.bottom + 6;
+      if (compact) {
+        left = x + (w - el.offsetWidth) / 2;
+        top = y + h - el.offsetHeight - 10;
+      } else if (below < el.offsetHeight) {
+        const right = x + w - box.right - 14;
+        const before = box.left - x - 14;
+        if (above >= el.offsetHeight) {
+          top = box.top - el.offsetHeight - 6;
+        } else if (Math.max(right, before) >= el.offsetWidth) {
+          left =
+            right >= before ? box.right + 6 : box.left - el.offsetWidth - 6;
+          top = box.top + (box.height - el.offsetHeight) / 2;
+        } else {
+          el.style.maxHeight = Math.max(above, below) + "px";
+          if (above > below) top = box.top - el.offsetHeight - 6;
+        }
+      }
       el.style.top =
         Math.max(y + 8, Math.min(top, y + h - el.offsetHeight - 8)) + "px";
       el.style.left =
-        (compact
-          ? x + (w - el.offsetWidth) / 2
-          : Math.max(x + 8, Math.min(box.left, x + w - el.offsetWidth - 8))) +
-        "px";
+        Math.max(x + 8, Math.min(left, x + w - el.offsetWidth - 8)) + "px";
     }
     function outside(e: Event) {
       if (e.target === field || popup!.contains(e.target as Node)) return;
@@ -331,6 +340,7 @@ export default function WhenField({
               />
             ) : (
               <TimeChoices
+                key={value}
                 value={value}
                 after={after}
                 today={anchor === TODAY}
@@ -355,6 +365,15 @@ export default function WhenField({
                 </button>
               ) : (
                 <span>{example}</span>
+              )}
+              {!isDate && anchor === TODAY && after === undefined && (
+                <button
+                  type="button"
+                  title={time(NOW)}
+                  onClick={() => choose(clockText(NOW))}
+                >
+                  Now
+                </button>
               )}
               {clear && (
                 <button type="button" onClick={() => choose("")}>

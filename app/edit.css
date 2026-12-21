@@ -91,6 +91,79 @@
   gap: 14px;
   align-items: end;
 }
+/* Keep Start and End adjacent in the tab order. The step buttons share
+   the label rows without being nested inside the labels. */
+.ei-adjustable {
+  align-items: start;
+}
+.ei-adjustable > label {
+  grid-area: 1 / 1;
+  line-height: 26px;
+}
+.ei-adjustable .tc-label {
+  line-height: 26px;
+}
+.ei-adjust {
+  grid-area: 1 / 1;
+  justify-self: start;
+  margin-left: 44px;
+  display: flex;
+  gap: 1px;
+  z-index: 1;
+}
+.ei-adjustable:has(.pf-field[data-invalid]) .ei-adjust {
+  visibility: hidden;
+}
+.ei-adjustable > label:nth-child(2),
+.ei-adjust[data-field="End"] {
+  grid-column: 2;
+}
+.ei-adjust button {
+  height: 26px;
+  min-width: 41px;
+  padding: 0 4px;
+  border-radius: 6px 0 0 6px;
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  font: 550 11.5px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.ei-adjust button + button {
+  border-radius: 0 6px 6px 0;
+}
+.ei-adjust button:enabled:hover {
+  background: var(--soft);
+}
+.ei-adjust button:enabled:active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (pointer: coarse) {
+  .ei-adjustable > label,
+  .ei-adjustable .tc-label {
+    line-height: 34px;
+  }
+  .ei-adjust button {
+    height: 34px;
+  }
+}
+@container (max-width: 285px) {
+  .ei-adjust {
+    margin-left: 38px;
+  }
+  .ei-adjust button {
+    min-width: 38px;
+    padding-inline: 2px;
+  }
+}
+@container (max-width: 248px) {
+  .ei-adjustable:not(:has(.tc-field)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ei-adjustable > label:nth-child(2),
+  .ei-adjust[data-field="End"] {
+    grid-area: 2 / 1;
+  }
+}
 .ei-kinds {
   gap: 2px;
   grid-template-columns: 1fr 1.3fr 1fr;
@@ -165,6 +238,11 @@
 .ei-notice strong {
   font-weight: 650;
   margin-bottom: 5px;
+}
+.ei-override {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .ei-pair p {
   color: var(--muted);

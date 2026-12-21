@@ -32,7 +32,6 @@ import {
   ArrowUp,
   CircleAlert,
   CalendarClock,
-  LockKeyhole,
   Coffee,
 } from "lucide-react";
 import {
@@ -876,9 +875,9 @@ export function Calendar({ p }: { p: Props }) {
                     block;
                   const range =
                     time(item.start!) + (open ? "" : " – " + time(end));
+                  const flexible = item.kind === "task" || item.kind === "flex";
                   const movable =
-                    (item.kind === "task" || item.kind === "flex") &&
-                    !(item.routineKey && item.completed);
+                    flexible && !(item.routineKey && item.completed);
                   const style = {
                     ...blockPosition(first * 60, start, end, open),
                     width: `calc(${width}% - 3px)`,
@@ -944,7 +943,11 @@ export function Calendar({ p }: { p: Props }) {
                         item.category +
                         " · " +
                         range +
-                        (item.routineKey ? " · Flexible routine" : "") +
+                        (item.routineKey
+                          ? " · Flexible routine"
+                          : flexible
+                            ? " · Flexible time"
+                            : " · Fixed time") +
                         (open
                           ? " · No end time"
                           : item.end === null
@@ -996,9 +999,6 @@ export function Calendar({ p }: { p: Props }) {
                           {time(item.start!)}
                           {!open && " – " + time(end)}
                         </small>
-                      )}
-                      {full && !open && item.kind === "event" && (
-                        <LockKeyhole size={12} />
                       )}
                       {movable && (
                         <i className="calendar-resize" title="Drag to resize" />

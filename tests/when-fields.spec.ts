@@ -20,7 +20,7 @@ test("pick a day, a minute and a duration in place, then reload", async ({
   await choice(page, "Tomorrow").click();
   await expect(field(page, "Date")).toHaveValue("2027-03-02");
   await field(page, "Start").click();
-  await choice(page, "PM").click();
+  await choice(page, "Afternoon").click();
   await choice(page, "4:45 PM").click();
   await expect(field(page, "Start")).toHaveValue("16:45");
   await field(page, "End").click();
@@ -39,6 +39,95 @@ test("pick a day, a minute and a duration in place, then reload", async ({
   await expect(block).toHaveAttribute("title", /4:45 PM.*5:30 PM/);
   await page.goto("/?demo=1");
   await expect(block).toHaveAttribute("title", /4:45 PM.*5:30 PM/);
+});
+
+test("adjust a fixed event by day and quarter hour without opening a picker", async ({
+  page,
+}) => {
+  await page.goto("/?demo=1&editor=inline");
+  await page
+    .getByRole("button", { name: "Edit Oro call", exact: true })
+    .click();
+  const action = (name: string) =>
+    page.locator("form.ei").getByRole("button", { name, exact: true });
+  await action("Date 1 day later").click();
+  await expect(field(page, "Date")).toHaveValue("2027-03-02");
+  await action("Start 15 minutes earlier").click();
+  await expect(field(page, "Start")).toHaveValue("16:45");
+  await expect(field(page, "End")).toHaveValue("17:45");
+  await action("End 15 minutes later").click();
+  await expect(field(page, "End")).toHaveValue("18:00");
+  await expect(picker(page)).toHaveCount(0);
+  await action("Save changes").click();
+  const moved = page.getByRole("button", {
+    name: "Open Oro call on Tue, Mar 2",
+    exact: true,
+  });
+  await expect(moved).toHaveAttribute("title", /4:45 PM – 6:00 PM/);
+  await page.reload();
+  await expect(moved).toHaveAttribute("title", /4:45 PM – 6:00 PM/);
+});
+
+test("jump to a year and a month without committing until a day is selected", async ({
+  page,
+}) => {
+  await page.goto(demo);
+  await field(page, "Date").click();
+  await choice(page, "Choose year, 2027").click();
+  await choice(page, "2028").click();
+  await choice(page, "Choose month, March").click();
+  await choice(page, "February").click();
+  await expect(field(page, "Date")).toHaveValue("2027-03-01");
+  await expect(picker(page).locator('[data-day="2028-02-01"]')).toBeFocused();
+  await choice(page, "Tuesday, February 29, 2028").click();
+  await expect(field(page, "Date")).toHaveValue("2028-02-29");
+});
+
+test("time choices fit without scrolling and arrow keys cross noon", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 650 });
+  await page.goto(demo);
+  await field(page, "Start").click();
+  await choice(page, "Morning").click();
+  await choice(page, "11:45 AM").press("ArrowRight");
+  await expect(choice(page, "12:00 PM")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(field(page, "Start")).toHaveValue("12:00");
+  await field(page, "End").evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+  await field(page, "End").click();
+  await expect(choice(page, "12:00 PM")).toBeDisabled();
+  // Exact times must remain editable with the grid open on a short screen.
+  await field(page, "End").click({ trial: true });
+  await choice(page, "Evening").click();
+  await expect(choice(page, "6:00 PM")).toBeInViewport({ ratio: 0.99 });
+  await expect(choice(page, "11:45 PM")).toBeInViewport({ ratio: 0.99 });
+  await expect(picker(page)).toBeInViewport({ ratio: 0.99 });
+  await choice(page, "11:45 PM").click();
+  await expect(field(page, "End")).toHaveValue("23:45");
+});
+
+test("keyboard users can reach midnight and adjustments keep the block within the day", async ({
+  page,
+}) => {
+  await page.goto(demo);
+  await field(page, "Start").fill("21:00");
+  await field(page, "End").click();
+  await choice(page, "+1h").press("Tab");
+  await expect(choice(page, "Midnight, 12:00 AM")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(field(page, "End")).toHaveValue("00:00");
+  for (const name of ["Start 15 minutes later", "End 15 minutes later"])
+    await expect(
+      page.getByRole("button", { name, exact: true }),
+    ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Start 15 minutes earlier", exact: true })
+    .click();
+  await expect(field(page, "Start")).toHaveValue("20:45");
+  await expect(field(page, "End")).toHaveValue("23:45");
 });
 
 test("type shortcuts, tab across fields, reject bad times and escape just the picker", async ({
@@ -103,7 +192,7 @@ test.describe("touch picker", () => {
     await page.keyboard.press("Tab");
     await expect(field(page, "Start")).toHaveValue("23:52");
     await field(page, "End").tap();
-    await choice(page, "12:00 AM").tap();
+    await choice(page, "Midnight, 12:00 AM").tap();
     await expect(field(page, "End")).toHaveValue("00:00");
     await expect(field(page, "Start")).toHaveValue("23:52");
   });
@@ -118,7 +207,9 @@ test.describe("touch picker", () => {
         await choice(page, "Tomorrow").tap();
         await field(page, "Start").tap();
         await expect(picker(page)).toBeInViewport({ ratio: 0.99 });
-        await choice(page, "PM").tap();
+        await choice(page, "Afternoon").tap();
+        await expect(choice(page, "12:00 PM")).toBeInViewport({ ratio: 0.99 });
+        await expect(choice(page, "5:45 PM")).toBeInViewport({ ratio: 0.99 });
         await choice(page, "5:00 PM").tap();
         await expect(field(page, "Start")).toHaveValue("17:00");
         await field(page, "End").tap();

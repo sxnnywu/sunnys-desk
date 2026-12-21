@@ -74,19 +74,9 @@
   line-height: 1.18;
   font-weight: 610;
   letter-spacing: -0.01em;
-  border: none;
   border-radius: 5px;
   padding: 4px 5px;
   overflow: clip;
-}
-.timeline-canvas .calendar .block-event:not(.routine),
-.timeline-canvas .calendar-ghost {
-  background: color-mix(
-    in srgb,
-    var(--edge) calc(32% + var(--strength)),
-    var(--paper)
-  );
-  color: color-mix(in srgb, var(--edge) 15%, var(--ink));
 }
 .timeline-canvas .calendar .block-event.short {
   padding-block: 0;

@@ -149,7 +149,7 @@ test("phone capture, edit, check off, undo and week tab", async ({ page }) => {
   await expect(page.locator(".day-label").first()).toContainText("Thursday");
 });
 
-test("earlier completion keeps the planned date, and fixed appointments need approval", async ({
+test("earlier completion keeps the planned date, and a fixed event moves in one save with undo", async ({
   page,
 }) => {
   await button(page, "Earlier tasks").click();
@@ -160,12 +160,11 @@ test("earlier completion keeps the planned date, and fixed appointments need app
   await button(page, "Close").click();
   await button(page, "Edit Oro call").click();
   await page.getByLabel("Start", { exact: true }).fill("17:15");
-  await expect(button(page, "Save changes")).toBeDisabled();
-  await page.getByLabel("Move this fixed event").check();
+  await expect(page.getByLabel("Move this fixed event")).toHaveCount(0);
   await button(page, "Save changes").click();
   await expect(button(page, "Open Oro call on Mon, Mar 1")).toHaveAttribute(
     "title",
-    /5:15 PM/,
+    /5:15 PM – 6:15 PM/,
   );
   await button(page, "Undo").click();
   await expect(button(page, "Open Oro call on Mon, Mar 1")).toHaveAttribute(
