@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import WhenField from "./WhenField";
+import { zoneLabel, zoneNames } from "../lib/clock";
 import { clockText } from "../lib/picker";
 import { label, LIVE_CLOCK, time, TODAY, type Item } from "../lib/planner";
 import {
@@ -32,11 +33,11 @@ const commonZones = new Map([
   ["America/Toronto", "Eastern Time · Toronto"],
   ["America/Los_Angeles", "Pacific Time · Los Angeles"],
   ["Pacific/Honolulu", "Hawaii Time · Honolulu"],
-  ["America/Vancouver", "Pacific Time · Vancouver"],
+  ["America/Vancouver", "Vancouver · British Columbia"],
   ["UTC", "UTC"],
 ]);
-const otherZones = (Intl.supportedValuesOf?.("timeZone") ?? []).filter(
-  (zone) => !commonZones.has(zone),
+const otherZones = zoneNames.filter(
+  (zone) => zone.includes("/") && !commonZones.has(zone),
 );
 const zoneOptions = (
   <>
@@ -246,12 +247,7 @@ export function ZonePicker({
   const now = LIVE_CLOCK && !preview && date === TODAY ? new Date() : undefined;
   const zone =
     preview || (now ? zoneAt(schedule, now) : zoneOn(schedule, date));
-  const code = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    timeZoneName: "short",
-  })
-    .formatToParts(now ?? new Date(date + "T12:00:00Z"))
-    .find((part) => part.type === "timeZoneName")?.value;
+  const code = zoneLabel(zone, now ?? new Date(date + "T12:00:00Z"));
   const Icon = preview ? Eye : Earth;
   return (
     <>

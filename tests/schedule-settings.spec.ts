@@ -230,3 +230,33 @@ test("an ambiguous meeting keeps the entered Eastern time through Pacific review
     /1:00 PM/,
   );
 });
+
+test("Vancouver connection uses the current IANA rules in the browser", async ({
+  page,
+}) => {
+  await sample(page, [
+    {
+      id: "return",
+      kind: "event",
+      title: "Connecting flight",
+      category: "Work",
+      date: "2027-03-01",
+      start: 25,
+      end: 412,
+      timing: {
+        zone: "America/Vancouver",
+        endZone: "America/Toronto",
+        instant: "2027-03-01T07:25:00.000Z",
+        endInstant: "2027-03-01T11:52:00.000Z",
+      },
+    },
+  ]);
+  await settings(page);
+  await section(page)
+    .getByLabel("Preview time zone")
+    .selectOption("America/Vancouver");
+  await closeSettings(page);
+  await expect(
+    button(page, "Open Connecting flight on Mon, Mar 1"),
+  ).toHaveAttribute("title", /12:25 AM/);
+});

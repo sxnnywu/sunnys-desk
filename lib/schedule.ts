@@ -1,24 +1,10 @@
-import { Temporal } from "@js-temporal/polyfill";
 import { z } from "zod";
-import { clockAt, DEFAULT_TIME_ZONE } from "./clock.ts";
+import { clockAt, DEFAULT_TIME_ZONE, zoneRules, zoneNames } from "./clock.ts";
 import { addDays, type Item } from "./planner.ts";
 
-const zones = new Map<string, boolean>();
+const zones = new Set(zoneNames);
 export function validZone(zone: string) {
-  if (
-    typeof zone !== "string" ||
-    !/^[a-zA-Z][a-zA-Z0-9_+/.-]{0,79}$/.test(zone)
-  )
-    return false;
-  if (!zones.has(zone)) {
-    try {
-      new Intl.DateTimeFormat("en", { timeZone: zone });
-      zones.set(zone, true);
-    } catch {
-      return false;
-    }
-  }
-  return true;
+  return zones.has(zone);
 }
 
 const name = z.string().trim().min(1).max(180);
@@ -235,25 +221,27 @@ export function scheduleClock(
 ) {
   return clockAt(instant, zoneAt(schedule, instant));
 }
-const conversionCache = new Map<string, string>();
 export function toInstant(
   date: string,
   minute: number,
   zone: string,
   strict = false,
 ) {
-  const key = [date, minute, zone, strict].join("|");
-  const cached = conversionCache.get(key);
-  if (cached) return cached;
-  const value = Temporal.PlainDate.from(date)
-    .toPlainDateTime()
-    .add({ minutes: minute })
-    .toZonedDateTime(zone, { disambiguation: strict ? "reject" : "compatible" })
-    .toInstant()
-    .toString({ smallestUnit: "millisecond" });
-  if (conversionCache.size > 4096) conversionCache.clear();
-  conversionCache.set(key, value);
-  return value;
+  const rules = zoneRules(zone);
+  const wall = Date.parse(date + "T00:00:00Z") + minute * 60_000;
+  if (strict) {
+    // A skipped wall minute has no matching instant and a repeated minute has
+    // two. Google publication needs a unique answer, even for half-hour DST.
+    const choices = [...new Set(rules.offsets)].filter(
+      (offset) => rules.utcOffset(wall + offset * 60_000) === offset,
+    );
+    if (choices.length !== 1)
+      throw new RangeError("Choose a time outside the clock change.");
+    return new Date(wall + choices[0] * 60_000).toISOString();
+  }
+  // Compatible disambiguation for recurrence: shift skipped minutes forward
+  // and select the first occurrence of a repeated minute.
+  return new Date(wall + rules.parse(wall) * 60_000).toISOString();
 }
 export function localAt(iso: string, zone: string) {
   const { today: date, now: minute } = clockAt(new Date(iso), zone);

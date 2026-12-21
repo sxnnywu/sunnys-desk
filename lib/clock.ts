@@ -1,34 +1,33 @@
+import moment from "moment-timezone";
 export type DeskClock = Readonly<{ today: string; now: number }>;
 
 export const DEFAULT_TIME_ZONE = "America/Toronto";
 export const DEMO_CLOCK: DeskClock = { today: "2027-03-01", now: 16 * 60 + 20 };
 
-// Resolve the calendar date and minute from the same instant. The planner
-// stores wall times, so both occurrences of a fall-back hour share a slot.
-const formatters = new Map<string, Intl.DateTimeFormat>();
+// Use the same IANA release for every clock, including browsers whose
+// operating system still predicts a clock change that has been abolished.
+export function zoneRules(name: string) {
+  const zone = moment.tz.zone(name);
+  if (!zone) throw new RangeError("Unknown time zone");
+  return zone;
+}
 export function clockAt(
   instant: Date,
   timeZone = DEFAULT_TIME_ZONE,
 ): DeskClock {
-  const formatter =
-    formatters.get(timeZone) ??
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-  formatters.set(timeZone, formatter);
-  const parts = formatter.formatToParts(instant);
-  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  const epoch = instant.getTime();
+  const wall = new Date(epoch - zoneRules(timeZone).utcOffset(epoch) * 60_000);
   return {
-    today: [part("year"), part("month"), part("day")].join("-"),
-    now: Number(part("hour")) * 60 + Number(part("minute")),
+    today: wall.toISOString().slice(0, 10),
+    now: wall.getUTCHours() * 60 + wall.getUTCMinutes(),
   };
 }
+
+export function zoneLabel(zone: string, instant: Date) {
+  return zoneRules(zone).abbr(instant.getTime());
+}
+
+export const zoneNames = moment.tz.names();
 
 // The planner's completion records use local wall time, without a UTC suffix.
 export function localTimestamp({ today, now }: DeskClock) {

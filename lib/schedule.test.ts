@@ -148,7 +148,7 @@ test("itinerary takes precedence over vacation through a midnight connection and
     timing: { zone: connection, endZone: east },
   });
   assert.equal(projectItem(flight, schedule).start, 25);
-  assert.equal(projectItem(flight, eastCoast).start, 205);
+  assert.equal(projectItem(flight, eastCoast).start, 145);
   assert.equal(projectItem(flight, schedule).end, 412);
   const timing = {
     zone: "Asia/Tokyo",
@@ -289,4 +289,14 @@ test("edits to an active profile preserve the prior schedule without rewriting a
   assert.equal(profileFor(next, "2027-02-28")?.wake, 420);
   assert.equal(profileFor(next, date)?.wake, 360);
   assert.deepEqual(reviseSchedule(next, next, date), next);
+});
+
+test("Vancouver arrivals and departures use the same post-2026 rules even on an older host", () => {
+  const zone = "America/Vancouver";
+  assert.equal(toInstant("2027-01-07", 1374, zone), "2027-01-08T05:54:00.000Z");
+  assert.equal(toInstant("2027-01-08", 25, zone), "2027-01-08T07:25:00.000Z");
+  assert.deepEqual(
+    scheduleClock(defaultSchedule(zone), new Date("2027-01-08T07:25:00Z")),
+    { today: "2027-01-08", now: 25 },
+  );
 });

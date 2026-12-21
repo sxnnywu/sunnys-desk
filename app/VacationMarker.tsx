@@ -1,5 +1,6 @@
 import type { PlannerProps } from "./Planner";
 import { vacationOn, zoneOn } from "../lib/schedule";
+import { zoneLabel } from "../lib/clock";
 import { label } from "../lib/planner";
 import "./vacation.css";
 
@@ -30,12 +31,7 @@ export function VacationMarker({
         onClick={open}
       />
     );
-  const abbreviation = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    timeZoneName: "short",
-  })
-    .formatToParts(new Date(date + "T12:00:00Z"))
-    .find((p) => p.type === "timeZoneName")?.value;
+  const abbreviation = zoneLabel(zone, new Date(date + "T12:00:00Z"));
   return (
     <button type="button" className="trip-badge" title={title} onClick={open}>
       {trip.destination} · {abbreviation}
