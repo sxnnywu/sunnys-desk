@@ -40,6 +40,10 @@ This is a one-time copy. Edits in Sunny’s Desk and Notion stay independent.
 
 Keep snapshots, backups and credentials out of source control and deployment uploads. The ignore files cover `.desk-private/`, `.env*` and `*.desk-backup.json`.
 
+## Deploy updates
+
+Vercel builds each push to `main` on GitHub and publishes successful builds to production. Check the Vercel status on the GitHub commit to follow a deployment. Routine updates use the existing private store and need no data import.
+
 ## Explore Timeline
 
 New desks open in [Split with Inline editing](http://127.0.0.1:3217/?demo=1&editor=inline). At the top right of the timeline, the pencil changes the task editor, the view icon switches between Daily, Continuous and Split, and the paintbrush opens Style. The pencil appears only in Split. Press Escape to close a menu.
