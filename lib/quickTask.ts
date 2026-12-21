@@ -60,6 +60,7 @@ export function parseQuickTask(
     const token = /\S+$/.exec(patch.title)?.[0];
     if (!token) break;
     const range = /^(\d{1,2}):([0-5]\d)[-–](\d{1,2}):([0-5]\d)$/.exec(token);
+    const single = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(token);
     const flex = /^~(\d{1,4})(m|h)$/i.exec(token);
     const offset = /^@\+(\d{1,3})d$/i.exec(token);
     if (range) {
@@ -70,6 +71,9 @@ export function parseQuickTask(
       if (patch.start !== undefined || patch.minutes) return null;
       patch.start = start;
       patch.end = end;
+    } else if (single) {
+      if (patch.start !== undefined || patch.minutes) return null;
+      patch.start = Number(single[1]) * 60 + Number(single[2]);
     } else if (flex) {
       const minutes =
         Number(flex[1]) * (flex[2].toLowerCase() === "h" ? 60 : 1);

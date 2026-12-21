@@ -28,6 +28,7 @@ import {
   conflicts,
   dayItems,
   duration,
+  effectiveEnd,
   label,
   monday,
   time,
@@ -98,16 +99,15 @@ function Entry({
   const task = item.kind === "task";
   const routine = item.kind === "routine";
   const done = !!item.completed;
-  const now = isNow(item);
+  const now = isNow(item, p.items);
   const Icon = routine ? Moon : catIcon(item.category);
   const title = item.companion
     ? item.title + " + " + item.companion
     : item.title;
   const clash = conflicts(p.items, item).length > 0;
+  const end = effectiveEnd(item, p.items);
   const mins =
-    item.start !== null && item.end !== null
-      ? item.end - item.start
-      : item.minutes;
+    item.start !== null && end !== null ? end - item.start : item.minutes;
   const edit = () =>
     p.open(routine ? "routines" : "edit", { item, date: item.date });
   return (
@@ -147,7 +147,7 @@ function Entry({
             : item.kind === "flex"
               ? "Flexible"
               : "Anytime"}
-          {item.end !== null && <small>{time(item.end)}</small>}
+          {end !== null && <small>{time(end)}</small>}
         </span>
         <span className="tl-icon">
           <Icon size={17} />
@@ -260,8 +260,7 @@ export function TimelineDay({
   const earlier = (item: Item) =>
     foldPast &&
     today &&
-    item.end !== null &&
-    item.end <= NOW &&
+    (effectiveEnd(item, p.items) ?? Infinity) <= NOW &&
     (item.completed || item.kind !== "task");
   const hidden = rows.filter(earlier).length;
   const renderEntry = (item: Item) =>

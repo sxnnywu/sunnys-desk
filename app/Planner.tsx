@@ -45,16 +45,18 @@ import {
   NOW,
   TODAY,
   time,
+  timeRange,
   duration,
   label,
   capacity,
   conflicts,
+  effectiveEnd,
 } from "../lib/planner";
 import { localTimestamp } from "../lib/clock";
 import { IconBtn, catIcon } from "./ui";
 import dynamic from "next/dynamic";
-import CalendarGestures from "./CalendarGestures";
-import { calendarBlocks } from "../lib/calendarBlocks";
+import CalendarGestures, { blockPosition } from "./CalendarGestures";
+import { calendarBlocks, displayEnd } from "../lib/calendarBlocks";
 import type { ThemeId, TaskEditor } from "./themes";
 import "./calendarMotion.css";
 
@@ -107,19 +109,18 @@ type Props = View & {
   add: (date: string, title: string) => void;
 };
 export type PlannerProps = Props;
-export const isNow = (item: Item) =>
+export const isNow = (item: Item, items: Item[]) =>
   item.date === TODAY &&
   item.start !== null &&
-  item.end !== null &&
   item.start <= NOW &&
-  item.end > NOW;
+  (effectiveEnd(item, items) ?? item.start) > NOW;
 function Greeting({
   items,
   theme,
   open,
 }: Pick<Props, "items" | "theme" | "open">) {
   const today = dayItems(items, TODAY).filter((i) => i.start !== null);
-  const current = today.filter(isNow);
+  const current = today.filter((item) => isNow(item, today));
   const upcoming = today.filter((i) => i.start! > NOW && i.kind !== "routine");
   const next = upcoming[0];
   const later =
@@ -194,7 +195,10 @@ function Greeting({
           <button onClick={() => showItem(now)}>
             <span>
               <i />
-              Now{current.length === 1 ? " · until " + clock(now.end!) : ""}
+              Now
+              {current.length === 1
+                ? " · until " + clock(effectiveEnd(now, today)!)
+                : ""}
             </span>
             <strong title={current.map((i) => i.title).join(" + ")}>
               {nowTitle}
@@ -231,7 +235,8 @@ function Greeting({
 }
 
 export function DayRow({ item, p }: { item: Item; p: Props }) {
-  const current = isNow(item),
+  const end = effectiveEnd(item, p.items);
+  const current = isNow(item, p.items),
     done = !!item.completed,
     task = item.kind === "task",
     routine = item.kind === "routine";
@@ -283,12 +288,7 @@ export function DayRow({ item, p }: { item: Item; p: Props }) {
       <button
         className="row-time"
         onClick={edit}
-        title={
-          item.start === null
-            ? "Set time"
-            : time(item.start) +
-              (item.end === null ? "" : " – " + time(item.end))
-        }
+        title={item.start === null ? "Set time" : timeRange(item, p.items)}
       >
         {item.start === null ? "Anytime" : time(item.start)}
       </button>
@@ -314,8 +314,8 @@ export function DayRow({ item, p }: { item: Item; p: Props }) {
       </button>
       {p.theme === "notebook" && (
         <button className="nb-duration" onClick={edit}>
-          {item.start !== null && item.end !== null
-            ? duration(item.end - item.start)
+          {item.start !== null && end !== null
+            ? duration(end - item.start)
             : "—"}
         </button>
       )}
@@ -334,16 +334,18 @@ export function filteredRows(
     if (!includeReservations && i.kind === "flex" && i.start === null)
       return false;
     if (i.kind === "routine" && i.id !== "wind-" + date) return false;
-    if (filter === "Remaining")
+    if (filter === "Remaining") {
+      const end = effectiveEnd(i, items);
       return (
         !i.completed &&
         !(
           date <= TODAY &&
-          i.end !== null &&
-          (date < TODAY || i.end <= NOW) &&
+          end !== null &&
+          (date < TODAY || end <= NOW) &&
           i.kind !== "task"
         )
       );
+    }
     if (filter === "Tasks") return i.kind === "task";
     if (filter === "Events") return i.kind === "event";
     return true;
@@ -652,15 +654,11 @@ export function Calendar({ p }: { p: Props }) {
   const blocks = useMemo(
     () =>
       week.map((date) => {
-        const day = dayItems(p.items, date).filter(
-          (i) =>
-            i.start !== null &&
-            (i.end === null ? i.start >= first * 60 : i.end > first * 60),
-        );
-        return calendarBlocks(day, first * 60).map((block) => ({
+        const day = dayItems(p.items, date).filter((i) => i.start !== null);
+        const visible = day.filter((i) => displayEnd(i, day) > first * 60);
+        return calendarBlocks(visible, first * 60, day).map((block) => ({
           ...block,
-          warning:
-            block.item.end !== null && conflicts(day, block.item).length > 0,
+          warning: !block.open && conflicts(day, block.item).length > 0,
         }));
       }),
     [week, p.items, first],
@@ -808,9 +806,11 @@ export function Calendar({ p }: { p: Props }) {
                   p.open("new", { date, minute });
                 }}
               >
-                {blocks[n].map(({ item, start, end, width, left, warning }) => {
-                  const point = item.end === null;
-                  const position = ((start - first * 60) / (hours * 60)) * 100;
+                {blocks[n].map((block) => {
+                  const { item, start, end, width, left, warning, open } =
+                    block;
+                  const range =
+                    time(item.start!) + (open ? "" : " – " + time(end));
                   const movable = item.kind === "task" || item.kind === "flex";
                   return (
                     <button
@@ -818,21 +818,17 @@ export function Calendar({ p }: { p: Props }) {
                       data-block-id={item.id}
                       data-completed={!!item.completed || undefined}
                       data-cat={item.category}
-                      title={
-                        item.title +
-                        " · " +
-                        time(item.start!) +
-                        (point ? "" : " – " + time(end))
-                      }
+                      title={item.title + " · " + range}
                       aria-label={"Open " + item.title + " on " + label(date)}
-                      data-preview-duration={point || undefined}
                       aria-description={
                         item.category +
                         " · " +
-                        time(item.start!) +
-                        (point
-                          ? " · Start only, duration preview"
-                          : " – " + time(end))
+                        range +
+                        (open
+                          ? " · No end time"
+                          : item.end === null
+                            ? " · Until next item"
+                            : "")
                       }
                       className={
                         "block-event " +
@@ -840,14 +836,13 @@ export function Calendar({ p }: { p: Props }) {
                         (p.split?.category && p.split.category !== item.category
                           ? " other-category"
                           : "") +
-                        (point ? " calendar-point" : "") +
+                        (open ? " calendar-point" : "") +
                         (end - start <= 35 ? " short" : "") +
                         (item.id === p.selected ? " linked" : "") +
                         (warning ? " conflict" : "")
                       }
                       style={{
-                        top: `min(calc(${position}% + 1px), calc(100% - 16px))`,
-                        height: `calc(${((end - start) / (hours * 60)) * 100}% - 2px)`,
+                        ...blockPosition(first * 60, start, end, open),
                         width: `calc(${width}% - 3px)`,
                         left: `calc(${left}% + 1px)`,
                       }}
@@ -871,7 +866,7 @@ export function Calendar({ p }: { p: Props }) {
                             {item.title}
                           </span>
                           <small className="block-time">
-                            {blockTime(item.start!, item.end)}
+                            {blockTime(item.start!, open ? null : end)}
                           </small>
                         </span>
                       ) : (
@@ -895,10 +890,10 @@ export function Calendar({ p }: { p: Props }) {
                       {p.theme !== "timeline" && full && end - start >= 60 && (
                         <small>
                           {time(item.start!)}
-                          {!point && " – " + time(end)}
+                          {!open && " – " + time(end)}
                         </small>
                       )}
-                      {full && !point && item.kind === "event" && (
+                      {full && !open && item.kind === "event" && (
                         <LockKeyhole size={12} />
                       )}
                       {movable && (

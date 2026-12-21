@@ -35,6 +35,10 @@ test("capture, schedule and rename the same task in three editors, then undo and
   await button(page, "Edit Call tailor").click();
   await expect(title(page)).toHaveValue("Call tailor");
   await form(page).getByLabel("Start", { exact: true }).fill("18:15");
+  await expect(form(page).getByLabel("End", { exact: true })).toHaveValue("");
+  await expect(form(page)).toContainText(
+    "Ends at 7:00 PM when the next item starts.",
+  );
   await save(page, "Save changes").click();
   const event = button(page, "Open Call tailor on Mon, Mar 1");
   await expect(event).toHaveAttribute("title", /6:15 PM/);
@@ -235,6 +239,18 @@ test("switching editors keeps an inline draft and its deadline", async ({
   );
 });
 
+test("Quick entry accepts a single time and shows the next start before saving", async ({
+  page,
+}) => {
+  await page.goto("/?editor=quick&add=1");
+  await title(page).fill("Print labels 18:10 #Work");
+  await expect(form(page)).toContainText("6:10 PM · Auto end");
+  await title(page).press("Enter");
+  await expect(form(page)).toContainText("6:10 PM – 7:00 PM");
+  await title(page).press("Enter");
+  await expect(button(page, "Edit Print labels")).toContainText("50m");
+});
+
 test("Quick entry can keep shorthand in a literal title", async ({ page }) => {
   await page.goto("/?editor=quick&add=1");
   await title(page).fill("Rename #Work");
@@ -263,6 +279,7 @@ test("Inline uses the clicked day and time, keeps deadlines separate and offers 
   await expect(form(page).getByLabel("Start", { exact: true })).toHaveValue(
     "08:00",
   );
+  await expect(form(page).getByLabel("End", { exact: true })).toHaveValue("");
   await form(page)
     .getByRole("button", { name: "Due date & completion" })
     .click();

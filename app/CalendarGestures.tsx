@@ -1,6 +1,13 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { conflicts, duration, label, time, type Item } from "../lib/planner";
+import {
+  conflicts,
+  duration,
+  effectiveEnd,
+  label,
+  time,
+  type Item,
+} from "../lib/planner";
 import { displayEnd } from "../lib/calendarBlocks";
 import type { PlannerProps } from "./Planner";
 import "./calendarGestures.css";
@@ -17,6 +24,23 @@ type Preview = Point & { drag: Drag; target: Target | null };
 
 const snap = (value: number) => Math.round(value / 15) * 15;
 const firstMinute = (lane: HTMLElement) => Number(lane.dataset.firstMinute);
+
+// The drop preview and the saved block share the same grid coordinates. Only
+// an open-ended marker gets a minimum height large enough for a full label.
+export function blockPosition(
+  first: number,
+  start: number,
+  end: number,
+  open: boolean,
+) {
+  const scale = 100 / (1440 - first);
+  const top = `calc(${(start - first) * scale}% + 1px)`;
+  return {
+    top: open ? `min(${top}, calc(100% - 16px))` : top,
+    height: `calc(${(end - start) * scale}% - 2px)`,
+    minHeight: open ? 16 : 1,
+  };
+}
 
 function minuteAt(lane: HTMLElement, y: number) {
   const rect = lane.getBoundingClientRect();
@@ -46,20 +70,22 @@ function destination(
     return { element: origin, item: { ...item, end } };
   }
   const first = firstMinute(lane);
-  if (item.start !== null && item.end === null) {
+  const length =
+    item.start === null
+      ? (item.minutes ?? null)
+      : item.end === null
+        ? null
+        : item.end - item.start;
+  if (length === null) {
     const start =
-      origin && Math.abs(minute - item.start) < 7.5
+      origin && item.start !== null && Math.abs(minute - item.start) < 7.5
         ? item.start
         : Math.max(first, Math.min(1425, snap(minute)));
     return {
       element: lane,
-      item: { ...item, date: lane.dataset.calendarLane!, start },
+      item: { ...item, date: lane.dataset.calendarLane!, start, end: null },
     };
   }
-  const length =
-    item.start !== null && item.end !== null
-      ? item.end - item.start
-      : (item.minutes ?? 30);
   if (length > 1440 - first) return null;
   const start = Math.max(first, Math.min(1440 - length, snap(minute)));
   return {
@@ -93,11 +119,11 @@ function scrollGrid(lane: HTMLElement, point: Point) {
 function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
   const { x, y, drag, target } = preview;
   const item = target?.item ?? drag.item;
-  const timed = item.start !== null && item.end !== null;
+  const end = effectiveEnd(item, items);
+  const timed = item.start !== null && end !== null;
   const overlap = target && conflicts(items, item).length > 0;
   const lane = target?.element.dataset.calendarLane ? target.element : null;
   const first = lane ? firstMinute(lane) : 0;
-  const position = ((item.start! - first) / (1440 - first)) * 100;
   const status = !target
     ? drag.resize
       ? "Release to cancel"
@@ -105,7 +131,7 @@ function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
     : label(item.date) +
       (item.start === null
         ? " · Anytime"
-        : " · " + time(item.start) + (timed ? " – " + time(item.end!) : ""));
+        : " · " + time(item.start) + (timed ? " – " + time(end) : ""));
   return (
     <>
       {target &&
@@ -116,13 +142,12 @@ function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
               data-cat={item.category}
               data-overlap={overlap || undefined}
               className={"calendar-ghost" + (timed ? "" : " calendar-point")}
-              style={{
-                top: position + "%",
-                height:
-                  ((displayEnd(item, items) - item.start!) / (1440 - first)) *
-                    100 +
-                  "%",
-              }}
+              style={blockPosition(
+                first,
+                item.start!,
+                end ?? displayEnd(item, items),
+                !timed,
+              )}
             >
               {item.short || item.title}
             </div>
@@ -143,7 +168,7 @@ function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
         }}
       >
         <strong>{item.title}</strong>
-        {target && timed && <span> · {duration(item.end! - item.start!)}</span>}
+        {target && timed && <span> · {duration(end - item.start!)}</span>}
         {overlap && <b> · Overlap</b>}
         <div>{status}</div>
       </div>

@@ -535,7 +535,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
             id: crypto.randomUUID(),
             title: "",
             start,
-            end: start === null ? null : Math.min(start + 60, 1440),
+            end: null,
             date: d,
             category: split && category ? category : baseCategory,
             kind: "task" as const,

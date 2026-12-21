@@ -287,6 +287,12 @@ test("private Insights follows planner edits and ignores meals across reloads", 
   await page.clock.setFixedTime(new Date("2027-03-01T17:00:00Z"));
   const document = sample("Studio visit");
   document.data.items[0].date = "2027-03-01";
+  document.data.items.push({
+    ...document.data.items[0],
+    id: "next-studio-plan",
+    title: "Check in",
+    start: 755,
+  });
   const saved = await request.put(api, {
     headers: store.headers,
     data: { version: store.initial.version, document },
@@ -298,11 +304,21 @@ test("private Insights follows planner edits and ignores meals across reloads", 
   await page.goto("/?live=1");
   await button("Insights").click();
   await expect(time).toContainText("Example");
-  await expect(time.locator("strong")).toHaveText("1h");
-  await expect(time).toContainText("estimated");
+  await expect(time.locator("strong")).toHaveText("2h 35m");
+  await expect(time).toContainText("next item");
   await expect(time.locator("li")).toHaveCSS("--edge", "#abc123");
   await button("Planner").click();
+  await button("Edit Check in").click();
+  await page.getByLabel("Start", { exact: true }).fill("11:20");
+  await button("Save changes").click();
+  await expect.poll(() => store.read().document.data.items[1].start).toBe(680);
+  expect(store.read().document.data.items[0].end).toBeNull();
+  await page.reload();
+  await button("Insights").click();
+  await expect(time.locator("strong")).toHaveText("1h 20m");
+  await button("Planner").click();
   await button("Edit Studio visit").click();
+  await expect(page.getByLabel("End", { exact: true })).toHaveValue("");
   await page.getByLabel("End", { exact: true }).fill("10:30");
   await button("Save changes").click();
   await button("Logs").click();
@@ -316,7 +332,8 @@ test("private Insights follows planner edits and ignores meals across reloads", 
   await button("Insights").click();
   await expect(time.locator("strong")).toHaveText("30m");
   await expect(time).toContainText("scheduled");
-  await expect(time).not.toContainText("estimated");
+  await expect(time).not.toContainText("Auto end");
+  expect(store.read().document.data.items[0].end).toBe(630);
   await button("Logs").click();
   await expect(button("Edit Salad")).toBeVisible();
 });

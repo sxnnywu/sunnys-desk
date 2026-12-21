@@ -155,7 +155,7 @@ function Summary({ p }: { p: PlannerProps }) {
   const rows = dayItems(p.items, p.date).filter(
     (i) => i.start !== null && i.kind !== "routine",
   );
-  const current = rows.find((i) => isNow(i) && !i.completed);
+  const current = rows.find((i) => isNow(i, p.items) && !i.completed);
   const next = rows.find(
     (i) => !i.completed && (p.date !== TODAY || i.start! > NOW),
   );

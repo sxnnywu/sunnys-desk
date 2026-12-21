@@ -5,9 +5,11 @@ import {
   capacity,
   conflicts,
   duration,
+  effectiveEnd,
   label,
   NOW,
   time,
+  timeRange,
   TODAY,
   type Item,
 } from "../lib/planner";
@@ -34,7 +36,8 @@ export default function CatchUp({ p }: { p: PlannerProps }) {
         canMove(item) &&
         (!p.split?.category || item.category === p.split.category) &&
         (item.date < TODAY ||
-          (item.date === TODAY && item.end !== null && item.end <= NOW)),
+          (item.date === TODAY &&
+            (effectiveEnd(item, p.items) ?? Infinity) <= NOW)),
     )
     .sort(
       (a, b) =>
@@ -73,7 +76,8 @@ export default function CatchUp({ p }: { p: PlannerProps }) {
                         {item.title}
                         <small>
                           {item.date === TODAY ? "Today" : dayLabel(item.date)}
-                          {item.start !== null && " · " + time(item.start)}
+                          {item.start !== null &&
+                            " · " + timeRange(item, p.items)}
                           {item.inProgress && " · In progress"}
                           {item.due && " · Due " + dayLabel(item.due)}
                         </small>
@@ -197,8 +201,7 @@ function MoveDialog({ p, item, close }: ReplanProps & { close: () => void }) {
           <div>
             <h2>{item.title}</h2>
             <p>
-              {dayLabel(item.date)} ·{" "}
-              {item.start === null ? "Anytime" : time(item.start)}
+              {dayLabel(item.date)} · {timeRange(item, p.items)}
             </p>
           </div>
           <button aria-label="Close replan" onClick={close}>
@@ -251,7 +254,7 @@ function MoveDialog({ p, item, close }: ReplanProps & { close: () => void }) {
             )}
             <p>
               {point
-                ? "Start only · No time reserved"
+                ? "Ends when the next item starts that day."
                 : otherStarts.length
                   ? "Open times · " + duration(length)
                   : sameTimeFits
@@ -274,10 +277,7 @@ function MoveDialog({ p, item, close }: ReplanProps & { close: () => void }) {
             <>
               <strong>
                 <ArrowRight size={15} />
-                {dayLabel(date)} ·{" "}
-                {start === null
-                  ? "Anytime"
-                  : time(start) + (point ? "" : " – " + time(start + length))}
+                {dayLabel(date)} · {timeRange(next, others)}
               </strong>
               {item.due && <p>Due {dayLabel(item.due)} · Deadline unchanged</p>}
               {!!overlap.length && (

@@ -25,6 +25,7 @@ import {
   conflicts,
   dayItems,
   duration,
+  effectiveEnd,
   label,
   LIVE_CLOCK,
   monday,
@@ -36,11 +37,12 @@ import {
 import { filteredRows, isNow, type PlannerProps } from "./Planner";
 
 const compact = (n: number) => time(n).replace(":00", "");
-function range(item: Item) {
+function range(item: Item, items: Item[]) {
   if (item.start === null) return "Anytime";
-  if (item.end === null) return compact(item.start);
+  const stop = effectiveEnd(item, items);
+  if (stop === null) return compact(item.start);
   const start = compact(item.start),
-    end = compact(item.end);
+    end = compact(stop);
   return (
     (start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start) +
     " – " +
@@ -57,7 +59,7 @@ function edit(p: PlannerProps, item: Item) {
 
 function TodayLine({ p }: { p: PlannerProps }) {
   const today = dayItems(p.items, TODAY);
-  const current = today.filter(isNow);
+  const current = today.filter((i) => isNow(i, today));
   const upcoming = today.filter(
     (i) => i.start !== null && i.start > NOW && i.kind !== "routine",
   );
@@ -132,7 +134,7 @@ function Card({
 }) {
   const movable = item.kind === "task" || item.kind === "flex";
   const clash = conflicts(p.items, item).length > 0;
-  const current = isNow(item);
+  const current = isNow(item, p.items);
   const title = item.title + (item.companion ? " + " + item.companion : "");
   return (
     <article
@@ -159,7 +161,7 @@ function Card({
         <strong>{title}</strong>
         <span className="wb-time">
           {current && <b>Now</b>}
-          {range(item)}
+          {range(item, p.items)}
           {clash && <CircleAlert size={14} aria-label="Overlap" />}
         </span>
         {item.due && (
@@ -207,8 +209,7 @@ function Stack({
     (i) =>
       date === TODAY &&
       p.filter === "All items" &&
-      i.end !== null &&
-      i.end <= NOW &&
+      (effectiveEnd(i, p.items) ?? Infinity) <= NOW &&
       (i.completed || i.kind === "event"),
   );
   const wind = cards.find((i) => i.kind === "routine");

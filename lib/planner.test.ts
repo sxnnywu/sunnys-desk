@@ -6,11 +6,13 @@ import {
   conflicts,
   dayItems,
   duration,
+  effectiveEnd,
   label,
   monday,
   NOW,
   seed,
   time,
+  timeRange,
   TODAY,
   type Item,
 } from "./planner.ts";
@@ -91,12 +93,73 @@ test("moving one morning shows conflicts and leaves fixed events intact", () => 
   assert.equal(capacity(plan, thursday).gaps[0].start, 570);
 });
 
-test("time estimates flag uncertainty and report a negative balance when overbooked", () => {
+test("open starts follow the next distinct start that day without changing the stored item", () => {
+  const first = {
+    ...get("draft"),
+    end: null,
+    source: {
+      id: "sample",
+      url: "",
+      start: TODAY + "T15:30",
+      end: null,
+      status: "",
+      category: "",
+    },
+  };
+  const twin = { ...first, id: "same-start" };
+  const last = { ...get("demo"), end: null };
+  const otherDay = { ...get("run"), start: 940 };
+  const items = [last, get("reading"), first, twin, otherDay, get("oro")];
+  const original = structuredClone(items);
+  assert.equal(effectiveEnd(first, items), 1020);
+  assert.equal(effectiveEnd(twin, items), 1020);
+  assert.equal(effectiveEnd(last, items), null);
+  assert.equal(effectiveEnd(get("reading"), items), null);
+  assert.equal(effectiveEnd(get("oro"), items), 1080);
+  assert.equal(timeRange(first, items), "3:30 PM – 5:00 PM");
+  assert.equal(timeRange(last, items), "9:30 PM");
+  assert.equal(timeRange(get("reading"), items), "Anytime");
+  assert.deepEqual(items, original);
+  assert.equal(effectiveEnd(first, [first, last]), 1290);
+  assert.equal(effectiveEnd(first, [first, { ...last, start: 931 }]), 931);
+  assert.equal(effectiveEnd(first, [first]), null);
+});
+
+test("inferred spans occupy gaps and count toward flexible reservations", () => {
+  const plan = seed.map((item) =>
+    item.id === "reading" ? { ...item, start: 990 } : item,
+  );
+  const view = capacity(plan, TODAY);
+  assert.equal(view.total, 180);
+  assert.equal(view.committed, 220);
+  assert.equal(view.reserved, 25);
+  assert.equal(view.free, 155);
+  assert.equal(view.uncertain, false);
+});
+
+test("conflicts use the proposed start and return original items", () => {
+  const open = { ...get("draft"), end: null };
+  const overlapping = { ...get("lunch"), start: 920, end: 950 };
+  const next = get("oro");
+  const plan = [open, overlapping, next];
+  assert.deepEqual(conflicts(plan, open), [overlapping]);
+  assert.equal(conflicts(plan, overlapping)[0], open);
+  assert.deepEqual(conflicts(plan, { ...next, start: 980 }), []);
+  assert.deepEqual(conflicts(plan, { ...open, start: 950 }), []);
+  assert.deepEqual(conflicts(plan, { ...open, id: "twin" }), [
+    open,
+    overlapping,
+  ]);
+  assert.equal(open.end, null);
+});
+
+test("the last open start flags uncertainty and overbooking shows a negative balance", () => {
   const plan = [
     ...seed,
-    { ...get("demo"), id: "extra", start: 985, end: null },
+    { ...get("demo"), id: "extra", start: 1340, end: null },
   ];
   assert.equal(capacity(plan, TODAY).uncertain, true);
+  assert.equal(capacity(plan, TODAY).free, capacity(seed, TODAY).free);
   const extra = { ...get("reading"), id: "another", minutes: 180 };
   assert.equal(capacity([...seed, extra], TODAY).free, -15);
   assert.equal(

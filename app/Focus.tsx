@@ -21,6 +21,7 @@ import {
   clockTitle,
   conflicts,
   duration,
+  effectiveEnd,
   label,
   LIVE_CLOCK,
   NOW,
@@ -31,11 +32,12 @@ import {
 import { catIcon, IconBtn } from "./ui";
 import { filteredRows, isNow, type PlannerProps } from "./Planner";
 
-function slot(item: Item) {
+function slot(item: Item, items: Item[]) {
   if (item.start === null) return "Anytime";
   const start = time(item.start);
-  if (item.end === null) return start;
-  const end = time(item.end);
+  const stop = effectiveEnd(item, items);
+  if (stop === null) return start;
+  const end = time(stop);
   return (
     (start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start) +
     " – " +
@@ -126,11 +128,13 @@ export default function Focus({ p }: { p: PlannerProps }) {
   const today = date === TODAY;
   const past = date < TODAY;
   const rows = filteredRows(items, date, filter);
-  const current = rows.filter(isNow);
+  const current = rows.filter((i) => isNow(i, items));
   const active = current.length === 1 ? current[0] : undefined;
-  const earlier = (i: Item) => today && i.end !== null && i.end <= NOW;
+  const activeEnd = active ? effectiveEnd(active, items) : null;
+  const earlier = (i: Item) =>
+    today && (effectiveEnd(i, items) ?? Infinity) <= NOW;
   const previous = rows.filter(earlier);
-  const next = rows.filter((i) => !isNow(i) && !earlier(i));
+  const next = rows.filter((i) => !current.includes(i) && !earlier(i));
   const cap = capacity(items, date);
   const openWindow = cap.gaps.find((g) => g.start === NOW);
   const available = () => open("available", { date });
@@ -140,14 +144,16 @@ export default function Focus({ p }: { p: PlannerProps }) {
   const hasOverlap = current.length > 1;
   const filtered = filter !== "All items";
   const openNow = today && !hasOverlap && !active && !!openWindow;
-  const minutes = active
-    ? active.end! - NOW
-    : openNow
-      ? openWindow.end - NOW
-      : undefined;
-  const elapsed = active
-    ? (NOW - active.start!) / (active.end! - active.start!)
-    : 0;
+  const minutes =
+    activeEnd !== null
+      ? activeEnd - NOW
+      : openNow
+        ? openWindow.end - NOW
+        : undefined;
+  const elapsed =
+    active && activeEnd !== null
+      ? (NOW - active.start!) / (activeEnd - active.start!)
+      : 0;
   const count = rows.filter((i) => i.kind !== "routine").length;
   const title =
     active?.title ??
@@ -209,7 +215,7 @@ export default function Focus({ p }: { p: PlannerProps }) {
                 <small>in {duration(item.start - NOW)}</small>
               )}
           </span>
-          <time>{slot(item)}</time>
+          <time>{slot(item, items)}</time>
         </button>
       </li>
     );
@@ -280,7 +286,7 @@ export default function Focus({ p }: { p: PlannerProps }) {
             <div data-cat={active.category} className="fd-meta">
               <i /> {active.category}
               <span>·</span>
-              {slot(active)}
+              {slot(active, items)}
               {active.due && (
                 <span>
                   Due {label(active.due, { month: "short", day: "numeric" })}
@@ -343,7 +349,9 @@ export default function Focus({ p }: { p: PlannerProps }) {
           )}
         </div>
         {next.length ? (
-          <ul key={date} className="fd-queue">{next.map(row)}</ul>
+          <ul key={date} className="fd-queue">
+            {next.map(row)}
+          </ul>
         ) : (
           <button className="fd-empty" onClick={create}>
             <Plus size={16} />

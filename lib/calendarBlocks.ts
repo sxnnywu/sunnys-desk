@@ -1,43 +1,30 @@
-import type { Item } from "./planner.ts";
+import { effectiveEnd, type Item } from "./planner.ts";
 
-// This is display geometry only. A preview never reserves time, gets saved
-// as an end, or creates a scheduling conflict.
+// A final start without a known end gets a small calendar marker only.
+function markerEnd(item: Item) {
+  return Math.min(1440, item.start! + 15);
+}
+
 export function displayEnd(item: Item, items: Item[]) {
-  if (item.end !== null) return item.end;
-  const start = item.start!;
-  let end = Math.min(1440, start + (item.minutes || 60));
-  if (!item.minutes) {
-    for (const next of items) {
-      if (
-        next.date === item.date &&
-        next.id !== item.id &&
-        next.start !== null &&
-        next.start > start &&
-        next.start < end
-      )
-        end = next.start;
-    }
-    // Keep very close starts side by side instead of slivers.
-    if (end - start < 30) end = Math.min(1440, start + 30);
-  }
-  return end;
+  return effectiveEnd(item, items) ?? markerEnd(item);
 }
 
 // The input is a day's timed items in start order. Each connected group
 // shares a column count, even when a short event ends before the next starts.
-export function calendarBlocks(day: Item[], first: number) {
+export function calendarBlocks(day: Item[], first: number, allDay = day) {
   let ends: number[] = [];
   const blocks = day.map((item) => {
     const start = Math.max(first, item.start!);
-    const end = displayEnd(item, day);
+    const until = effectiveEnd(item, allDay);
+    const end = until ?? markerEnd(item);
     if (ends.every((value) => value <= start)) ends = [];
     const free = ends.findIndex((value) => value <= start);
     const column = free === -1 ? ends.length : free;
     ends[column] = end;
-    return { item, start, end, column, ends };
+    return { item, start, end, open: until === null, column, ends };
   });
-  return blocks.map(({ item, start, end, column, ends }) => {
+  return blocks.map(({ item, start, end, open, column, ends }) => {
     const width = 100 / ends.length;
-    return { item, start, end, width, left: column * width };
+    return { item, start, end, open, width, left: column * width };
   });
 }

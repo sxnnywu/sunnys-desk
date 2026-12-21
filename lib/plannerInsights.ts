@@ -1,8 +1,7 @@
-import { displayEnd } from "./calendarBlocks.ts";
-import type { Item } from "./planner.ts";
+import { effectiveEnd, type Item } from "./planner.ts";
 
-type Allocation = { category: string; scheduled: number; estimated: number };
-type Source = "scheduled" | "estimated";
+type Allocation = { category: string; scheduled: number; inferred: number };
+type Source = "scheduled" | "inferred";
 
 // Split overlapping categories before rounding. Distribute leftover minutes
 // by largest remainder so each column still adds up to the calendar total.
@@ -20,37 +19,45 @@ function roundMinutes(rows: Allocation[], source: Source, total: number) {
 export function plannerTime(items: Item[], first: string, last: string) {
   const days = new Map<string, Item[]>();
   for (const item of items) {
-    if (item.date < first || item.date > last || item.start === null) continue;
+    if (
+      item.date < first ||
+      item.date > last ||
+      item.start === null ||
+      item.kind === "routine"
+    )
+      continue;
     if (!days.has(item.date)) days.set(item.date, []);
     days.get(item.date)!.push(item);
   }
 
-  const totals = { scheduled: 0, estimated: 0 };
+  const totals = { scheduled: 0, inferred: 0 };
   const byCategory = new Map<string, Allocation>();
   let overlaps = false;
   for (const day of days.values()) {
-    // Protected routines can shorten a preview, just as on the calendar,
-    // but aren't part of the user's allocation.
-    const blocks = day
-      .filter((item) => item.kind !== "routine")
-      .map((item) => ({
+    // A final start can close an earlier span without contributing any
+    // time of its own.
+    const blocks = day.flatMap((item) => {
+      const end = effectiveEnd(item, day);
+      if (end === null) return [];
+      return {
         category: item.category,
         start: item.start!,
-        end: displayEnd(item, day),
-        estimated: item.end === null,
-      }));
+        end,
+        inferred: item.end === null,
+      };
+    });
     const times = [...new Set(blocks.flatMap((b) => [b.start, b.end]))].sort(
       (a, b) => a - b,
     );
     // Between adjacent boundaries the active blocks are constant. Count the
-    // span once, prioritizing real end times over any overlapping previews.
+    // span once, prioritizing explicit ends over overlapping inferred spans.
     for (let i = 1; i < times.length; i++) {
       const start = times[i - 1];
       const active = blocks.filter((b) => b.start <= start && b.end > start);
       if (!active.length) continue;
       if (active.length > 1) overlaps = true;
-      const scheduled = active.filter((b) => !b.estimated);
-      const source = scheduled.length ? "scheduled" : "estimated";
+      const scheduled = active.filter((b) => !b.inferred);
+      const source = scheduled.length ? "scheduled" : "inferred";
       const categories = new Set(
         (scheduled.length ? scheduled : active).map((b) => b.category),
       );
@@ -60,7 +67,7 @@ export function plannerTime(items: Item[], first: string, last: string) {
         const row = byCategory.get(category) ?? {
           category,
           scheduled: 0,
-          estimated: 0,
+          inferred: 0,
         };
         row[source] += minutes / categories.size;
         byCategory.set(category, row);
@@ -70,16 +77,16 @@ export function plannerTime(items: Item[], first: string, last: string) {
 
   const rows = [...byCategory.values()];
   roundMinutes(rows, "scheduled", totals.scheduled);
-  roundMinutes(rows, "estimated", totals.estimated);
+  roundMinutes(rows, "inferred", totals.inferred);
   const categories = rows
-    .map((row) => ({ ...row, minutes: row.scheduled + row.estimated }))
+    .map((row) => ({ ...row, minutes: row.scheduled + row.inferred }))
     .filter((row) => row.minutes > 0)
     .sort(
       (a, b) => b.minutes - a.minutes || a.category.localeCompare(b.category),
     );
   return {
     ...totals,
-    minutes: totals.scheduled + totals.estimated,
+    minutes: totals.scheduled + totals.inferred,
     categories,
     overlaps,
   };

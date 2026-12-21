@@ -17,10 +17,12 @@ import {
   conflicts,
   dayItems,
   duration,
+  effectiveEnd,
   label,
   NOW,
   routines,
   time,
+  timeRange,
   TODAY,
   type Item,
 } from "../lib/planner";
@@ -52,7 +54,7 @@ function Reservation({
   edit,
 }: Props & { item: Item; open: ReturnType<typeof capacity> }) {
   const [choice, setChoice] = useState<number>();
-  const placed = item.start !== null && item.end !== null;
+  const placed = item.start !== null;
   const minutes = item.minutes ?? 0;
   const reading = item.category === "Learning";
   const slots = open.gaps
@@ -101,7 +103,7 @@ function Reservation({
       </div>
       {placed ? (
         <span>
-          {time(item.start!)}
+          {timeRange(item, items)}
           {item.start === wind?.start ? " · Wind-down" : ""}
         </span>
       ) : (
@@ -285,7 +287,9 @@ export function Routines({
   );
   const allClashes = [...clashes, ...futureClashes];
   const suggestedWake = Math.min(...early.map((item) => item.start!)) - 60;
-  const suggestedWind = Math.max(...late.map((item) => item.end!));
+  const suggestedWind = Math.max(
+    ...late.map((item) => effectiveEnd(item, items)!),
+  );
 
   return (
     <section className="tt">
@@ -376,7 +380,7 @@ export function Routines({
             {allClashes.map((i) => (
               <p key={i.id}>
                 {days && label(i.date) + " · "}
-                {i.title} · {time(i.start!)} – {time(i.end!)}
+                {i.title} · {timeRange(i, i.date === date ? items : upcoming)}
               </p>
             ))}
             <p>Your appointments will stay in place.</p>

@@ -22,7 +22,7 @@ export function PlannerInsights({ items }: { items: Item[] }) {
   const week = period === "This week";
   const first = week ? monday(TODAY) : TODAY;
   const last = week ? addDays(first, 6) : first;
-  const { minutes, scheduled, estimated, categories, overlaps } = useMemo(
+  const { minutes, inferred, categories, overlaps } = useMemo(
     () => plannerTime(items, first, last),
     [items, first, last],
   );
@@ -59,16 +59,7 @@ export function PlannerInsights({ items }: { items: Item[] }) {
           <>
             <div className="planner-time-total" aria-live="polite">
               <strong key={period}>{duration(minutes)}</strong>
-              <span>
-                {scheduled && estimated
-                  ? duration(scheduled) +
-                    " scheduled · " +
-                    duration(estimated) +
-                    " estimated"
-                  : estimated
-                    ? "estimated"
-                    : "scheduled"}
-              </span>
+              <span>scheduled</span>
             </div>
             <div className="planner-time-bar" key={period} aria-hidden="true">
               {categories.map((row) => (
@@ -85,39 +76,26 @@ export function PlannerInsights({ items }: { items: Item[] }) {
                 return (
                   <li key={row.category} data-cat={row.category}>
                     <b>{row.category}</b>
-                    <span>
-                      {duration(row.minutes)}
-                      {scheduled > 0 && row.estimated > 0 && (
-                        <small>
-                          {row.scheduled > 0
-                            ? duration(row.estimated) + " est."
-                            : "Estimated"}
-                        </small>
-                      )}
-                    </span>
+                    <span>{duration(row.minutes)}</span>
                     <small>{share || "<1"}%</small>
                   </li>
                 );
               })}
             </ul>
-            {estimated > 0 && (
-              <p>
-                For plans without an end time, estimates match the calendar
-                blocks.
-              </p>
+            {inferred > 0 && (
+              <p>Auto end uses the next item’s start time that day.</p>
             )}
             {overlaps && (
               <p>
-                Overlaps count once. Categories share that time equally.
-                {estimated > 0 &&
-                  " Scheduled blocks take priority over estimates."}
+                Overlaps count once. Items with a set end time take priority.
+                Tied categories split the time equally.
               </p>
             )}
           </>
         ) : (
           <p role="status">
-            No timed plans {period.toLowerCase()}. Give an item a start time in
-            Planner to see it here.
+            No scheduled time {period.toLowerCase()}. Add a start and end time
+            or two starts on the same day.
           </p>
         )}
       </RowMotion>

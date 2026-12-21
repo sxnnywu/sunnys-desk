@@ -52,7 +52,7 @@ Drag the divider in [Split](http://127.0.0.1:3217/?demo=1&theme=timeline&mode=sp
 
 In Split or the expanded week, drag **Hour height** in Style to set the calendar scale from 32 to 96 pixels per hour. On small screens, open **Spacing** first. **Fit** gives a compact overview and keeps the grid scrollable when space is tight. Select **Fit** again to return to the previous height.
 
-Each timeline row has a category label that matches its calendar block. Change the colors in **Desk settings → Task categories**. Items with an end time use their scheduled duration. A start alone gets a visual preview of up to an hour, shortened when another item starts nearby. Set an end to reserve time. Untimed tasks stay in the list.
+Each timeline row has a category label that matches its calendar block. Change the colors in **Desk settings → Task categories**. Leave the end blank to use **Auto end**. The block runs until the next later start that day, even across categories. Moving or deleting that next item updates the block automatically. Items that start together share the same next start. Protected routines don't set an automatic end. If there's no later start, the item remains open. You can always set an end yourself. Untimed tasks stay in the list.
 
 Appearance and divider width save with the desk. The **Sunny** preset restores Newsreader titles, DM Sans body text, Blush, Pastel and Airy spacing. **Revert** returns to the style from when you opened the panel. **Reset** restores the original Timeline look. Neither action changes planner entries.
 
@@ -62,9 +62,9 @@ Use the pencil icon to change editors. Click **Add item**, press **N**, or click
 
 1. [Inline](http://127.0.0.1:3217/?demo=1&editor=inline&add=1) opens the form in the list. Expand **Due date & completion** to plan work on Wednesday with a Friday deadline.
 2. [Side panel](http://127.0.0.1:3217/?demo=1&editor=panel&add=1) suggests open slots for the selected day and duration.
-3. [Quick entry](http://127.0.0.1:3217/?demo=1&editor=quick&add=1) accepts a title, or try `Read ~20m #Learning` and `Review slides 18:00-18:30 #Work @+1d`. Press Enter to apply recognized details, then Enter to save. **Keep as typed** preserves the whole title.
+3. [Quick entry](http://127.0.0.1:3217/?demo=1&editor=quick&add=1) accepts a title, or try `Lunch 12:30` for an automatic end, `Read ~20m #Learning` for flexible time, or `Review slides 18:00-18:30 #Work @+1d` for a fixed duration. Press Enter to apply recognized details, then Enter to save. **Keep as typed** preserves the whole title.
 
-A **Task** with blank times is a checklist item. Give it a start and end to schedule it. **Flexible** reserves minutes for a day without a deadline. Placing it later uses those minutes only once. A **Fixed event** requires confirmation before it moves.
+A **Task** with blank times is a checklist item. Give it a start to schedule it. **Flexible** reserves minutes for a day without a deadline. Placing it later uses those minutes only once. A **Fixed event** requires confirmation before it moves.
 
 Use **Categories → New category** to choose a name and color, or click **+** next to the category in an editor. Pick a category to browse the week by day. New items inherit that category. Select **All categories** to go back to your day.
 
@@ -92,7 +92,7 @@ Use **[** and **]** on the planner to cycle within a collection. Heart two desig
 
 Press **L** to open Quick log. Choose **Money** for expenses or income, **Meals** for food notes, or **Activity** for a short journal entry. Open **Logs** to edit or delete entries. Older activity times remain visible on their original entries.
 
-**Insights → Time allocation** shows today's plan or the Monday–Sunday week by category. Blocks with a start and end count as scheduled. Start-only items use the calendar preview duration and are marked as estimates. Untimed tasks and protected routines are excluded. Overlapping minutes count once, with scheduled blocks taking priority over estimates. Categories with equal priority share those minutes evenly. Logging a meal or activity never changes the totals.
+**Insights → Time allocation** shows today's plan or the Monday–Sunday week by category. It counts the same time as the calendar, including automatic ends. Open items with no later start, untimed tasks and protected routines are excluded. Overlapping minutes count once, with explicit end times taking priority over automatic ends. Categories with equal priority share those minutes evenly. Logging a meal or activity never changes the totals.
 
 ## Shortcuts
 

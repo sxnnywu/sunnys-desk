@@ -78,7 +78,7 @@ test("Split resizes in place at maximum zoom, cancels with Escape and supports U
   await expect(page.locator(".tl-overview")).toBeVisible();
 });
 
-test("list drops use the flex reservation or a default half hour for an untimed task", async ({
+test("list drops keep flex reservations and let untimed tasks run until the next item", async ({
   page,
 }) => {
   const reading = button(page, "Edit Reading");
@@ -98,12 +98,12 @@ test("list drops use the flex reservation or a default half hour for an untimed 
   await proposal.scrollIntoViewIfNeeded();
   await drag(page, proposal, await slot(page, 2, 15.25));
   await expect(page.locator(".calendar-drag-hint")).toContainText(
-    "Wed, Mar 3 · 3:15 PM – 3:45 PM",
+    "Wed, Mar 3 · 3:15 PM – 4:00 PM",
   );
   await page.mouse.up();
   await expect(
     button(page, "Open Send proposal on Wed, Mar 3"),
-  ).toHaveAttribute("title", /3:15 PM – 3:45 PM/);
+  ).toHaveAttribute("title", /3:15 PM – 4:00 PM/);
 });
 
 test("dropping on a date keeps the original times even when the week is hidden", async ({

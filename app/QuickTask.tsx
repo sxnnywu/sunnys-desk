@@ -16,8 +16,9 @@ function preview(patch: QuickPatch) {
     patch.date &&
       label(patch.date, { month: "short", day: "numeric", year: "numeric" }),
     patch.start !== undefined &&
-      patch.end !== undefined &&
-      [time(patch.start), time(patch.end)].join(" – "),
+      (patch.end === undefined
+        ? time(patch.start) + " · Auto end"
+        : [time(patch.start), time(patch.end)].join(" – ")),
     patch.minutes && duration(patch.minutes) + " flexible",
     patch.category && "#" + patch.category,
   ]
@@ -60,7 +61,8 @@ export default function QuickTask({
             preview(patch)
           ) : (
             <>
-              Try <b>17:30-18:00</b> or <b>~20m</b> · <b>#Work</b> · <b>@+1d</b>
+              Try <b>17:30</b>, <b>17:30-18:00</b> or <b>~20m</b> · <b>#Work</b>{" "}
+              · <b>@+1d</b>
             </>
           )}
         </span>

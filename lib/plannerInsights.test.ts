@@ -31,18 +31,19 @@ test("timed plans count even when complete, protected and untimed items do not",
   assert.deepEqual(plannerTime(items, day, sunday), {
     minutes: 90,
     scheduled: 90,
-    estimated: 0,
+    inferred: 0,
     categories: [
-      { category: "Work", minutes: 60, scheduled: 60, estimated: 0 },
-      { category: "Club", minutes: 30, scheduled: 30, estimated: 0 },
+      { category: "Work", minutes: 60, scheduled: 60, inferred: 0 },
+      { category: "Club", minutes: 30, scheduled: 30, inferred: 0 },
     ],
     overlaps: false,
   });
   assert.equal(plannerTime(routines(day), day, day).minutes, 0);
 });
 
-test("estimates match calendar previews without assigning any new ends", () => {
+test("inferred minutes follow the next start with no cap or fallback for a final item", () => {
   const items = [
+    ...routines(day),
     block("Reading", 540, null),
     block("Study", 585, 615),
     { ...block("Reading", 630, null), minutes: 20 },
@@ -50,10 +51,27 @@ test("estimates match calendar previews without assigning any new ends", () => {
   ];
   const snapshot = structuredClone(items);
   const time = plannerTime(items, day, day);
-  assert.equal(time.estimated, 75);
+  assert.equal(time.inferred, 45 + 800);
   assert.equal(time.scheduled, 30);
-  assert.equal(time.minutes, 105);
+  assert.equal(time.minutes, 875);
+  assert.deepEqual(time.categories[0], {
+    category: "Reading",
+    minutes: 845,
+    scheduled: 0,
+    inferred: 845,
+  });
   assert.deepEqual(items, snapshot);
+});
+
+test("an open final start contributes no time, even with another start tomorrow", () => {
+  const items = [
+    ...routines(day),
+    { ...block("Reading", 540, null), minutes: 30 },
+    { ...block("Study", 600, null), date: addDays(day, 1) },
+  ];
+  const time = plannerTime(items, day, sunday);
+  assert.equal(time.minutes, 0);
+  assert.deepEqual(time.categories, []);
 });
 
 test("overlaps give priority to scheduled time and divide each minute once per category", () => {
@@ -63,6 +81,7 @@ test("overlaps give priority to scheduled time and divide each minute once per c
       block("Work", 550, 600),
       block("Study", 560, 620),
       block("Reading", 600, null),
+      block("Later", 660, null),
     ],
     day,
     day,
@@ -70,12 +89,12 @@ test("overlaps give priority to scheduled time and divide each minute once per c
   assert.deepEqual(time, {
     minutes: 120,
     scheduled: 80,
-    estimated: 40,
+    inferred: 40,
     overlaps: true,
     categories: [
-      { category: "Reading", minutes: 40, scheduled: 0, estimated: 40 },
-      { category: "Study", minutes: 40, scheduled: 40, estimated: 0 },
-      { category: "Work", minutes: 40, scheduled: 40, estimated: 0 },
+      { category: "Reading", minutes: 40, scheduled: 0, inferred: 40 },
+      { category: "Study", minutes: 40, scheduled: 40, inferred: 0 },
+      { category: "Work", minutes: 40, scheduled: 40, inferred: 0 },
     ],
   });
 });
@@ -88,8 +107,8 @@ test("rounding keeps category totals aligned with each subtotal", () => {
   ]);
   const time = plannerTime(items, day, day);
   assert.equal(time.scheduled, 43);
-  assert.equal(time.estimated, 40);
-  for (const source of ["scheduled", "estimated", "minutes"] as const) {
+  assert.equal(time.inferred, 40);
+  for (const source of ["scheduled", "inferred", "minutes"] as const) {
     assert.equal(
       time.categories.reduce((sum, row) => sum + row[source], 0),
       time[source],

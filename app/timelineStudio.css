@@ -89,7 +89,7 @@
   color: color-mix(in srgb, var(--edge) 15%, var(--ink));
 }
 .timeline-canvas .calendar .block-event.short {
-  padding-block: 1px;
+  padding-block: 0;
   justify-content: center;
 }
 .timeline-canvas .calendar .block-event:is(.linked, :hover) {
@@ -123,6 +123,11 @@
 }
 /* Use the actual space inside the block, including after zooming and
    when two items share a day column. Keep titles ahead of time labels. */
+@container event (height < 1em) {
+  .timeline-canvas .calendar .block-event .block-copy {
+    display: none;
+  }
+}
 @container event (height >= 2.36em) {
   .timeline-canvas .calendar .block-event .wide-title {
     white-space: normal;

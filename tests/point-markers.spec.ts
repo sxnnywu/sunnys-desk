@@ -47,10 +47,15 @@ test.beforeEach(async ({ page }) => {
 test("start-only rows keep editable status, original link and read-only notes", async ({
   page,
 }) => {
-  await expect(cue(page)).toHaveAttribute("title", "Carousel cue · 5:23 PM");
-  await expect(cue(page)).not.toHaveClass(/conflict/);
+  await expect(cue(page)).toHaveAttribute(
+    "title",
+    "Carousel cue · 5:23 PM – 7:00 PM",
+  );
+  await expect(cue(page)).toHaveClass(/conflict/);
   const row = button(page, "Edit Carousel cue");
   await expect(row).toContainText("In progress");
+  await expect(row).toContainText("1h 37m");
+  await expect(row).toContainText("7:00 PM");
   await row.click();
   const form = editor(page);
   await expect(form.getByLabel("Status", { exact: true })).toHaveValue(
@@ -67,7 +72,11 @@ test("start-only rows keep editable status, original link and read-only notes", 
   await expect(form.getByLabel("End", { exact: true })).toHaveValue("");
   await button(form, "Save changes").click();
   await page.goto(demo);
-  await expect(cue(page)).toHaveAttribute("title", "Carousel cue · 6:07 PM");
+  await expect(cue(page)).toHaveAttribute(
+    "title",
+    "Carousel cue · 6:07 PM – 7:00 PM",
+  );
+  await expect(cue(page)).not.toHaveClass(/conflict/);
   await expect(row).not.toContainText("In progress");
   await row.click();
   await editor(page).getByLabel("Status").selectOption("in-progress");
@@ -75,21 +84,33 @@ test("start-only rows keep editable status, original link and read-only notes", 
   await expect(row).toContainText("In progress");
 });
 
-test("new tasks can explicitly keep only a start, with no inferred overlap", async ({
+test("a start one minute later shortens the previous item without widening either block", async ({
   page,
 }) => {
   await button(page, "Quick add").click();
   const form = editor(page);
   await form.getByLabel("Title", { exact: true }).fill("Send link");
   await form.getByLabel("Start", { exact: true }).fill("17:24");
-  await button(form, "Start only").click();
-  await button(form, "Add item").click();
+  await expect(button(form, "Auto end")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(form).toContainText("Oro call");
+  await button(form, "Save with overlap").click();
   const marker = button(page, "Open Send link on Mon, Mar 1");
-  await expect(marker).toHaveAttribute("title", "Send link · 5:24 PM");
-  await expect(marker).toHaveClass(/calendar-point/);
+  await expect(marker).toHaveAttribute(
+    "title",
+    "Send link · 5:24 PM – 7:00 PM",
+  );
+  await expect(cue(page)).toHaveAttribute(
+    "title",
+    "Carousel cue · 5:23 PM – 5:24 PM",
+  );
   const a = (await cue(page).boundingBox())!;
   const b = (await marker.boundingBox())!;
-  expect(a.x + a.width).toBeLessThanOrEqual(b.x + 1);
+  expect(a.x).toBeCloseTo(b.x, 0);
+  expect(a.y + a.height).toBeLessThanOrEqual(b.y + 1);
+  expect(a.height).toBeLessThan(2);
 });
 
 test("moving preserves the precise minute, and only an explicit resize adds an end", async ({
@@ -108,11 +129,30 @@ test("moving preserves the precise minute, and only an explicit resize adds an e
   await page.mouse.down();
   await page.mouse.move(x, y, { steps: 8 });
   await expect(page.locator(".calendar-drag-hint")).toContainText(
-    "Wed, Mar 3 · 5:23 PM",
+    "Wed, Mar 3 · 5:23 PM – 6:00 PM",
   );
+  const ghost = (await page.locator(".calendar-ghost").boundingBox())!;
   await page.mouse.up();
   const moved = cue(page, "Wed, Mar 3");
-  await expect(moved).toHaveAttribute("title", "Carousel cue · 5:23 PM");
+  await expect(moved).toHaveAttribute(
+    "title",
+    "Carousel cue · 5:23 PM – 6:00 PM",
+  );
+  await expect(moved).toHaveAttribute("aria-description", /Until next item/);
+  expect((await moved.boundingBox())!.height).toBeCloseTo(ghost.height, 0);
+  const saved = await page.evaluate(
+    (key) =>
+      JSON.parse(localStorage.getItem(key)!).data.items.find(
+        (item: { id: string }) => item.id === "fixture-1",
+      ),
+    key,
+  );
+  expect(saved).toMatchObject({
+    date: "2027-03-03",
+    start: 1043,
+    end: null,
+    source,
+  });
   const edge = (await moved.locator(".calendar-resize").boundingBox())!;
   await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
   await page.mouse.down();
@@ -121,30 +161,39 @@ test("moving preserves the precise minute, and only an explicit resize adds an e
     edge.y + edge.height / 2 + 14,
     { steps: 6 },
   );
-  // Wednesday's preview ends at dinner. Extending it creates a real clash.
+  // The automatic end is dinner's start. Extending it creates a clash.
   await expect(page.locator(".calendar-drag-hint")).toContainText(
     "5:23 PM – 6:15 PM",
   );
   await page.mouse.up();
   await expect(editor(page)).toContainText("Overlapping plans");
-  await expect(moved).toHaveAttribute("title", "Carousel cue · 5:23 PM");
+  await expect(moved).toHaveAttribute(
+    "title",
+    "Carousel cue · 5:23 PM – 6:00 PM",
+  );
   await button(editor(page), "Save with overlap").click();
   await expect(moved).toHaveAttribute("title", /5:23 PM – 6:15 PM/);
   await button(page, "Undo").click();
-  await expect(moved).toHaveAttribute("title", "Carousel cue · 5:23 PM");
+  await expect(moved).toHaveAttribute(
+    "title",
+    "Carousel cue · 5:23 PM – 6:00 PM",
+  );
+  await expect(moved).toHaveAttribute("aria-description", /Until next item/);
 });
 
-test("replanning an imported point keeps it unreserved", async ({ page }) => {
+test("replanning an imported start uses the destination day's next item", async ({
+  page,
+}) => {
   await button(page, "Replan Carousel cue").click();
   const dialog = page.getByRole("dialog", { name: "Replan Carousel cue" });
   await button(dialog, "Tomorrow").click();
   await expect(dialog.getByRole("status")).toContainText(
-    "Tue, Mar 2 · 5:23 PM",
+    "Tue, Mar 2 · 5:23 PM – 6:00 PM",
   );
   await button(dialog, "Move task").click();
   await expect(cue(page, "Tue, Mar 2")).toHaveAttribute(
     "title",
-    "Carousel cue · 5:23 PM",
+    "Carousel cue · 5:23 PM – 6:00 PM",
   );
 });
 
@@ -164,19 +213,24 @@ test("dragging from the list changes the start only, and dropping outside cancel
       steps: 10,
     });
     await expect(page.locator(".calendar-drag-hint")).toContainText(
-      "Thu, Mar 4 · 4:00 PM",
+      "Thu, Mar 4 · 4:00 PM – 4:30 PM",
     );
-    await expect(page.locator(".calendar-ghost")).toHaveClass(/calendar-point/);
+    await expect(page.locator(".calendar-ghost")).not.toHaveClass(
+      /calendar-point/,
+    );
   };
   await drag();
   await page.mouse.move(1, 1);
   await page.mouse.up();
-  await expect(cue(page)).toHaveAttribute("title", "Carousel cue · 5:23 PM");
+  await expect(cue(page)).toHaveAttribute(
+    "title",
+    "Carousel cue · 5:23 PM – 7:00 PM",
+  );
   await drag();
   await page.mouse.up();
   await expect(cue(page, "Thu, Mar 4")).toHaveAttribute(
     "title",
-    "Carousel cue · 4:00 PM",
+    "Carousel cue · 4:00 PM – 4:30 PM",
   );
 });
 
@@ -186,7 +240,7 @@ test("point status and notes fit a narrow editor", async ({ page }) => {
   const form = editor(page);
   await form.getByText("Notes from Notion").click();
   await expect(form.getByLabel("Status")).toBeVisible();
-  await expect(button(form, "Start only")).toHaveAttribute(
+  await expect(button(form, "Auto end")).toHaveAttribute(
     "aria-pressed",
     "true",
   );

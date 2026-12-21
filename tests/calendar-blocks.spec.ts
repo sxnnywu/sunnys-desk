@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".tl-split .tl-overview")).toBeVisible();
 });
 
-test("a start-only task fills a preview hour at its exact start and keeps its end blank", async ({
+test("a start-only task fills up to the next item and keeps its end blank", async ({
   page,
 }) => {
   const form = page.locator("form.ei");
@@ -39,22 +39,55 @@ test("a start-only task fills a preview hour at its exact start and keeps its en
   await form
     .getByLabel("Category", { exact: true })
     .selectOption({ label: "Health" });
-  await form.getByLabel("Start", { exact: true }).fill("20:30");
-  await button(page, "Start only").click();
+  await form.getByLabel("Start", { exact: true }).fill("20:45");
+  await button(page, "Auto end").click();
   await button(page, "Add item").click();
 
   const block = mondayBlock(page, "Call tailor");
-  await expect(block).toHaveAttribute("data-preview-duration", "true");
+  await expect(block).toHaveAttribute(
+    "title",
+    "Call tailor · 8:45 PM – 9:30 PM",
+  );
+  await expect(block.locator(".block-time")).toHaveText("8:45–9:30pm");
   await expect(block).toHaveAttribute("data-cat", "Health");
   await expect(block).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const { hour, offset, height } = await measure(block);
-  expect(Math.abs(offset - hour / 2)).toBeLessThan(3);
-  expect(Math.abs(height - hour)).toBeLessThan(4);
+  expect(Math.abs(offset - 0.75 * hour)).toBeLessThan(3);
+  expect(Math.abs(height - 0.75 * hour)).toBeLessThan(4);
 
   await page.reload();
   await block.click();
-  await expect(form.getByLabel("Start", { exact: true })).toHaveValue("20:30");
+  await expect(form.getByLabel("Start", { exact: true })).toHaveValue("20:45");
   await expect(form.getByLabel("End", { exact: true })).toHaveValue("");
+});
+
+test("the last item stays compact until a later start is added, then returns on undo", async ({
+  page,
+}) => {
+  const form = page.locator("form.ei");
+  for (const [title, start] of [
+    ["Reflect", "22:15"],
+    ["Read", "22:50"],
+  ]) {
+    await button(page, "Quick add").click();
+    await form.getByLabel("Title", { exact: true }).fill(title);
+    await form.getByLabel("Start", { exact: true }).fill(start);
+    await button(page, "Auto end").click();
+    await button(page, "Add item").click();
+    const last = mondayBlock(page, title);
+    await expect(last).toHaveClass(/calendar-point/);
+    const { height, hour } = await measure(last);
+    expect(height).toBeLessThan(hour / 2);
+  }
+  const reflect = mondayBlock(page, "Reflect");
+  await expect(reflect).toHaveAttribute(
+    "title",
+    "Reflect · 10:15 PM – 10:50 PM",
+  );
+  await expect(reflect).not.toHaveClass(/calendar-point/);
+  await button(page, "Undo").click();
+  await expect(reflect).toHaveAttribute("title", "Reflect · 10:15 PM");
+  await expect(reflect).toHaveClass(/calendar-point/);
 });
 
 test("a 90-minute event stays proportional to the grid at different zoom levels", async ({

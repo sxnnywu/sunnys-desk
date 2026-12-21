@@ -25,6 +25,7 @@ import {
   label,
   NOW,
   time,
+  timeRange,
   TODAY,
   type Item,
 } from "../lib/planner";
@@ -40,6 +41,7 @@ import { changeView } from "./motion";
 
 function Entry({ item, p }: { item: Item; p: PlannerProps }) {
   const done = !!item.completed;
+  const now = isNow(item, p.items);
   const edit = () =>
     p.open(item.kind === "routine" ? "routines" : "edit", {
       item,
@@ -52,7 +54,7 @@ function Entry({ item, p }: { item: Item; p: PlannerProps }) {
         ? Coffee
         : CalendarDays;
   return (
-    <li data-cat={item.category} className={isNow(item) ? "live" : ""}>
+    <li data-cat={item.category} className={now ? "live" : ""}>
       {item.kind === "task" ? (
         <button
           className="cal-tick"
@@ -74,11 +76,8 @@ function Entry({ item, p }: { item: Item; p: PlannerProps }) {
           {item.companion && " + " + item.companion}
         </span>
         <small>
-          {item.start === null
-            ? "Anytime"
-            : time(item.start) +
-              (item.end !== null ? " – " + time(item.end) : "")}
-          {isNow(item) && <b>Now</b>}
+          {timeRange(item, p.items)}
+          {now && <b>Now</b>}
         </small>
       </button>
     </li>

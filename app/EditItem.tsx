@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useLayoutEffect, useRef } from "react";
+import { useId, useState, useLayoutEffect, useRef } from "react";
 import {
   ChevronDown,
   ArrowUpRight,
@@ -15,9 +15,11 @@ import {
   capacity,
   conflicts,
   duration,
+  effectiveEnd,
   label,
   NOW,
   time,
+  timeRange,
   TODAY,
   type Item,
 } from "../lib/planner";
@@ -92,7 +94,6 @@ function fieldsFor(item: Item, series: Series[]) {
     date: item.date,
     from: clock(item.start),
     to: clock(item.end),
-    startOnly: item.start !== null && item.end === null,
     due: item.due ?? "",
     done: !!item.completed,
     inProgress: !!item.inProgress,
@@ -103,12 +104,8 @@ function fieldsFor(item: Item, series: Series[]) {
   };
 }
 
-function when(item: Item) {
-  const slot =
-    item.start === null
-      ? "untimed"
-      : time(item.start) + (item.end === null ? "" : " – " + time(item.end));
-  return label(item.date) + " · " + slot;
+function when(item: Item, items: Item[]) {
+  return label(item.date) + " · " + timeRange(item, items);
 }
 
 function SourceDetails({ source }: { source: NonNullable<Item["source"]> }) {
@@ -155,12 +152,9 @@ export default function EditItem({
   const { names } = useCategories();
   const { title, kind, category, date, from, to, due, done, reserved } = fields;
   const { rule, scope, inProgress } = fields;
-  const update = (patch: Partial<EditorFields>) => {
-    const next = { ...fields, ...patch };
-    // Native time inputs can briefly clear while the user retypes a value.
-    if (next.from) next.startOnly = !next.to;
-    setFields(next);
-  };
+  const update = (patch: Partial<EditorFields>) =>
+    setFields({ ...fields, ...patch });
+  const endHint = useId();
   const [details, setDetails] = useState(!quick);
   const [more, setMore] = useState(
     !inline || !!due || !!item.source || !!inProgress,
@@ -183,9 +177,9 @@ export default function EditItem({
       next.reserved = String(patch.minutes);
       next.from = "";
       next.to = "";
-    } else if (patch.start !== undefined && patch.end !== undefined) {
+    } else if (patch.start !== undefined) {
       next.from = clock(patch.start);
-      next.to = clock(patch.end);
+      next.to = clock(patch.end ?? null);
     }
     setLiteral(true);
     update(next);
@@ -201,7 +195,7 @@ export default function EditItem({
   const end =
     to === "00:00" && start !== null && start > 0 ? 1440 : minutes(to);
   const length = start !== null && end !== null ? end - start : 0;
-  const point = start !== null && end === null;
+  const automatic = start !== null && end === null;
   const flex = kind === "flex";
   const draft: Item = {
     ...item,
@@ -221,16 +215,13 @@ export default function EditItem({
     minutes: flex ? Number(reserved) : undefined,
   };
 
-  function changeStart(value: string) {
+  // Carry a chosen duration when moving a block. A blank end stays automatic.
+  function changeStart(value: string, span = length) {
     const next = minutes(value);
-    const span = length > 0 ? length : flex ? Number(reserved) || 20 : 30;
-    update({
-      from: value,
-      to:
-        fields.startOnly || next === null || next + span > 1440
-          ? ""
-          : clock(next + span),
-    });
+    // An incomplete native time input can briefly read as empty. Keep an
+    // explicit end intact while the user types or enters the end first.
+    if (next === null || span <= 0) return update({ from: value });
+    update({ from: value, to: next + span > 1440 ? "" : clock(next + span) });
   }
 
   const dateValid =
@@ -248,18 +239,23 @@ export default function EditItem({
           ? "Reserve between 1 and 1,440 minutes."
           : "";
   const items = dateValid ? itemsFor(date) : [];
+  const stop = effectiveEnd(draft, items);
+  const placed = start !== null && stop !== null ? stop - start : 0;
   const appliesRule = !item.seriesId || scope === "following";
   const scopeError = seriesProblem(series, draft, scope, items);
   const recurrenceError =
     scopeError || (appliesRule ? repeatProblem(rule, date) : "");
   const overlaps = problem ? [] : conflicts(items, draft);
+  const proposed = overlaps.length
+    ? [...items.filter((i) => i.id !== item.id), draft]
+    : [];
   const upcoming =
     !problem &&
     !recurrenceError &&
     appliesRule &&
     rule &&
     !isPaused(series, item) &&
-    end !== null
+    start !== null
       ? nextDates(
           rule,
           date,
@@ -291,7 +287,7 @@ export default function EditItem({
     (!changingFixed || changeKey === approved);
   const span = length > 0 ? length : flex ? Number(reserved) : 30;
   const gaps =
-    panel && dateValid && !fields.startOnly && span > 0
+    panel && dateValid && !automatic && span > 0
       ? capacity(
           items.filter((i) => i.id !== item.id),
           date,
@@ -399,7 +395,7 @@ export default function EditItem({
               <span>
                 {dateValid ? label(date) : "Pick a day"} ·{" "}
                 {start !== null
-                  ? time(start) + (end === null ? "" : " – " + time(end))
+                  ? timeRange(draft, items)
                   : flex
                     ? duration(Number(reserved)) + " flexible"
                     : "Anytime"}
@@ -446,13 +442,11 @@ export default function EditItem({
             <p className="ei-explain">
               {flex
                 ? "Set aside minutes for this day. Pick a slot whenever you like."
-                : point
-                  ? "Only the start is set. The calendar previews up to an hour. Set an end to reserve time."
-                  : kind === "event"
-                    ? "A fixed commitment. You’ll confirm before moving it."
-                    : start === null
-                      ? "Leave times blank for a to-do, or pick a slot to schedule it."
-                      : "A time block you can check off. Its deadline is separate."}
+                : kind === "event"
+                  ? "A fixed commitment. You’ll confirm before moving it."
+                  : start === null
+                    ? "Leave times blank for a to-do, or pick a slot to schedule it."
+                    : "A time block you can check off. Its deadline is separate."}
             </p>
           )}
           <div className="ei-pair">
@@ -486,8 +480,8 @@ export default function EditItem({
                 />
               </label>
               <p>
-                {length > 0
-                  ? duration(Math.max(0, Number(reserved) - length)) +
+                {placed > 0
+                  ? duration(Math.max(0, Number(reserved) - placed)) +
                     " left to place."
                   : "Leave both times blank to keep this flexible."}
               </p>
@@ -509,19 +503,27 @@ export default function EditItem({
                 <input
                   type="time"
                   value={to}
+                  aria-describedby={automatic ? endHint : undefined}
                   onChange={(e) => update({ to: e.target.value })}
                 />
               </label>
             </div>
+            {automatic && (
+              <small id={endHint} role="status">
+                {stop === null
+                  ? "The end stays open until you add a later item that day."
+                  : "Ends at " + time(stop) + " when the next item starts."}
+              </small>
+            )}
             {(from || to) && (
               <div className="ei-durations">
                 {start !== null && (
                   <button
                     type="button"
-                    aria-pressed={point}
+                    aria-pressed={automatic}
                     onClick={() => update({ to: "" })}
                   >
-                    Start only
+                    Auto end
                   </button>
                 )}
                 {start !== null &&
@@ -536,7 +538,10 @@ export default function EditItem({
                       {duration(n)}
                     </button>
                   ))}
-                <button type="button" onClick={() => changeStart("")}>
+                <button
+                  type="button"
+                  onClick={() => update({ from: "", to: "" })}
+                >
                   <X size={13} />
                   Clear time
                 </button>
@@ -553,7 +558,7 @@ export default function EditItem({
                   <button
                     type="button"
                     key={gap.start}
-                    onClick={() => changeStart(clock(gap.start))}
+                    onClick={() => changeStart(clock(gap.start), span)}
                   >
                     {time(gap.start)}
                   </button>
@@ -658,7 +663,7 @@ export default function EditItem({
           </strong>
           {overlaps.map((i) => (
             <p key={i.id}>
-              {i.title} · {time(i.start!)} – {time(i.end!)}
+              {i.title} · {timeRange(i, proposed)}
             </p>
           ))}
           <p>Other plans will stay in place.</p>
@@ -680,8 +685,8 @@ export default function EditItem({
       )}
       {!problem && changingFixed && (
         <div className="ei-notice">
-          <p>From {when(item)}</p>
-          <p>To {when(draft)}</p>
+          <p>From {when(item, itemsFor(item.date))}</p>
+          <p>To {when(draft, items)}</p>
           <label className="ei-check">
             <input
               type="checkbox"
@@ -744,7 +749,7 @@ export default function EditItem({
   return (
     <RowMotion
       className="editor-content"
-      watch={[kind, deleting, details, more, rule?.frequency, scope]}
+      watch={[kind, deleting, details, more, rule?.frequency, scope, automatic]}
       resize
     >
       {content}

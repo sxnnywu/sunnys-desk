@@ -106,10 +106,38 @@ export function dayItems(items: Item[], date: string): Item[] {
     .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
 }
 
+// Derive this from the whole day's schedule each time. Moving or deleting
+// the next item should update the span without rewriting the original item.
+export function effectiveEnd(item: Item, items: Item[]): number | null {
+  if (item.end !== null || item.start === null || item.kind === "routine")
+    return item.end;
+  let end: number | null = null;
+  for (const next of items) {
+    if (
+      next.date === item.date &&
+      next.id !== item.id &&
+      next.kind !== "routine" &&
+      next.start !== null &&
+      next.start > item.start &&
+      (end === null || next.start < end)
+    )
+      end = next.start;
+  }
+  return end;
+}
+
+export function timeRange(item: Item, items: Item[]) {
+  if (item.start === null) return "Anytime";
+  const end = effectiveEnd(item, items);
+  return time(item.start) + (end === null ? "" : " – " + time(end));
+}
+
 type Interval = { start: number; end: number };
 
-function timed(item: Item): item is Item & Interval {
-  return item.start !== null && item.end !== null && item.end > item.start;
+function interval(item: Item, day: Item[]): Interval | null {
+  const { start } = item;
+  const end = effectiveEnd(item, day);
+  return start !== null && end !== null && end > start ? { start, end } : null;
 }
 
 function compatible(a: Item, b: Item): boolean {
@@ -120,17 +148,31 @@ function compatible(a: Item, b: Item): boolean {
 }
 
 export function conflicts(items: Item[], item: Item): Item[] {
-  if (!timed(item)) return [];
-  return items.filter(
-    (other) =>
-      other.id !== item.id &&
-      other.date === item.date &&
-      timed(other) &&
-      other.end > item.start &&
-      other.start < item.end &&
-      !compatible(other, item) &&
-      !compatible(item, other),
+  if (item.start === null) return [];
+  const others = items.filter(
+    (other) => other.date === item.date && other.id !== item.id,
   );
+  const target = interval(item, others);
+  if (!target) return [];
+  // Check the proposed schedule without the item's previous position.
+  const day = [...others, item];
+  return others.filter((other) => {
+    if (other.start === null || other.start >= target.end) return false;
+    // An earlier inferred span ends at or before this new user start.
+    if (
+      other.end === null &&
+      other.start < target.start &&
+      item.kind !== "routine"
+    )
+      return false;
+    const span = interval(other, day);
+    return (
+      span !== null &&
+      span.end > target.start &&
+      !compatible(other, item) &&
+      !compatible(item, other)
+    );
+  });
 }
 
 export function capacity(items: Item[], date: string) {
@@ -146,13 +188,14 @@ export function capacity(items: Item[], date: string) {
   let uncertain = false;
 
   for (const item of day) {
+    const span = interval(item, day);
     if (item.kind === "flex" && !item.completed && date >= TODAY) {
       // Credit the full placed portion, even when it falls during wind-down.
-      const placed = timed(item) ? item.end - item.start : 0;
+      const placed = span ? span.end - span.start : 0;
       if (item.minutes === undefined && !placed) uncertain = true;
       reserved += Math.max(0, (item.minutes ?? 0) - placed);
     }
-    if (!timed(item)) {
+    if (!span) {
       if (
         (item.start !== null || item.end !== null) &&
         (item.start ?? 0) < until &&
@@ -163,9 +206,9 @@ export function capacity(items: Item[], date: string) {
     }
     // Sweep in start order. Advancing to the furthest occupied endpoint
     // counts overlapping blocks once and keeps the gaps independent.
-    if (item.end <= cursor || item.start >= until) continue;
-    if (cursor < item.start) gaps.push({ start: cursor, end: item.start });
-    cursor = item.end;
+    if (span.end <= cursor || span.start >= until) continue;
+    if (cursor < span.start) gaps.push({ start: cursor, end: span.start });
+    cursor = span.end;
   }
   if (cursor < until) gaps.push({ start: cursor, end: until });
   const total = gaps.reduce((sum, gap) => sum + gap.end - gap.start, 0);

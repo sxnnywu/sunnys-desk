@@ -23,6 +23,23 @@ test("a range and category work in either order without changing the item kind",
   assert.deepEqual(parse("Outline post #work 17:30–18:00   "), result);
 });
 
+test("a single start leaves the end automatic and rejects ambiguous times", () => {
+  assert.deepEqual(parse("Write 9:05 #Work"), {
+    title: "Write",
+    start: 545,
+    category: "Work",
+  });
+  assert.deepEqual(parse("Read 00:00"), { title: "Read", start: 0 });
+  for (const token of [
+    "24:00",
+    "13:60",
+    "9:01 9:30",
+    "11:30 ~10m",
+    "9:01 9:30-11:30",
+  ])
+    assert.equal(parse("Read " + token), null, token);
+});
+
 test("flexible time and category can be entered together or separately", () => {
   assert.deepEqual(parse("Read ~20m #Learning"), {
     title: "Read",
