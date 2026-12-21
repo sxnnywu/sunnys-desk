@@ -1,5 +1,7 @@
 import { addDays, effectiveEnd, monday, TODAY, type Item } from "./planner.ts";
-import { withRoutines, type Boundary } from "./boundaries.ts";
+import { withRoutines } from "./boundaries.ts";
+import type { DeskClock } from "./clock.ts";
+import { projectNeeds, type RoutineData } from "./flexible.ts";
 
 export type RepeatRule = {
   frequency: "daily" | "weekdays" | "weekly" | "monthly";
@@ -355,15 +357,13 @@ export function afterRemoval(before: Item[], after: Item[], series?: Series[]) {
 
 // Use the same week, individual exceptions and protected routines when a
 // date is opened in the browser or requested through a planner read.
-export function itemsOn(
-  data: { items: Item[]; series: Series[]; boundaries: Boundary[] },
-  date: string,
-) {
-  return withRoutines(
+export function itemsOn(data: RoutineData, date: string, clock?: DeskClock) {
+  const blocks = withRoutines(
     materialize(data.items, data.series, date),
     date,
     data.boundaries,
   );
+  return clock ? projectNeeds(data, blocks, date, clock) : blocks;
 }
 
 function standalone(item: Item): Item {

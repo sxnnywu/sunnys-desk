@@ -6,7 +6,8 @@ import type {
 } from "./changeTypes.ts";
 import { clockAt, localTimestamp } from "./clock.ts";
 import { validDesk } from "./deskFormat.ts";
-import { conflicts, effectiveEnd, type Item } from "./planner.ts";
+import { capacity, conflicts, effectiveEnd, type Item } from "./planner.ts";
+import { roomFor } from "./deskSuggestions.ts";
 import { hhmm, isPlannerDate, plannerId, readDay } from "./plannerRead.ts";
 import {
   preservedEnds,
@@ -79,6 +80,10 @@ function revise(
   categories: string[],
   instant: Date,
 ): Item | null {
+  if (item.routineKey)
+    throw new RangeError(
+      "Use get_flexible_routines and propose_routine_change to update this commitment.",
+    );
   if (item.google?.source === "import")
     throw new RangeError(
       "This busy block belongs to Google Calendar. Edit the original in Google.",
@@ -268,6 +273,8 @@ export function prepareChanges(
       for (const sibling of items.filter(
         (i) => i.taskId === item.taskId && i.id !== item.id,
       )) {
+        if (sibling.routineKey)
+          throw new RangeError("This session belongs to a flexible routine.");
         if (targets.has(sibling.id))
           throw new RangeError(
             "Update the linked task once, independently from any session moves.",
@@ -348,6 +355,25 @@ export function prepareChanges(
   }
   for (const [date, day] of final) {
     const previous = original.get(date)!;
+    const needs = day.flatMap((i) =>
+      i.kind === "routine" ? (i.routineNeeds ?? []) : [],
+    );
+    if (needs.length) {
+      const clock = clockAt(instant);
+      const now = capacity(day, date, clock);
+      const before = capacity(previous, date, clock);
+      if (
+        now.free < before.free &&
+        (now.free < 0 ||
+          !roomFor(
+            now.gaps,
+            needs.sort((a, b) => b - a),
+          ))
+      )
+        reasons.add(
+          "This may leave too little time for an outstanding routine.",
+        );
+    }
     const slots = conflictSlots(day);
     const checked = new Set<string>();
     for (const [index, item] of day.entries()) {

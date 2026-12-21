@@ -18,7 +18,7 @@ export type BriefData = Parameters<typeof itemsOn>[0] & Collections;
 // These projections stay in the owner's browser. MCP has a separate,
 // limited view of dates and planner data, with no access to personal goals.
 export function briefDay(data: BriefData, date: string, clock: DeskClock) {
-  const rows = itemsOn(data, date);
+  const rows = itemsOn(data, date, clock);
   const day = dayItems(rows, date);
   const pool = capacity(day, date, clock);
   const from = date === clock.today ? clock.now : date < clock.today ? 1440 : 0;
@@ -129,6 +129,7 @@ export function moveDay(
     if (
       row.completed ||
       row.seriesId ||
+      row.routineKey ||
       row.inProgress ||
       row.kind === "event" ||
       row.kind === "routine" ||

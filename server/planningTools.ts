@@ -1,5 +1,11 @@
 import { clockAt, DEFAULT_TIME_ZONE, localTimestamp } from "../lib/clock.ts";
-import { suggestDay, type Intent } from "../lib/deskSuggestions.ts";
+import type { Intent } from "../lib/deskSuggestions.ts";
+import { suggestAroundRoutines } from "../lib/routinePlan.ts";
+import {
+  occurrences,
+  summarize as routineSummary,
+  type RoutineData,
+} from "../lib/flexible.ts";
 import { addDays, capacity, effectiveEnd, monday } from "../lib/planner.ts";
 import { prepareChanges } from "../lib/plannerChanges.ts";
 import {
@@ -21,7 +27,10 @@ function summarize(day: ReturnType<typeof getDay>) {
   const tasks = day.items
     .filter(
       (i) =>
-        i.kind === "task" && ["in_progress", "not_started"].includes(i.status),
+        i.kind === "task" &&
+        ["in_progress", "not_started", "scheduled", "missed"].includes(
+          i.status,
+        ),
     )
     .sort(
       (a, b) =>
@@ -104,15 +113,30 @@ export function weekBrief(
     throw new RangeError(
       "Choose a full week within the supported planner dates.",
     );
+  const days = Array.from({ length: 7 }, (_, i) =>
+    summarize(getDay(document, addDays(first, i), instant)),
+  );
+  const commitments = occurrences(
+    (document as { data: RoutineData }).data,
+    first,
+    last,
+    clock,
+  );
   return {
     version,
     first,
     last,
     timeZone: DEFAULT_TIME_ZONE,
     asOf: localTimestamp(clock),
-    days: Array.from({ length: 7 }, (_, i) =>
-      summarize(getDay(document, addDays(first, i), instant)),
-    ),
+    days,
+    ...(commitments.length && {
+      routineCommitments: routineSummary(
+        commitments.filter((o) => o.routine.period !== "monthly"),
+      ),
+      monthlyCommitments: routineSummary(
+        commitments.filter((o) => o.routine.period === "monthly"),
+      ),
+    }),
   };
 }
 
@@ -126,7 +150,21 @@ export function dayPlan(
     throw new RangeError("Choose today or a future planner day.");
   const intent = input.intent ?? "plan";
   const minutes = input.minutes ?? { plan: 25, late: 30, focus: 60 }[intent];
-  const draft = suggestDay(items, date, clock, { intent, minutes });
+  const { plan: draft, draft: routines } = suggestAroundRoutines(
+    (document as { data: RoutineData }).data,
+    items,
+    date,
+    clock,
+    { intent, minutes },
+  );
+  if (routines.moves.length || routines.unplaced.length)
+    draft.notes.push(
+      "Use get_flexible_routines and propose_routine_change for routine placement. " +
+        routines.moves.length +
+        " suggested, " +
+        routines.unplaced.length +
+        " cannot fit.",
+    );
   const byId = new Map(items.map((i) => [i.id, i]));
   const describe = (id: string) => {
     const item = byId.get(id);

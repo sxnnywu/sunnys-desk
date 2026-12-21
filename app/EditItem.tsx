@@ -55,6 +55,7 @@ export type PlanOptions = {
 type Props = {
   shelf: Reading[];
   targets: WeeklyTarget[];
+  routineProblem?: (candidate: Item) => string;
   archive?: (item: Item) => void;
   item: Item;
   series: Series[];
@@ -122,6 +123,7 @@ function when(item: Item, items: Item[]) {
 export default function EditItem({
   shelf,
   targets,
+  routineProblem,
   archive,
   item,
   series,
@@ -177,7 +179,7 @@ export default function EditItem({
     form.current?.querySelector<HTMLInputElement>(".qt input")?.focus();
   }
   const suggestion =
-    quick && !literal && title !== item.title
+    quick && !literal && !item.routineKey && title !== item.title
       ? parseQuickTask(title, date, names)
       : null;
 
@@ -192,6 +194,7 @@ export default function EditItem({
   const linked = !!item.taskId;
   const canInbox =
     kind === "task" &&
+    !item.routineKey &&
     !linked &&
     !item.seriesId &&
     !rule &&
@@ -240,24 +243,32 @@ export default function EditItem({
 
   const dateValid =
     /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
-  const problem = fields.additional.some(
-    (i) => !i.date || i.start === null || (i.end !== null && i.end <= i.start),
-  )
-    ? "Check the date and times for each session."
-    : fields.additional.length && start === null
-      ? "Choose a start time for the first session."
-      : !dateValid
-        ? "Choose a date."
-        : start === null && end !== null
-          ? "Add a start time or clear the end."
-          : end !== null && length <= 0
-            ? "Choose an end after the start, up to midnight."
-            : flex &&
-                (!Number.isInteger(Number(reserved)) ||
-                  Number(reserved) <= 0 ||
-                  Number(reserved) > 1440)
-              ? "Reserve between 1 and 1,440 minutes."
-              : "";
+  const problem =
+    item.routineKey && (start === null || end === null)
+      ? "Set both times or remove the block to plan this session later."
+      : item.routineKey && routineProblem
+        ? routineProblem(draft)
+        : fields.additional.some(
+              (i) =>
+                !i.date ||
+                i.start === null ||
+                (i.end !== null && i.end <= i.start),
+            )
+          ? "Check the date and times for each session."
+          : fields.additional.length && start === null
+            ? "Choose a start time for the first session."
+            : !dateValid
+              ? "Choose a date."
+              : start === null && end !== null
+                ? "Add a start time or clear the end."
+                : end !== null && length <= 0
+                  ? "Choose an end after the start, up to midnight."
+                  : flex &&
+                      (!Number.isInteger(Number(reserved)) ||
+                        Number(reserved) <= 0 ||
+                        Number(reserved) > 1440)
+                    ? "Reserve between 1 and 1,440 minutes."
+                    : "";
   const items = dateValid ? itemsFor(date) : [];
   const others = linked
     ? items.filter((i) => i.id !== item.id && i.taskId === item.taskId)
@@ -345,6 +356,8 @@ export default function EditItem({
     >
       <p>
         Delete <strong>{item.title}</strong> from {label(item.date)}?
+        {item.routineKey &&
+          " This frees the time and keeps the session in Flexible routines."}
         {item.seriesId &&
           " You can remove this occurrence or stop future repeats too. Completed history and other individual changes are kept."}
       </p>
@@ -362,7 +375,11 @@ export default function EditItem({
           className="btn primary"
           onClick={() => remove(item)}
         >
-          {item.seriesId ? "Delete this one" : "Delete item"}
+          {item.routineKey
+            ? "Remove block"
+            : item.seriesId
+              ? "Delete this one"
+              : "Delete item"}
         </button>
         {item.seriesId && !item.completed && (
           <button
@@ -469,25 +486,31 @@ export default function EditItem({
       )}
       {details && (
         <>
-          <div className="ei-kinds" role="group" aria-label="Item type">
-            {kinds.map(({ id, name, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={kind === id}
-                disabled={
-                  id !== "task" && (linked || fields.additional.length > 0)
-                }
-                onClick={() =>
-                  update({ kind: id, inbox: false, weeklyCount: undefined })
-                }
-              >
-                <Icon size={15} />
-                {name}
-              </button>
-            ))}
-          </div>
-          {variant && (
+          {item.routineKey ? (
+            <p className="ei-explain">
+              Flexible routine · Changes apply to this session only.
+            </p>
+          ) : (
+            <div className="ei-kinds" role="group" aria-label="Item type">
+              {kinds.map(({ id, name, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={kind === id}
+                  disabled={
+                    id !== "task" && (linked || fields.additional.length > 0)
+                  }
+                  onClick={() =>
+                    update({ kind: id, inbox: false, weeklyCount: undefined })
+                  }
+                >
+                  <Icon size={15} />
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          {variant && !item.routineKey && (
             <p className="ei-explain">
               {flex
                 ? "Set aside minutes for this day. Pick a slot whenever you like."
@@ -643,30 +666,35 @@ export default function EditItem({
                   </div>
                 </div>
               )}
-              {!linked && !fields.additional.length && !fields.targetId && (
-                <Repeat
-                  weeklyCount={fields.weeklyCount}
-                  onWeekly={
-                    kind === "task" && !item.seriesId
-                      ? () => update({ weeklyCount: "3", rule: undefined })
-                      : undefined
-                  }
-                  original={item}
-                  series={series}
-                  date={date}
-                  kind={kind}
-                  rule={rule}
-                  onChange={(rule) => update({ rule, weeklyCount: undefined })}
-                  existing={!!item.seriesId}
-                  scope={scope}
-                  onScope={(scope) =>
-                    update({ scope, rule: repeatFor(series, item) })
-                  }
-                  paused={isPaused(series, item)}
-                  onAction={onAction}
-                  completed={!!item.completed}
-                />
-              )}
+              {!item.routineKey &&
+                !linked &&
+                !fields.additional.length &&
+                !fields.targetId && (
+                  <Repeat
+                    weeklyCount={fields.weeklyCount}
+                    onWeekly={
+                      kind === "task" && !item.seriesId
+                        ? () => update({ weeklyCount: "3", rule: undefined })
+                        : undefined
+                    }
+                    original={item}
+                    series={series}
+                    date={date}
+                    kind={kind}
+                    rule={rule}
+                    onChange={(rule) =>
+                      update({ rule, weeklyCount: undefined })
+                    }
+                    existing={!!item.seriesId}
+                    scope={scope}
+                    onScope={(scope) =>
+                      update({ scope, rule: repeatFor(series, item) })
+                    }
+                    paused={isPaused(series, item)}
+                    onAction={onAction}
+                    completed={!!item.completed}
+                  />
+                )}
               {fields.weeklyCount !== undefined && (
                 <label>
                   Times a week
@@ -685,6 +713,7 @@ export default function EditItem({
                 </label>
               )}
               {kind === "task" &&
+                !item.routineKey &&
                 !item.seriesId &&
                 !rule &&
                 fields.weeklyCount === undefined &&
@@ -710,6 +739,7 @@ export default function EditItem({
                   </label>
                 )}
               {kind === "task" &&
+                !item.routineKey &&
                 !rule &&
                 !item.seriesId &&
                 !fields.targetId &&
@@ -1015,16 +1045,17 @@ export default function EditItem({
         </div>
       )}
       <div className="ei-actions">
-        {!fresh && (
+        {!fresh && !(item.routineKey && item.completed) && (
           <button
             className="ei-delete"
             type="button"
             onClick={() => setDeleting(true)}
           >
-            <Trash2 size={15} /> Delete
+            <Trash2 size={15} /> {item.routineKey ? "Remove block" : "Delete"}
           </button>
         )}
         {archive &&
+          !item.routineKey &&
           !fresh &&
           !item.seriesId &&
           item.kind === "task" &&

@@ -24,7 +24,7 @@ const limit = 10;
 
 // A total of 60 minutes in small gaps needn't fit a 60-minute reservation.
 // Keep a feasible place for each reservation, without actually scheduling it.
-function roomFor(gaps: Slot[], reserved: number[]) {
+export function roomFor(gaps: Slot[], reserved: number[]) {
   const space = gaps.map((g) => g.end - g.start);
   for (const need of reserved) {
     let best = -1;
@@ -75,6 +75,10 @@ export function suggestDay(
   const reserved = new Map<string, number>();
   for (const item of day) {
     const end = ends.get(item.id)!;
+    if (item.kind === "routine")
+      item.routineNeeds?.forEach((need, i) =>
+        reserved.set(item.id + ":" + i, need),
+      );
     if (item.start !== null && item.end === null) {
       // Don't move the start that defines a neighbour's automatic end, or
       // create a new end for the day's final open block by adding a start.
@@ -83,6 +87,7 @@ export function suggestDay(
     }
     if (
       (item.kind === "event" ||
+        item.routineKey ||
         item.kind === "routine" ||
         item.google?.source === "import") &&
       item.start !== null &&
@@ -129,6 +134,7 @@ export function suggestDay(
   for (const item of day) {
     if (
       item.completed ||
+      item.routineKey ||
       item.kind === "routine" ||
       item.kind === "event" ||
       item.google?.source === "import"

@@ -244,6 +244,7 @@ export default function TaskLibrary({
           open={() => edit(t)}
         >
           {!t.seriesId &&
+            !t.routineKey &&
             t.google?.source !== "import" &&
             !t.taskId &&
             t.kind === "task" &&

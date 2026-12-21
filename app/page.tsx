@@ -3,6 +3,17 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { JumpDate } from "./WhenField";
 import {
+  occurrences,
+  occurrenceById,
+  summarize,
+  projectNeeds,
+} from "../lib/flexible";
+import {
+  blockProblem,
+  prepareRoutine,
+  updateRoutineBlock,
+} from "../lib/routineChanges";
+import {
   CalendarDays,
   BookOpen,
   ChartNoAxesColumn,
@@ -38,6 +49,7 @@ import {
   NOW,
   addDays,
   label,
+  duration,
   monday,
   time,
   conflicts,
@@ -123,6 +135,9 @@ import {
 const TaskLibrary = dynamic(() => import("./TaskLibrary"), {
   loading: SectionLoading,
 });
+const FlexibleRoutines = dynamic(() => import("./FlexibleRoutines"), {
+  loading: SectionLoading,
+});
 const WeeklyEditor = dynamic(
   () => import("./WeeklyPlans").then((m) => m.WeeklyEditor),
   { loading: SectionLoading },
@@ -170,6 +185,7 @@ const pages = {
 type Page = keyof typeof pages;
 type Panel =
   | PlannerPanel
+  | "flexible"
   | "connections"
   | "proposals"
   | "brief"
@@ -177,6 +193,7 @@ type Panel =
   | "gcal"
   | "googleEvent";
 const titles: Record<Panel, string> = {
+  flexible: "Flexible routines",
   library: "Task inbox",
   search: "Search desk",
   weekly: "Weekly goals",
@@ -202,6 +219,7 @@ const titles: Record<Panel, string> = {
 // Keep the draft when a row moves between the list and a dialog.
 type Popup = {
   name: Panel;
+  reviewRoutines?: boolean;
   request?: string;
   proposalId?: string;
   item?: Item;
@@ -462,11 +480,19 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   } | null>(null);
   const past = useRef<Snapshot[]>([]);
   const future = useRef<Snapshot[]>([]);
-  const itemsFor = (date: string) => itemsOn(data, date);
+  const itemsFor = (date: string) => itemsOn(data, date, clock);
   const [reset, confirmReset] = useState(false);
   const lastScroll = useRef(0);
   const { look, favorites } = prefs;
-  const { items, logs } = data;
+  const { logs } = data;
+  const items = useMemo(
+    () => projectNeeds(data, data.items, date, clock),
+    [data, date, clock],
+  );
+  const routineProgress = useMemo(
+    () => summarize(occurrences(data, date, date, clock)),
+    [data, date, clock],
+  );
   const due = useMemo(() => deadlines(data), [data]);
   const activeInbox = useMemo(
     () => data.inbox?.filter((i) => !i.completed) ?? [],
@@ -794,6 +820,21 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     options?: PlanOptions,
   ) {
     if (item.google?.source === "import") return;
+    if (item.routineKey) {
+      try {
+        const next = updateRoutineBlock(data, item, clock);
+        commitPlan(next, "Routine block saved", item.date);
+        if (item.date !== date) setDate(item.date);
+      } catch (error) {
+        notify({
+          text:
+            error instanceof RangeError
+              ? error.message
+              : "Check this routine’s time.",
+        });
+      }
+      return;
+    }
     let inbox = data.inbox;
     if (options?.inbox) {
       change(
@@ -877,6 +918,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   function move(item: Item) {
     const origin = items.find((other) => other.id === item.id);
     if (!origin || origin.kind === "routine" || origin.kind === "event") return;
+    if (origin.routineKey && origin.completed) return;
     if (popup?.fields) {
       notify({
         text: "Save or cancel your current edit before moving a task.",
@@ -887,6 +929,10 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     else save(item);
   }
   function toggle(item: Item) {
+    if (item.routineKey) {
+      routineAction(item, item.completed ? "reopen" : "complete");
+      return;
+    }
     const completed = item.completed ? undefined : completedAt;
     change(
       {
@@ -899,6 +945,28 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       },
       completed ? "Completed " + item.title : "Reopened " + item.title,
     );
+  }
+  function routineAction(
+    item: Item,
+    action: "complete" | "reopen" | "unschedule",
+  ) {
+    try {
+      const next = prepareRoutine(
+        data,
+        { action, id: item.routineKey! },
+        clock,
+        crypto.randomUUID(),
+      );
+      change(next.data, next.summary);
+      if (action === "unschedule") close();
+    } catch (error) {
+      notify({
+        text:
+          error instanceof RangeError
+            ? error.message
+            : "Check the session in Flexible routines.",
+      });
+    }
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
@@ -1023,6 +1091,20 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     editing && split ? (editor === "quick" ? "quick" : "panel") : undefined;
   const itemEditor = editing && (
     <EditItem
+      routineProblem={(candidate) => {
+        if (!candidate.routineKey) return "";
+        const row = occurrenceById(data, candidate.routineKey, clock);
+        if (!row?.block) return "This session changed. Open it again.";
+        if (candidate.completed && !row.completed && row.first > clock.today)
+          return "This period hasn’t started yet.";
+        if (
+          row.block.date === candidate.date &&
+          row.block.start === candidate.start &&
+          row.block.end === candidate.end
+        )
+          return "";
+        return blockProblem(data, row, candidate, clock);
+      }}
       shelf={shelf}
       targets={weekly}
       archive={(item) => {
@@ -1048,12 +1130,14 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       }}
       save={save}
       remove={(item) =>
-        item.seriesId
-          ? repeatAction(item, "skip")
-          : commitPlan(
-              storeAway(data, item.id, "trash", completedAt, false),
-              "Removed " + item.title,
-            )
+        item.routineKey
+          ? routineAction(item, "unschedule")
+          : item.seriesId
+            ? repeatAction(item, "skip")
+            : commitPlan(
+                storeAway(data, item.id, "trash", completedAt, false),
+                "Removed " + item.title,
+              )
       }
     />
   );
@@ -1219,6 +1303,22 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                 !preview && (
                   <>
                     <InboxStrip rows={activeInbox} plan={planInbox} />
+                    {!!routineProgress.required && (
+                      <div className="task-strip">
+                        <button onClick={() => open("flexible")}>
+                          <Repeat2 size={13} /> Routines
+                          <span>
+                            {routineProgress.completed}/
+                            {routineProgress.required} done
+                            {routineProgress.unallocatedMinutes > 0
+                              ? " · " +
+                                duration(routineProgress.unallocatedMinutes) +
+                                " to plan"
+                              : ""}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                     <WeeklyStrip
                       items={items}
                       date={date}
@@ -1297,14 +1397,26 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               saveExtras={setExtras}
               page={page}
               weeklyGoals={
-                <WeeklySummary
-                  targets={weekly}
-                  items={insightItems}
-                  date={clock.today}
-                  shelf={shelf}
-                  manage={() => open("weekly", { date: clock.today })}
-                  read={showReading}
-                />
+                <>
+                  {!!data.routines?.length && (
+                    <button
+                      className="choice"
+                      onClick={() => open("flexible", { date: clock.today })}
+                    >
+                      <Repeat2 size={16} />
+                      Routine progress &amp; history
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                  <WeeklySummary
+                    targets={weekly}
+                    items={insightItems}
+                    date={clock.today}
+                    shelf={shelf}
+                    manage={() => open("weekly", { date: clock.today })}
+                    read={showReading}
+                  />
+                </>
               }
               openShelfId={openShelfId}
               onShelfOpened={() => selectShelf(undefined)}
@@ -1395,6 +1507,15 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                   plan={planInbox}
                 />
               )}
+              {pnl === "flexible" && (
+                <FlexibleRoutines
+                  data={data}
+                  date={param.date}
+                  clock={clock}
+                  review={popup.reviewRoutines}
+                  save={(next, text) => change({ ...data, ...next }, text)}
+                />
+              )}
               {pnl === "weekly" && (
                 <WeeklyEditor
                   date={param.date}
@@ -1467,20 +1588,30 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                 />
               )}
               {pnl === "routines" && (
-                <Routines
-                  date={param.date}
-                  items={items}
-                  rules={data.boundaries}
-                  itemsFor={itemsFor}
-                  save={(rule) =>
-                    commitPlan(
-                      applyBoundary(items, data.boundaries, rule),
-                      rule.weekdays
-                        ? "Updated repeating routines"
-                        : "Routines updated for " + label(rule.date),
-                    )
-                  }
-                />
+                <>
+                  <button
+                    className="choice"
+                    onClick={() => open("flexible", { date: param.date })}
+                  >
+                    <Repeat2 size={16} />
+                    Flexible routines
+                    <ChevronRight size={15} />
+                  </button>
+                  <Routines
+                    date={param.date}
+                    items={items}
+                    rules={data.boundaries}
+                    itemsFor={itemsFor}
+                    save={(rule) =>
+                      commitPlan(
+                        applyBoundary(items, data.boundaries, rule),
+                        rule.weekdays
+                          ? "Updated repeating routines"
+                          : "Routines updated for " + label(rule.date),
+                      )
+                    }
+                  />
+                </>
               )}
               {pnl === "shortcuts" && (
                 <ShortcutGuide
@@ -1556,7 +1687,10 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                   {items
                     .filter(
                       (i) =>
-                        i.date < TODAY && i.kind === "task" && !isExpired(i),
+                        i.date < TODAY &&
+                        i.kind === "task" &&
+                        !i.routineKey &&
+                        !isExpired(i),
                     )
                     .map((i) => (
                       <button
@@ -1585,6 +1719,9 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               {(pnl === "brief" || pnl === "assistant") && (
                 <DeskAssistant
                   data={data}
+                  reviewRoutines={(day) =>
+                    show({ name: "flexible", date: day, reviewRoutines: true })
+                  }
                   shelf={shelf}
                   clock={clock}
                   live={live}
@@ -1639,6 +1776,11 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                   <button className="choice" onClick={() => open("search")}>
                     <History size={18} />
                     Search desk · ⌘ K<ChevronRight size={15} />
+                  </button>
+                  <button className="choice" onClick={() => open("flexible")}>
+                    <Repeat2 size={18} />
+                    Flexible routines
+                    <ChevronRight size={15} />
                   </button>
                   <button className="choice" onClick={() => open("weekly")}>
                     <Repeat2 size={18} />

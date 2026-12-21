@@ -1,6 +1,6 @@
 # Sunny’s Desk
 
-A single-person planner with a timeline, an adjustable weekly calendar and inline task editing.
+A single-person planner with a timeline, an adjustable weekly calendar and a choice of task editors.
 
 ## Choose a desk
 
@@ -49,6 +49,20 @@ Desk publishes timed blocks from today onward, including automatic ends and the 
 ## Deploy updates
 
 Vercel builds each push to `main` on GitHub and publishes successful builds to production. Check the Vercel status on the GitHub commit to follow a deployment. Routine updates use the existing private store and need no data import.
+
+## Flexible routines
+
+1. Open **Desk settings → Flexible routines**. Choose an editable example or **New routine**. Nothing is active by default.
+2. Set a daily, weekly or monthly quota and the time each session needs. **Review plan** shows the proposed blocks and any shortfall. **Apply plan** adds the routine and the blocks together.
+3. To reuse existing workouts, choose **Save without planning**. Open a session marked **Needs time** and select an existing standalone timed block. **Link block** keeps its identity and makes it a movable task. Use **Find time** for the rest.
+
+The planner creates new obligations automatically. Open **Desk assistant** to see suggested blocks around your other plans. Review placements for the selected week and current monthly quotas before applying them. The availability calculation reserves unplaced daily minutes. The week and month summaries count longer commitments once per period.
+
+Drag a routine in Split to move it. Removing its block keeps the session available for planning. Check it off to record completion. For a missed workout, open the session and choose **Mark missed & review a new plan**. Desk considers the remaining period and protects completed sessions. **Skip** closes a session without credit.
+
+Weekly quotas reset on Mondays. Use **History** to review past periods and catch up on carried entries. Completing a journal entry from an earlier date saves today as its actual completion date. Changes to an active routine take effect next period. Stopping a routine preserves earlier progress.
+
+Connected assistants can read progress and propose routine changes. Each change requires approval, even with direct task edits enabled. See the [MCP guide](docs/mcp.md).
 
 ## Desk assistant
 

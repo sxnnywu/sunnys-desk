@@ -132,7 +132,13 @@ function carryForward(previous: Stored, next: Stored) {
     next = { ...next, receipts: previous.receipts };
   if (previous.version === next.version || !next.history) return next;
   type Desk = {
-    data: { items: Item[]; series: unknown; boundaries: unknown };
+    data: {
+      items: Item[];
+      series: unknown;
+      boundaries: unknown;
+      routines?: unknown;
+      routineRecords?: unknown;
+    };
     prefs: { categories: unknown };
   };
   const before = previous.document as Desk;
@@ -141,6 +147,8 @@ function carryForward(previous: Stored, next: Stored) {
     JSON.stringify([
       doc.data.series,
       doc.data.boundaries,
+      doc.data.routines ?? [],
+      doc.data.routineRecords ?? [],
       doc.prefs.categories,
     ]);
   const sameRules = dependencies(before) === dependencies(after);
@@ -151,9 +159,13 @@ function carryForward(previous: Stored, next: Stored) {
     if (
       entry.status !== "pending" ||
       entry.base !== previous.version ||
-      !entry.changes
+      (!entry.changes && !entry.command)
     )
       return entry;
+    // Routine placement considers a whole period. Carry the request through
+    // non-planner saves only, including outgoing calendar link updates.
+    if (sameItems) return { ...entry, base: next.version };
+    if (!entry.changes) return { ...entry, command: undefined };
     const dates = new Set(
       entry.changes.flatMap((c) => [c.date, c.toDate ?? c.date]),
     );
@@ -165,7 +177,7 @@ function carryForward(previous: Stored, next: Stored) {
             (item.occurrence && dates.has(item.occurrence)),
         ),
       );
-    if (sameItems || (sameRules && affected(before) === affected(after)))
+    if (sameRules && affected(before) === affected(after))
       return { ...entry, base: next.version };
     return { ...entry, changes: undefined };
   });

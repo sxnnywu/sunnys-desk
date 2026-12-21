@@ -1,0 +1,393 @@
+dialog:has(.rf) {
+  width: min(536px, calc(100% - 22px));
+}
+dialog:has(.rf) .modal-title {
+  margin-bottom: 13px;
+}
+.rf {
+  container: routines / inline-size;
+  font: 450 14px/1.46 var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.rf :is(b, strong) {
+  font-weight: 650;
+}
+.rf :is(p, small) {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rf :is(summary, button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.rf-stack,
+.rf-progress,
+.rf-pair,
+.rf-three,
+.rf-type,
+.rf-days,
+.rf-stats {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rf-actions,
+.rf-bar,
+.rf-foot,
+.rf-row,
+.rf-link,
+.rf-step,
+.rf summary,
+.rf [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rf-bar,
+.rf-foot,
+.rf-actions {
+  flex-wrap: wrap;
+}
+.rf-bar > :first-child,
+.rf-row > :not(svg):not(.rf-icon, .rf-state) {
+  flex: 1;
+  min-width: 0;
+}
+.rf-bar > .pf-field {
+  flex: 0 1 160px;
+  margin-right: auto;
+}
+.rf-row {
+  width: 100%;
+  padding: 12px 4px;
+  text-align: left;
+  gap: 12px;
+  border-radius: min(10px, var(--radius));
+}
+.rf-row + .rf-row {
+  box-shadow: 0 -1px var(--rule);
+}
+.rf-row > svg {
+  color: var(--muted);
+}
+.rf-icon {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  width: 38px;
+  background: var(--tint, var(--soft));
+  color: var(--tone, var(--ink));
+  border-radius: 12px;
+}
+.rf-link,
+.rf-step {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+  min-height: 32px;
+  padding-inline: 6px;
+  border-radius: var(--button-radius);
+}
+.rf > .rf-link {
+  margin: -5px 0 8px -6px;
+}
+.rf-row:hover,
+.rf-link:hover,
+.rf-days button:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+.rf-step,
+.rf-box,
+.rf-warning {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--edge, var(--accent)) 14%, var(--paper));
+  border-radius: min(12px, var(--radius));
+}
+.rf-step {
+  padding-inline: 9px;
+}
+.rf-step:hover {
+  background: var(--soft);
+}
+.rf-box,
+.rf-warning {
+  padding: 13px 15px;
+}
+.rf-box b {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.rf-box p,
+.rf-warning p {
+  margin-top: 3px;
+  color: var(--ink);
+}
+.rf-warning {
+  background: color-mix(in srgb, var(--alert) 9%, var(--paper));
+}
+.rf [role="alert"],
+.rf [role="status"] {
+  padding: 10px;
+  border-radius: var(--button-radius);
+  color: var(--ink);
+  background: var(--soft);
+}
+.rf [role="alert"] {
+  position: sticky;
+  top: 4px;
+  z-index: 2;
+  background: color-mix(in srgb, var(--alert) 12%, var(--paper));
+}
+.rf-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rf-three,
+.rf-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.rf-main > .tc-field {
+  display: contents;
+}
+.rf :is(.rf-pair, .rf-three, .rf-type, .rf-stack) > label {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  font-size: 13px;
+  font-weight: 570;
+  min-width: 0;
+}
+.rf label > :is(input, select),
+.rf .pf-field input,
+.rf-type input {
+  min-width: 0;
+  width: 100%;
+  height: 41px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: min(10px, var(--radius));
+  padding: 7px 9px;
+  font: 450 14px/1.4 var(--sans);
+  text-overflow: ellipsis;
+}
+.rf :is(label, .rf-type) > :is(input, select):hover {
+  border-color: color-mix(in srgb, var(--ink) 24%, var(--line));
+}
+.rf input[readonly] {
+  background: var(--bg);
+  color: var(--muted);
+}
+.rf summary {
+  cursor: pointer;
+  justify-content: space-between;
+  list-style: none;
+  padding: 10px 0;
+  font-weight: 570;
+  font-size: 13px;
+}
+.rf summary::-webkit-details-marker {
+  display: none;
+}
+.rf summary small {
+  font-weight: 440;
+}
+.rf summary:hover {
+  color: var(--muted);
+}
+.rf details[open] > summary svg {
+  transform: rotate(180deg);
+}
+.rf details + details {
+  margin-top: -10px;
+}
+.rf details[open] > .rf-stack {
+  padding: 4px 0 14px;
+}
+.rf details,
+.rf-rule,
+.rf-change,
+.rf-progress {
+  border-top: 1px solid var(--line);
+}
+.rf-type {
+  grid-template-columns: minmax(0, 1fr) auto 64px auto;
+  gap: 8px;
+  align-items: center;
+}
+.rf-days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.rf-days button {
+  min-height: 35px;
+  border: 1px solid var(--line);
+  border-radius: var(--button-radius);
+  font-size: 13px;
+}
+.rf-days [aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.rf-foot {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  justify-content: flex-end;
+  padding: 12px 0;
+  margin-bottom: -12px;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+.rf-foot button[value="link"] {
+  order: -1;
+}
+.rf-actions .btn.small {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+}
+.rf-progress,
+.rf-rule {
+  gap: 10px;
+  padding-top: 16px;
+}
+.rf-progress .rf-bar div b {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.rf-progress .rf-bar > b {
+  font-size: 13px;
+}
+.rf-progress .rf-row {
+  font-size: 13px;
+  padding: 8px 4px;
+}
+.rf-progress .rf-row small {
+  font-size: 12px;
+}
+.rf-meter {
+  display: flex;
+  gap: 3px;
+}
+.rf-meter i {
+  height: 6px;
+  flex: 1;
+  background: var(--line);
+  border-radius: 6px;
+}
+.rf-meter [data-state="completed"] {
+  background: var(--tone, var(--ink));
+}
+.rf-meter :is([data-state="scheduled"], [data-state="in_progress"]) {
+  background: color-mix(in srgb, var(--edge, var(--accent)) 55%, var(--paper));
+}
+.rf-stats {
+  background: color-mix(in srgb, var(--edge, var(--accent)) 9%, var(--paper));
+  border-radius: min(11px, var(--radius));
+  padding: 11px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rf-stats b {
+  display: block;
+  font-size: 15px;
+  color: var(--ink);
+}
+.rf-state {
+  font-size: 12px;
+  color: var(--muted);
+}
+.rf-state:is([data-state="completed"], [data-state="in_progress"]) {
+  color: var(--tone, var(--ink));
+  background: var(--tint, var(--soft));
+  padding: 4px 7px;
+  border-radius: 7px;
+}
+.rf-state[data-state="missed"] {
+  color: color-mix(in srgb, var(--alert) 65%, var(--ink));
+}
+.rf-change {
+  padding: 9px 0;
+  font-size: 13px;
+}
+.rf-change b {
+  display: block;
+}
+.rf-change b:before {
+  content: "";
+  display: inline-block;
+  background: var(--edge, var(--accent));
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+@media (max-width: 540px) {
+  dialog:has(.rf) .dialog-body {
+    padding: 17px;
+  }
+}
+@container routines (width < 404px) {
+  .rf :is(label, .rf-type, .pf-field) :is(input, select) {
+    font-size: 16px;
+  }
+  .rf-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rf-three > label:first-child {
+    grid-column: 1 / -1;
+  }
+  .rf-pair {
+    gap: 8px;
+  }
+  .rf-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rf-stats {
+    gap: 4px;
+    padding: 10px 8px;
+  }
+  .rf-bar > .pf-field {
+    flex-basis: 130px;
+  }
+  .rf .btn.small,
+  .rf .ib,
+  .rf .rf-link {
+    min-height: 37px;
+    font-size: 12px;
+  }
+  .rf-foot {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .rf-foot > .btn {
+    padding-inline: 9px;
+    margin-left: auto;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rf-screen,
+  .rf-box,
+  .rf-change,
+  .rf-step,
+  .rf-type,
+  .rf-progress,
+  .rf details[open] > :not(summary),
+  .rf [role="alert"],
+  .rf [role="status"] {
+    animation: desk-reveal var(--motion-enter) var(--motion-ease);
+  }
+  .rf summary svg,
+  .rf-meter i {
+    transition:
+      transform var(--motion-enter) var(--motion-ease),
+      background-color var(--motion-quick);
+  }
+}

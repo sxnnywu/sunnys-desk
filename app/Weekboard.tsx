@@ -132,7 +132,9 @@ function Card({
   item: Item;
   drag: (v: Item | null) => void;
 }) {
-  const movable = item.kind === "task" || item.kind === "flex";
+  const movable =
+    (item.kind === "task" || item.kind === "flex") &&
+    !(item.routineKey && item.completed);
   const clash = conflicts(p.items, item).length > 0;
   const current = isNow(item, p.items);
   const title = item.title + (item.companion ? " + " + item.companion : "");
@@ -157,7 +159,10 @@ function Card({
         aria-label={"Edit " + title}
         onClick={() => edit(p, item)}
       >
-        <span className="wb-tag">{item.category}</span>
+        <span className="wb-tag">
+          {item.category}
+          {item.routineKey && " · Routine"}
+        </span>
         <strong>{title}</strong>
         <span className="wb-time">
           {current && <b>Now</b>}

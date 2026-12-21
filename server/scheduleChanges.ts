@@ -1,33 +1,44 @@
 import { randomUUID } from "node:crypto";
 import type { PlannerChange, Proposal } from "../lib/changeTypes";
 import { validDesk } from "../lib/deskFormat";
+import type { Routine, RoutineData, RoutineRecord } from "../lib/flexible";
 import { prepareChanges } from "../lib/plannerChanges";
 import type { Item } from "../lib/planner";
 import type { Series } from "../lib/recurrence";
 import { digest, type Grant } from "./mcpAuth";
+import { prepareRoutineRequest } from "./routineProposals";
+import type { RoutineCommand } from "./routineTools";
 import { mutateDesk, readDesk, type Stored } from "./storage";
 
 type Submission = {
   requestId: string;
   version: string;
-  changes: PlannerChange[];
-  direct: boolean;
   summary?: string;
-};
+} & (
+  | { changes: PlannerChange[]; direct: boolean; command?: never }
+  | { command: RoutineCommand; direct: false; changes?: never }
+);
 type Entry = Omit<Proposal, "canUndo"> & {
   grantId: string;
   requestKey: string;
   fingerprint: string;
   base: string;
   changes?: PlannerChange[];
+  command?: RoutineCommand;
 };
 type Planner = {
-  data: { items: Item[]; series: Series[]; removed?: { id: string }[] };
+  data: RoutineData & { removed?: { id: string }[] };
 };
 type Patches<T> = { remove: string[]; restore: [number, T][] };
 export type ChangeHistory = {
   requests: Entry[];
-  undo?: { id: string; items: Patches<Item>; series: Patches<Series> };
+  undo?: {
+    id: string;
+    items: Patches<Item>;
+    series: Patches<Series>;
+    routines?: Patches<Routine> | null;
+    routineRecords?: Patches<RoutineRecord> | null;
+  };
 };
 
 const stale = "Your planner changed. Ask for a fresh suggestion.";
@@ -144,6 +155,15 @@ function saveEntry(record: Stored, entry: Entry, document?: unknown): Stored {
           id: entry.id,
           items: inverse(before.items, after.items),
           series: inverse(before.series, after.series),
+          ...((before.routines !== after.routines ||
+            before.routineRecords !== after.routineRecords) && {
+            routines: before.routines
+              ? inverse(before.routines, after.routines ?? [])
+              : null,
+            routineRecords: before.routineRecords
+              ? inverse(before.routineRecords, after.routineRecords ?? [])
+              : null,
+          }),
         }
       : undefined;
   return { version: randomUUID(), document, history: { requests, undo } };
@@ -177,7 +197,7 @@ export async function changeStatus(grant: Grant, requestId: string) {
 
 export async function submitChange(grant: Grant, input: Submission) {
   if (!canSubmit(grant)) throw new RangeError(noAccess);
-  const { requestId, version, changes, summary } = input;
+  const { requestId, version, changes, command, summary } = input;
   const fingerprint = digest(JSON.stringify(input));
   const id = randomUUID();
   const result = await mutateDesk((record) => {
@@ -191,11 +211,14 @@ export async function submitChange(grant: Grant, input: Submission) {
     }
     if (version !== record.version) throw new RangeError(stale);
     const now = new Date();
-    const plan = prepareChanges(record.document, changes, now, id);
+    const plan = command
+      ? prepareRoutineRequest(record.document, command, now, id)
+      : prepareChanges(record.document, changes, now, id);
     const reasons = [...plan.reasons];
     if (input.direct && grant.mode !== "direct")
       reasons.push("This connection requires approval for every change.");
     const direct =
+      !command &&
       input.direct &&
       grant.mode === "direct" &&
       changes.length === 1 &&
@@ -219,6 +242,7 @@ export async function submitChange(grant: Grant, input: Submission) {
       reasons,
       status: direct ? "applied" : "pending",
       changes: direct ? undefined : changes,
+      command,
     };
     if (Buffer.byteLength(JSON.stringify(entry)) > 48000)
       throw new RangeError("This preview is too large. Try fewer changes.");
@@ -249,6 +273,7 @@ export async function decideChange(
         ...entry,
         status: "dismissed",
         changes: undefined,
+        command: undefined,
         updatedAt,
       });
     if (record.version !== version) throw new RangeError(stale);
@@ -283,6 +308,16 @@ export async function decideChange(
             ...doc.data,
             items,
             series,
+            ...(undo.routines !== undefined && {
+              routines: undo.routines
+                ? revert(doc.data.routines ?? [], undo.routines)
+                : undefined,
+            }),
+            ...(undo.routineRecords !== undefined && {
+              routineRecords: undo.routineRecords
+                ? revert(doc.data.routineRecords ?? [], undo.routineRecords)
+                : undefined,
+            }),
             ...(doc.data.removed && {
               removed: doc.data.removed.filter((x) => !restored.has(x.id)),
             }),
@@ -290,13 +325,19 @@ export async function decideChange(
         },
       );
     }
-    if (action !== "approve" || !pending(record, entry) || !entry.changes)
+    if (
+      action !== "approve" ||
+      !pending(record, entry) ||
+      (!entry.changes && !entry.command)
+    )
       throw new RangeError(stale);
     if (!connections.some((g) => g.id === entry.grantId && canSubmit(g)))
       throw new RangeError(
         "This app no longer has permission to suggest changes.",
       );
-    const plan = prepareChanges(record.document, entry.changes, now, id);
+    const plan = entry.command
+      ? prepareRoutineRequest(record.document, entry.command, now, id)
+      : prepareChanges(record.document, entry.changes!, now, id);
     if (
       JSON.stringify(entry.preview) !== JSON.stringify(plan.preview) ||
       plan.reasons.some((r) => !entry.reasons.includes(r))
@@ -304,7 +345,13 @@ export async function decideChange(
       throw new RangeError(stale);
     return saveEntry(
       record,
-      { ...entry, status: "applied", changes: undefined, updatedAt },
+      {
+        ...entry,
+        status: "applied",
+        changes: undefined,
+        command: undefined,
+        updatedAt,
+      },
       plan.document,
     );
   });

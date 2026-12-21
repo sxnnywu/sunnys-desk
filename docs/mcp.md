@@ -8,6 +8,24 @@ Use **Desk assistant** (sparkle icon or **A**) to try the same suggestions local
 
 For a weekly check-in, ask “Which day has the most uninterrupted time and what’s due?” A weekly brief summarizes seven calendar days starting Monday. It flags uncertain durations and leaves private weekly goals, the shelf, undated inbox items without deadlines and logs out of the response. Shelf search still uses its separate permission. The assistant can also find a continuous focus window without adding a calendar block.
 
+## Flexible routines
+
+Ask “Am I on track with workouts this week?” or “I missed today’s workout. Suggest a new plan for the rest of the week.” Existing connections can refresh their tools. Routine reads use `planner:read`. Every routine change requires `planner:changes` and a decision in **Schedule changes**, including requests from a connection with direct edits.
+
+1. Call `get_flexible_routines` with a date in the period. Check `progress` for completions, outstanding sessions, time already booked and time still needed. A missing block leaves an obligation open. A past end time does not establish completion.
+2. Use the returned `version`, a fresh `requestId` and one `command` in `propose_routine_change`. For an individual session, use its occurrence `id` and original `first` as `date`. Its calendar block has a separate ID. Share the review link and mention any sessions that could not fit.
+3. Check `get_schedule_change` after review. If the schedule, routine rules or recorded progress changed, request a fresh plan. **Undo** restores the previous rules, progress records and calendar blocks together.
+
+| Command | What to supply |
+| --- | --- |
+| `create` | A `routine` definition with title, category, period, since, count, minutes, priority, strategy and carry. Set `plan` to true to propose initial slots. |
+| `edit`, `pause` | The definition’s `routineId`. Edit with the complete updated `routine` from the read result, keeping its original `since`. Changes start next period, or on the original start day for future routines. For pause, provide the last active `date`. |
+| `plan` | `routineId` and `date`. Set `rebalance` to true to reconsider scheduled slots. To place just one session, use `occurrenceId` and supply `occurrenceDate` if it belongs to an older period. |
+| `move`, `unschedule` | The occurrence `id` and original `date`. Move also takes `toDate`, `start` and `end`. Unscheduling removes only the block. |
+| `complete`, `miss`, `skip`, `reopen` | The occurrence `id` and original `date`. A miss with `rebalance` set to true includes the revised plan in the same approval. |
+
+For retrospective journaling, read the day being journaled about and complete that occurrence. Its `completedOn` gives the actual completion day. `historyDays` looks back 7 days by default and accepts 0–90. The response includes summaries of prior periods and up to 12 recent carried occurrences per routine in that window. Read an earlier `date` to see older details. Use `routineId` to focus on one definition or pass `nextOffset` as `offset` for more results.
+
 ## Review and apply changes
 
 1. Ask an assistant to **suggest** a change. Open the review link to see that exact proposal or open **Schedule changes** in the planner and choose a request. Compare dates, times, categories, deadlines, completion and any affected automatic ends.
@@ -84,6 +102,8 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 | `suggest_day_plan` | `{"intent":"late","minutes":30}` | Read-only preview with reasons, fixed blocks, skipped items and proposed moves. Use `plan` for daily scheduling or `focus` for one opening |
 | `get_day` | `{"date":"2027-03-01"}` | Planned items with stable opaque IDs, automatic ends, current and next items, conflicts, availability and outstanding deadlines, including inbox tasks with no work date |
 | `find_open_windows` | `{"minMinutes":60}` | Only time windows of at least an hour, plus totals for the full day without item names |
+| `get_flexible_routines` | `{"date":"2027-03-01","historyDays":28}` | Definitions, period and subtype progress, bookings, outstanding sessions and historical completions |
+| `propose_routine_change` | `{"version":"<version>","requestId":"routine-001","command":{"action":"miss","date":"2027-03-01","id":"<occurrence id>","rebalance":true}}` | A single pending proposal to record a miss and rebalance the routine |
 | `propose_schedule_change` | `{"version":"<version>","requestId":"plan-001","changes":[{"action":"edit","date":"2027-03-01","id":"<item id>","start":"14:00"}]}` | A pending preview with a review link |
 | `apply_schedule_change` | `{"version":"<version>","requestId":"task-001","change":{"action":"add","title":"Buy stamps","date":"2027-03-05","due":"2027-03-08"}}` | An applied change or a pending preview if approval is required |
 | `get_schedule_change` | `{"requestId":"plan-001"}` | Status of a request from this connection |
@@ -112,7 +132,7 @@ From the repository root with Node 24, run `npm ci`, `npm run build` and `npm ru
 
 The production issuer uses Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. The production domain, OAuth issuer and MCP endpoint must use the same host. The hosted desk must already have Google sign-in and private Blob storage configured. Preview deployments cannot issue grants. Registration alone grants no access. Access tokens last up to one hour. Refresh credentials rotate and expire with the grant. Connections are held in a separate private object, outside planner backups. No client secret belongs in a repository or chat message.
 
-Run `npm test` for planner parity and privacy checks. For the browser and SDK checks on macOS, build first, then use the same empty temporary folder in both terminals.
+Run `npm test` for planner parity and privacy checks. Run `npm run e2e -- tests/mcp-routines.spec.ts` for offline routine approval, retry, stale request and undo checks using synthetic data. For the browser and SDK checks on macOS, build first, then use the same empty temporary folder in both terminals.
 
 ```sh
 export DESK_LOCAL_DIR=$(mktemp -d /private/tmp/desk-mcp.XXXXXX)

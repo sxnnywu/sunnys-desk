@@ -129,7 +129,11 @@ function Entry({
         className="tl-open"
         data-row-id={item.id}
         data-calendar-source={
-          p.split && (task || item.kind === "flex") ? item.id : undefined
+          p.split &&
+          (task || item.kind === "flex") &&
+          !(item.routineKey && done)
+            ? item.id
+            : undefined
         }
         onClick={(e) =>
           routine
@@ -172,6 +176,11 @@ function Entry({
             {routine && <span>Protected</span>}
             {task && !done && item.inProgress && <span>In progress</span>}
             {!!mins && <span>{duration(mins)}</span>}
+            {item.routineKey && (
+              <span className="tl-repeat" title="Flexible routine">
+                <Repeat2 size={13} /> Routine
+              </span>
+            )}
             {item.seriesId && (
               <span title="Repeating" className="tl-repeat">
                 <Repeat2 size={13} />

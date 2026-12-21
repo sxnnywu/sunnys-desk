@@ -1,0 +1,409 @@
+import type { DeskClock } from "./clock.ts";
+import type { Boundary } from "./boundaries.ts";
+import type { Series } from "./recurrence.ts";
+import { addDays, monday, type Item } from "./planner.ts";
+
+export type Routine = {
+  id: string;
+  title: string;
+  category: string;
+  period: "daily" | "weekly" | "monthly";
+  since: string;
+  until?: string;
+  count: number;
+  minutes: number;
+  minimum?: number;
+  preferred?: number;
+  time?: number;
+  days?: number[];
+  priority: "high" | "normal" | "low";
+  strategy: "front" | "even" | "flexible";
+  carry: boolean;
+  subtypes?: { name: string; count: number }[];
+  sequence?: string[];
+  spacing?: number;
+  recovery?: number;
+};
+// Only exceptions and actions need storage. Empty periods, including periods
+// that elapsed while the desk was closed, are reconstructed on demand.
+export type RoutineRecord = {
+  id: string;
+  completed?: string;
+  skipped?: boolean;
+  misses?: string[];
+  moves?: number;
+};
+export type RoutineData = {
+  items: Item[];
+  series: Series[];
+  boundaries: Boundary[];
+  routines?: Routine[];
+  routineRecords?: RoutineRecord[];
+};
+export type Occurrence = {
+  id: string;
+  routine: Routine;
+  first: string;
+  last: string;
+  subtype?: string;
+  title: string;
+  status:
+    | "unscheduled"
+    | "scheduled"
+    | "in_progress"
+    | "completed"
+    | "missed"
+    | "skipped"
+    | "expired";
+  block?: Item;
+  record?: RoutineRecord;
+  completed?: string;
+};
+
+export function validDay(d: unknown): d is string {
+  return (
+    typeof d === "string" &&
+    /^\d{4}-\d\d-\d\d$/.test(d) &&
+    d >= "1900-01-01" &&
+    d <= "2100-12-31" &&
+    Number.isFinite(Date.parse(d)) &&
+    addDays(d, 0) === d
+  );
+}
+const int = (n: number, min: number, max: number) =>
+  Number.isSafeInteger(n) && n >= min && n <= max;
+const name = (s: unknown, max = 100) =>
+  typeof s === "string" && s.length > 0 && s.length <= max && s.trim() === s;
+export function validRoutine(value: unknown): value is Routine {
+  if (!value || typeof value !== "object") return false;
+  const r = value as Routine;
+  if (
+    !name(r.id) ||
+    !/^[\w-]+$/.test(r.id) ||
+    !name(r.title) ||
+    !name(r.category) ||
+    !validDay(r.since) ||
+    (r.until !== undefined && (!validDay(r.until) || r.until < r.since)) ||
+    !["daily", "weekly", "monthly"].includes(r.period) ||
+    !["high", "normal", "low"].includes(r.priority) ||
+    !["front", "even", "flexible"].includes(r.strategy) ||
+    typeof r.carry !== "boolean" ||
+    !int(r.count, 1, 31) ||
+    !int(r.minutes, 1, 1440) ||
+    (r.minimum !== undefined && !int(r.minimum, 1, r.minutes)) ||
+    (r.preferred !== undefined && !int(r.preferred, r.minutes, 1440)) ||
+    (r.time !== undefined && !int(r.time, 0, 1439)) ||
+    (r.days !== undefined &&
+      (!Array.isArray(r.days) ||
+        r.days.length > 7 ||
+        !r.days.every((d) => int(d, 0, 6)) ||
+        new Set(r.days).size !== r.days.length)) ||
+    ![r.spacing, r.recovery].every((n) => n === undefined || int(n, 0, 31)) ||
+    (r.subtypes !== undefined &&
+      (!Array.isArray(r.subtypes) || r.subtypes.length > r.count)) ||
+    (r.sequence !== undefined &&
+      (!Array.isArray(r.sequence) || r.sequence.length > r.count))
+  )
+    return false;
+  const quotas = new Map<string, number>();
+  let count = 0;
+  for (const sub of r.subtypes ?? []) {
+    if (
+      !sub ||
+      !name(sub.name, 60) ||
+      !int(sub.count, 1, r.count) ||
+      quotas.has(sub.name)
+    )
+      return false;
+    quotas.set(sub.name, sub.count);
+    count += sub.count;
+  }
+  if (count && count !== r.count) return false;
+  for (const step of r.sequence ?? []) {
+    const n = quotas.get(step);
+    if (!n) return false;
+    quotas.set(step, n - 1);
+  }
+  return true;
+}
+
+export function periodFor(period: Routine["period"], date: string) {
+  if (period === "daily") return { first: date, last: date };
+  if (period === "weekly") {
+    const first = monday(date);
+    return { first, last: addDays(first, 6) };
+  }
+  const first = date.slice(0, 8) + "01";
+  return { first, last: addDays(addDays(first, 31).slice(0, 8) + "01", -1) };
+}
+
+function order(r: Routine) {
+  const unassigned =
+    r.subtypes?.flatMap((s) => Array<string>(s.count).fill(s.name)) ?? [];
+  for (const step of r.sequence ?? [])
+    unassigned.splice(unassigned.indexOf(step), 1);
+  return [...(r.sequence ?? []), ...unassigned];
+}
+
+function state(
+  r: Routine,
+  last: string,
+  block: Item | undefined,
+  record: RoutineRecord | undefined,
+  clock: DeskClock,
+): Occurrence["status"] {
+  if (record?.completed || block?.completed) return "completed";
+  if (record?.skipped) return "skipped";
+  if (last < clock.today && !r.carry) return "expired";
+  if (block) {
+    if (
+      block.date < clock.today ||
+      (block.date === clock.today && block.end! <= clock.now)
+    )
+      return "missed";
+    if (
+      block.inProgress ||
+      (block.date === clock.today && block.start! <= clock.now)
+    )
+      return "in_progress";
+    return "scheduled";
+  }
+  if (record?.misses?.length || last < clock.today) return "missed";
+  return "unscheduled";
+}
+
+export function occurrences(
+  data: RoutineData,
+  from: string,
+  to: string,
+  clock: DeskClock,
+): Occurrence[] {
+  if (!data.routines?.length || from > to || !validDay(from) || !validDay(to))
+    return [];
+  const blocks = new Map(
+    data.items.filter((i) => i.routineKey).map((i) => [i.routineKey, i]),
+  );
+  const records = new Map(data.routineRecords?.map((r) => [r.id, r]));
+  const result: Occurrence[] = [];
+  for (const routine of data.routines) {
+    const start = from > routine.since ? from : routine.since;
+    const stop = routine.until && routine.until < to ? routine.until : to;
+    const names = order(routine);
+    for (let day = start; day <= stop;) {
+      const period = periodFor(routine.period, day);
+      const first = period.first < routine.since ? routine.since : period.first;
+      const last =
+        routine.until && routine.until < period.last
+          ? routine.until
+          : period.last;
+      for (let i = 0; i < routine.count; i++) {
+        const id = routine.id + ":" + period.first + ":" + i;
+        const subtype = names[i];
+        const block = blocks.get(id),
+          record = records.get(id);
+        const status = state(routine, last, block, record, clock);
+        result.push({
+          id,
+          routine,
+          first,
+          last,
+          subtype,
+          title: routine.title + (subtype ? " · " + subtype : ""),
+          status,
+          block,
+          record,
+          completed: record?.completed ?? block?.completed,
+        });
+      }
+      day = addDays(period.last, 1);
+    }
+  }
+  return result;
+}
+
+function periodOf(key: string, routines: Map<string, Routine>) {
+  if (typeof key !== "string") return;
+  const [id, first, index, ...extra] = key.split(":");
+  const r = routines.get(id);
+  if (
+    !r ||
+    extra.length ||
+    !validDay(first) ||
+    !int(+index, 0, r.count - 1) ||
+    String(+index) !== index
+  )
+    return;
+  const period = periodFor(r.period, first);
+  if (
+    period.first !== first ||
+    period.last < r.since ||
+    (r.until && first > r.until)
+  )
+    return;
+  return {
+    r,
+    first: first < r.since ? r.since : first,
+    last: r.until && r.until < period.last ? r.until : period.last,
+  };
+}
+
+export function occurrenceById(
+  data: RoutineData,
+  id: string,
+  clock: DeskClock,
+) {
+  const p = periodOf(id, new Map(data.routines?.map((r) => [r.id, r])));
+  return (
+    p &&
+    occurrences({ ...data, routines: [p.r] }, p.first, p.first, clock).find(
+      (o) => o.id === id,
+    )
+  );
+}
+
+export function summarize(rows: Occurrence[]) {
+  let completed = 0,
+    scheduled = 0,
+    outstanding = 0,
+    scheduledMinutes = 0,
+    unallocatedMinutes = 0,
+    missed = 0,
+    skipped = 0,
+    rescheduled = 0,
+    expired = 0;
+  for (const o of rows) {
+    if (o.record?.moves) rescheduled++;
+    if (
+      o.record?.misses?.length ||
+      o.status === "missed" ||
+      (o.status === "expired" && o.block)
+    )
+      missed++;
+    switch (o.status) {
+      case "completed":
+        completed++;
+        break;
+      case "expired":
+        expired++;
+        break;
+      case "skipped":
+        skipped++;
+        break;
+      case "scheduled":
+      case "in_progress":
+        scheduled++;
+        scheduledMinutes += o.block!.end! - o.block!.start!;
+        break;
+      default:
+        outstanding++;
+        unallocatedMinutes += o.routine.minutes;
+    }
+  }
+  return {
+    required: rows.length,
+    completed,
+    scheduled,
+    outstanding,
+    scheduledMinutes,
+    unallocatedMinutes,
+    remainingMinutes: scheduledMinutes + unallocatedMinutes,
+    missed,
+    skipped,
+    rescheduled,
+    expired,
+  };
+}
+
+// Only obligations with a specific due day reserve that day's open minutes.
+// A weekly or monthly quota is budgeted once in the period overview.
+export function projectNeeds(
+  data: RoutineData,
+  items: Item[],
+  date: string,
+  clock: DeskClock,
+  excluded?: ReadonlySet<string>,
+) {
+  if (!data.routines?.length) return items;
+  const week = periodFor("weekly", date);
+  const needs = new Map<string, number[]>();
+  for (const o of occurrences(data, week.first, week.last, clock)) {
+    if (excluded?.has(o.id)) continue;
+    if (
+      o.last < clock.today ||
+      o.last > week.last ||
+      (o.status !== "unscheduled" && o.status !== "missed")
+    )
+      continue;
+    if (o.first !== o.last && o.last !== clock.today) continue;
+    const list = needs.get(o.last) ?? [];
+    list.push(o.routine.minutes);
+    needs.set(o.last, list);
+  }
+  return items.map((i) =>
+    i.kind === "routine" &&
+    i.id === "morning-" + i.date &&
+    i.date >= week.first &&
+    i.date <= week.last &&
+    (i.routineNeeds || needs.has(i.date))
+      ? { ...i, routineNeeds: needs.get(i.date) }
+      : i,
+  );
+}
+
+export function validRoutines(data: RoutineData) {
+  const { routines = [], routineRecords = [] } = data;
+  if (
+    !Array.isArray(routines) ||
+    !Array.isArray(routineRecords) ||
+    !routines.every(validRoutine)
+  )
+    return false;
+  const byId = new Map(routines.map((r) => [r.id, r]));
+  if (byId.size !== routines.length) return false;
+  const records = new Map<string, RoutineRecord>();
+  const stamp = (s: string) =>
+    typeof s === "string" &&
+    validDay(s.slice(0, 10)) &&
+    /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
+  for (const entry of routineRecords) {
+    if (
+      !entry ||
+      records.has(entry.id) ||
+      !periodOf(entry.id, byId) ||
+      (entry.completed !== undefined &&
+        (!stamp(entry.completed) || entry.skipped)) ||
+      (entry.skipped !== undefined && typeof entry.skipped !== "boolean") ||
+      (entry.misses !== undefined &&
+        (!Array.isArray(entry.misses) || !entry.misses.every(stamp))) ||
+      (entry.moves !== undefined &&
+        !int(entry.moves, 0, Number.MAX_SAFE_INTEGER))
+    )
+      return false;
+    records.set(entry.id, entry);
+  }
+  const keys = new Set<string>();
+  for (const i of data.items) {
+    if (i.routineKey === undefined) continue;
+    const p = periodOf(i.routineKey, byId);
+    if (
+      !p ||
+      keys.has(i.routineKey) ||
+      i.kind !== "task" ||
+      i.taskId ||
+      i.targetId ||
+      i.seriesId ||
+      i.google?.source === "import" ||
+      !validDay(i.date) ||
+      i.date < p.first ||
+      (!p.r.carry && i.date > p.last) ||
+      i.start === null ||
+      i.end === null ||
+      i.end <= i.start ||
+      records.get(i.routineKey)?.skipped ||
+      records.get(i.routineKey)?.completed !== i.completed
+    )
+      return false;
+    keys.add(i.routineKey);
+  }
+  return true;
+}

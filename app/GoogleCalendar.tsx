@@ -563,6 +563,12 @@ export function GoogleCalendar({
           </>
         )}
         <div className="gc-row">
+          {canChoose && row.item?.routineKey && (
+            <small>
+              Move this session in Flexible routines to keep it linked to its
+              goal.
+            </small>
+          )}
           {canChoose && renameSession && (
             <small>
               Rename this multi-session task in Desk first, or use the Desk
@@ -570,6 +576,7 @@ export function GoogleCalendar({
             </small>
           )}
           {canChoose &&
+            !row.item?.routineKey &&
             !renameSession &&
             actionButton(
               "pull",

@@ -1,5 +1,6 @@
 import { addDays, monday, type Item } from "./planner.ts";
 import { afterRemoval, type Series } from "./recurrence.ts";
+import type { Routine, RoutineRecord } from "./flexible.ts";
 
 // Standalone dated items stay in place. An inbox task never needs a fake date.
 export type InboxTask = Omit<Item, "date" | "start" | "end"> & { kind: "task" };
@@ -19,6 +20,8 @@ export type RemovedPlan = {
   removedAt: string;
 };
 export type Collections = {
+  routines?: Routine[];
+  routineRecords?: RoutineRecord[];
   inbox?: InboxTask[];
   removed?: RemovedPlan[];
   weekly?: WeeklyTarget[];
@@ -91,7 +94,10 @@ export function storeAway<T extends Plan>(
   if (
     tasks.some(
       (t) =>
-        t.kind === "routine" || t.google?.source === "import" || t.seriesId,
+        t.kind === "routine" ||
+        t.google?.source === "import" ||
+        t.seriesId ||
+        t.routineKey,
     )
   )
     return data;

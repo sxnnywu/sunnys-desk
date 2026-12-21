@@ -33,7 +33,8 @@ import {
   shelfFit,
   type BriefData,
 } from "../lib/deskBrief";
-import { suggestDay, type Intent } from "../lib/deskSuggestions";
+import type { Intent } from "../lib/deskSuggestions";
+import { suggestAroundRoutines } from "../lib/routinePlan";
 import type { Reading } from "../lib/extrasData";
 import { onDay } from "../lib/taskPlan";
 import "./deskAssistant.css";
@@ -50,6 +51,7 @@ type Props = {
   verify: () => Promise<boolean>;
   applyChanges: (items: Item[], date: string) => void;
   openPlan: (item: Item, existing: boolean) => void;
+  reviewRoutines: (date: string) => void;
   inbox: () => void;
   close: () => void;
 };
@@ -156,9 +158,10 @@ export default function DeskAssistant(p: Props) {
     () => (weekView ? briefWeek(data, date, clock) : []),
     [data, date, clock, weekView],
   );
-  const plan = useMemo(
-    () => suggestDay(day, date, clock, { intent: mode, minutes }),
-    [day, date, clock, mode, minutes],
+  const { plan, draft: routines } = useMemo(
+    () =>
+      suggestAroundRoutines(data, day, date, clock, { intent: mode, minutes }),
+    [data, day, date, clock, mode, minutes],
   );
   const pick = useMemo(() => shelfFit(shelf, brief), [shelf, brief]);
   const byId = new Map(day.map((i) => [i.id, i]));
@@ -309,6 +312,21 @@ export default function DeskAssistant(p: Props) {
             </button>
           )}
         </div>
+        {!!(routines.moves.length || routines.unplaced.length) && (
+          <button className="da-inbox" onClick={() => p.reviewRoutines(date)}>
+            <Clock3 size={15} />
+            Review routine plan
+            {!!routines.moves.length &&
+              " · " +
+                duration(
+                  routines.moves.reduce((m, r) => m + r.end - r.start, 0),
+                ) +
+                " proposed"}
+            {!!routines.unplaced.length &&
+              " · " + routines.unplaced.length + " won’t fit"}
+            <ChevronRight size={15} />
+          </button>
+        )}
         {weekView ? (
           <div className="da-week">
             <p>

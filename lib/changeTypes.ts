@@ -21,6 +21,7 @@ export type ChangeSnapshot = {
   start: string | null;
   end: string | null;
   automaticEnd: boolean;
+  details?: string[];
   category: string;
   kind: string;
   completed: boolean;

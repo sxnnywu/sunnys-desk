@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { clockAt, DEFAULT_TIME_ZONE, localTimestamp } from "./clock.ts";
 import { validDesk } from "./deskFormat.ts";
+import { occurrences, summarize } from "./flexible.ts";
 import {
   addDays,
   capacity,
@@ -41,7 +42,7 @@ export function readDay(
   if (!isPlannerDate(date)) throw new RangeError("Invalid planner date.");
   if (!validDesk(document)) throw new Error("Planner unavailable.");
   const desk = document as { data: Parameters<typeof itemsOn>[0] };
-  const items = dayItems(itemsOn(desk.data, date), date);
+  const items = dayItems(itemsOn(desk.data, date, clock), date);
   // Repeat templates and routine rules can add rows absent from the stored
   // item list. Check those too before sharing any part of a generated day.
   if (
@@ -123,6 +124,10 @@ export function plannerId(item: Pick<Item, "id">) {
 export function getDay(document: unknown, date?: string, instant = new Date()) {
   const day = readDay(document, date, instant);
   const { items, clock } = day;
+  const desk = (document as { data: Parameters<typeof itemsOn>[0] }).data;
+  const routineStates = new Map(
+    occurrences(desk, day.date, day.date, clock).map((o) => [o.id, o.status]),
+  );
   const now =
     day.date === clock.today ? clock.now : day.date > clock.today ? -1 : 1440;
   const next = items.find(
@@ -148,7 +153,12 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
       title: item.title,
       category: item.category,
       kind: item.kind,
-      status: status(item, clock.today),
+      ...(item.routineKey && {
+        routineOccurrenceId: plannerId({ id: item.routineKey }),
+      }),
+      status:
+        (item.routineKey && routineStates.get(item.routineKey)) ||
+        status(item, clock.today),
       start: item.start === null ? null : hhmm(item.start),
       end: end === null ? null : hhmm(end),
       endInferred: item.end === null && end !== null,
@@ -201,12 +211,21 @@ export function plannerSummary(
     );
   const week = plannerWeek(blocks(day.date), day.date);
   const last = plannerWeek(blocks(previous), previous);
+  const obligations = occurrences(data, week.first, week.last, day.clock);
   return {
     timeZone: DEFAULT_TIME_ZONE,
     first: week.first,
     last: week.last,
     plannedMinutes: week.minutes,
     previousWeekMinutes: last.minutes,
+    ...(obligations.length && {
+      routineCommitments: summarize(
+        obligations.filter((o) => o.routine.period !== "monthly"),
+      ),
+      monthlyCommitments: summarize(
+        obligations.filter((o) => o.routine.period === "monthly"),
+      ),
+    }),
     inferredMinutes: week.inferred,
     overlaps: week.overlaps,
     categories: week.categories.map(({ category, minutes }) => ({

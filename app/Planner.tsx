@@ -858,14 +858,21 @@ export function Calendar({ p }: { p: Props }) {
                     block;
                   const range =
                     time(item.start!) + (open ? "" : " – " + time(end));
-                  const movable = item.kind === "task" || item.kind === "flex";
+                  const movable =
+                    (item.kind === "task" || item.kind === "flex") &&
+                    !(item.routineKey && item.completed);
                   return (
                     <button
                       key={item.id}
                       data-block-id={item.id}
                       data-completed={!!item.completed || undefined}
                       data-cat={item.category}
-                      title={item.title + " · " + range}
+                      title={
+                        item.title +
+                        " · " +
+                        range +
+                        (item.routineKey ? " · Flexible routine" : "")
+                      }
                       aria-label={"Open " + item.title + " on " + label(date)}
                       aria-description={
                         item.category +
@@ -910,6 +917,9 @@ export function Calendar({ p }: { p: Props }) {
                         <span className="block-copy">
                           <span className="wide-title">
                             {warning ? "! " : ""}
+                            {item.routineKey && (
+                              <span aria-label="Flexible routine">↻ </span>
+                            )}
                             {item.title}
                           </span>
                           <small className="block-time">

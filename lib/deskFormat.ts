@@ -1,3 +1,5 @@
+import { validRoutines } from "./flexible.ts";
+
 export function validDesk(value: unknown) {
   if (!value || typeof value !== "object") return false;
   const doc = value as Record<string, any>;
@@ -141,11 +143,14 @@ export function validDesk(value: unknown) {
         return false;
     ids.add(item.id);
   }
-  return doc.prefs.categories.every(
-    (c: Record<string, unknown>) =>
-      c &&
-      typeof c.name === "string" &&
-      typeof c.color === "string" &&
-      /^#[0-9a-f]{6}$/i.test(c.color),
+  return (
+    validRoutines(doc.data) &&
+    doc.prefs.categories.every(
+      (c: Record<string, unknown>) =>
+        c &&
+        typeof c.name === "string" &&
+        typeof c.color === "string" &&
+        /^#[0-9a-f]{6}$/i.test(c.color),
+    )
   );
 }

@@ -32,6 +32,9 @@ export const categories: Category[] = [
 ];
 
 export type Item = {
+  routineKey?: string;
+  // Temporary daily reservations on a projected morning boundary only.
+  routineNeeds?: number[];
   inProgress?: boolean;
   source?: {
     id: string;
@@ -226,6 +229,8 @@ export function capacity(
 
   for (const item of day) {
     const span = interval(item, day);
+    if (item.kind === "routine" && date >= clock.today)
+      for (const need of item.routineNeeds ?? []) reserved += need;
     const remaining = unplacedMinutes(item, span?.end ?? null, clock.today);
     if (remaining === null) uncertain = true;
     else reserved += remaining;

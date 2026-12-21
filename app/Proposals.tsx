@@ -77,6 +77,7 @@ const clock = (value: string) =>
 
 function shift({ before, after }: ChangePreview) {
   if (!before || !after) return "";
+  if (after.kind === "routine definition") return "";
   if (before.date !== after.date) return "New day";
   if (!before.start && after.start) return "Scheduled";
   if (before.start && !after.start) return "Unscheduled";
@@ -113,13 +114,25 @@ function Snapshot({
           <bdi>{item.title}</bdi>
         </strong>
       )}
-      {!sharedDate && <span>{day(item.date)}</span>}
-      <span className="sc-time">
-        {item.start ? clock(item.start) : "Unscheduled"}
-        {item.end && " – " + clock(item.end)}
-        {item.automaticEnd && (item.end ? " · auto end" : " · open end")}
-        {item.minutes !== undefined && " · " + duration(item.minutes)}
-      </span>
+      {!sharedDate && (
+        <span>
+          {item.kind === "routine definition" && "From "}
+          {day(item.date)}
+        </span>
+      )}
+      {item.kind !== "routine definition" && (
+        <span className="sc-time">
+          {item.start ? clock(item.start) : "Unscheduled"}
+          {item.end && " – " + clock(item.end)}
+          {item.automaticEnd && (item.end ? " · auto end" : " · open end")}
+          {item.minutes !== undefined && " · " + duration(item.minutes)}
+        </span>
+      )}
+      {item.details?.map((detail, i) => (
+        <span key={i}>
+          <bdi>{detail}</bdi>
+        </span>
+      ))}
       {item.due && <span>Due {day(item.due)}</span>}
       <small>
         <i />
