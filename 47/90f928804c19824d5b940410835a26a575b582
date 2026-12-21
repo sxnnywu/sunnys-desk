@@ -1,0 +1,35 @@
+package.json
+  s_5d5987284eb5e4::t_bbab85a0652ba3 29
+tests/schedule-settings.spec.ts
+  s_5d5987284eb5e4::t_1cfb25d5a99aec 233-262
+lib/clock.ts
+  s_5d5987284eb5e4::t_df46c8fdfb34a7 1,7-13,18-19,21-22,26-30
+  s_5d5987284eb5e4::t_f3ffe4086acb35 31
+lib/schedule.test.ts
+  s_5d5987284eb5e4::t_1cfb25d5a99aec 151
+  s_5d5987284eb5e4::t_df46c8fdfb34a7 293-302
+app/VacationMarker.tsx
+  s_5d5987284eb5e4::t_df46c8fdfb34a7 3,34
+lib/schedule.ts
+  s_5d5987284eb5e4::t_df46c8fdfb34a7 2,5,7,230-244
+app/ScheduleSettings.tsx
+  s_5d5987284eb5e4::t_df46c8fdfb34a7 14,36,39-40,250
+package-lock.json
+  s_5d5987284eb5e4::t_ad70a49ee4ceb4 25,2869-2889
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4790f928804c19824d5b940410835a26a575b582",
+  "prompts": {},
+  "sessions": {
+    "s_5d5987284eb5e4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a50-a983-7573-8edd-86d49379d69f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Sunny Wu <163035570+sxnnywu@users.noreply.github.com>"
+    }
+  }
+}
