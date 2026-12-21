@@ -3,6 +3,9 @@ export type Reading = {
   title: string;
   kind: "Book" | "Question" | "Article" | "Podcast" | "Video" | "Link" | "Note";
   status: "Continue" | "Saved" | "Finished" | "Dropped";
+  creator?: string;
+  series?: string;
+  episode?: string;
   resume?: string;
   note?: string;
   url?: string;

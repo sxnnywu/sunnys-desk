@@ -11,6 +11,7 @@ import {
   type Item,
 } from "./planner.ts";
 import { isExpired, itemsOn } from "./recurrence.ts";
+import { deadlines, type Collections } from "./taskPlan.ts";
 import { plannerWeek } from "./weeklyInsights.ts";
 
 export function isPlannerDate(value: string) {
@@ -53,7 +54,16 @@ export function readDay(
     )
   )
     throw new Error("Planner unavailable.");
-  return { items, date, clock };
+  // Google consent covers the desk. Existing MCP clients only see busy time.
+  return {
+    items: items.map((item) =>
+      item.google?.source === "import"
+        ? { ...item, title: "Busy", category: "Calendar" }
+        : item,
+    ),
+    date,
+    clock,
+  };
 }
 
 function availability(
@@ -106,7 +116,7 @@ function status(item: Item, today: string) {
 
 // Imported IDs embed Notion identifiers. Keep a stable reference without
 // returning those source IDs, source links, notes, logs or workspace data.
-export function plannerId(item: Item) {
+export function plannerId(item: Pick<Item, "id">) {
   return createHash("sha256").update(item.id).digest("base64url").slice(0, 22);
 }
 
@@ -150,7 +160,29 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
       ...(conflictIds.length > 0 && { conflictIds }),
     };
   });
-  return { ...availability(day, 1), currentIds, nextIds, items: rows };
+  const data = (document as { data: Collections & { items: Item[] } }).data;
+  const due = deadlines({
+    ...data,
+    items: itemsOn(
+      (document as { data: Parameters<typeof itemsOn>[0] }).data,
+      day.date,
+    ),
+  }).get(day.date);
+  return {
+    ...availability(day, 1),
+    currentIds,
+    nextIds,
+    items: rows,
+    ...(due?.length
+      ? {
+          deadlines: due.map((t) => ({
+            title: t.title,
+            category: t.category,
+            workDate: "date" in t ? t.date : null,
+          })),
+        }
+      : {}),
+  };
 }
 
 // Use the same projected calendar weeks as Insights. The aggregate does not
@@ -163,8 +195,12 @@ export function plannerSummary(
   const day = readDay(document, requested, instant);
   const { data } = document as { data: Parameters<typeof itemsOn>[0] };
   const previous = addDays(day.date, -7);
-  const week = plannerWeek(itemsOn(data, day.date), day.date);
-  const last = plannerWeek(itemsOn(data, previous), previous);
+  const blocks = (date: string) =>
+    itemsOn(data, date).map((i) =>
+      i.google?.source === "import" ? { ...i, category: "Calendar" } : i,
+    );
+  const week = plannerWeek(blocks(day.date), day.date);
+  const last = plannerWeek(blocks(previous), previous);
   return {
     timeZone: DEFAULT_TIME_ZONE,
     first: week.first,

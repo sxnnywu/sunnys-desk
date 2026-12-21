@@ -18,6 +18,10 @@ Only the signed-in owner can decide. A request for a preview always goes to the 
 
 Fixed events, repeats, flexible reservations, conflicts, deletions, reopening a task, multiple changes and adjustments to neighboring automatic ends always need review. Repeat changes apply to one occurrence. Edit protected routine rules in the planner. An assistant cannot approve, dismiss, undo or give itself access.
 
+Moving one work session leaves the others in place. Editing a shared title, category, deadline or completion updates all linked sessions and requires review. Send a shared edit once, separately from session moves. Deleted standalone tasks can be restored from **Task inbox → Trash**.
+
+Imported Google Calendar events appear as **Busy** and are read-only. Edit the original in Google. If [Google Calendar sync](google-calendar.md) is enabled, scheduled Desk edits made through an assistant can also reach the separate Sunny’s Desk calendar when the connected tab is active.
+
 ## Connect an app
 
 1. In the hosted desk, open **Desk settings → Connections**. **Test connection** checks whether the planner can be read without sharing anything. Copy the server URL ending in `/mcp`.
@@ -60,7 +64,9 @@ Try “Use sunnys-desk to find my free windows of at least 45 minutes today.” 
 
 For a ChatGPT workspace with custom MCP app support, create a private app with the hosted HTTPS URL, OAuth and DCR. Leave preconfigured client credentials blank. Review the redirect shown by ChatGPT against the [OpenAI OAuth callback documentation](https://developers.openai.com/apps-sdk/build/auth/). Complete sign-in and enable the app in a conversation. This is a connection to your own workspace, with no public app submission.
 
-For an existing private app, refresh its tools and reconnect for the additional scopes. When Dot uses the same ChatGPT connection, both share its permissions and history. Client confirmation prompts can still appear independently of desk approval.
+For an existing private app, refresh its tools. Reconnect if you need additional scopes. When Dot uses the same ChatGPT connection, both share its permissions and history. Client confirmation prompts can still appear independently of desk approval.
+
+With **Learning shelf** enabled, try “I’m reading Pride and Prejudice by Jane Austen. Save my place at page 92.” For a backlog item, try “Save the podcast Evening Walks for later.” The first belongs in **Continue**, the second in **Saved**. Search for a matching entry before adding a new one.
 
 A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports), OAuth discovery, DCR and PKCE S256. Use the exact URL without a trailing slash. The server accepts loopback HTTP callbacks for native apps and OpenAI's ChatGPT connector callbacks. It rejects other hosted callbacks. A client that only supports static bearer keys or client metadata documents needs another integration.
 
@@ -68,19 +74,19 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
-| `get_day` | `{"date":"2027-03-01"}` | Planned items with stable opaque IDs, automatic end indicators, current, next, conflicts and availability |
+| `get_day` | `{"date":"2027-03-01"}` | Planned items with stable opaque IDs, automatic ends, current and next items, conflicts, availability and outstanding deadlines, including inbox tasks with no work date |
 | `find_open_windows` | `{"minMinutes":60}` | Only time windows of at least an hour, plus totals for the full day without item names |
 | `propose_schedule_change` | `{"version":"<version>","requestId":"plan-001","changes":[{"action":"edit","date":"2027-03-01","id":"<item id>","start":"14:00"}]}` | A pending preview with a review link |
 | `apply_schedule_change` | `{"version":"<version>","requestId":"task-001","change":{"action":"add","title":"Buy stamps","date":"2027-03-05","due":"2027-03-08"}}` | An applied change or a pending preview if approval is required |
 | `get_schedule_change` | `{"requestId":"plan-001"}` | Status of a request from this connection |
 | `get_time_summary` | `{"date":"2027-03-01"}` | Planned minutes by day and category, automatic ends, overlaps and the previous week's total |
-| `find_learning_items` | `{"context":"walk","minutes":25}` | Up to three active shelf suggestions by default. Items with unknown duration can appear last |
-| `save_learning_item` | `{"requestId":"shelf-001","kind":"Podcast","title":"An interview","context":"walk","minutes":20}` | A saved shelf item with an ID and version |
-| `update_learning_item` | `{"requestId":"shelf-002","id":"<item id>","version":"<item version>","status":"Continue","resume":"12:30"}` | Updated shelf item. Search again if someone has changed it |
+| `find_learning_items` | `{"kind":"Podcast","context":"walk","minutes":25}` | Up to three Continue or Saved items by default. Use `status: "All"` to include Finished and Dropped |
+| `save_learning_item` | `{"requestId":"shelf-001","kind":"Podcast","title":"Evening Walks","creator":"Alex","context":"walk","minutes":20}` | A saved shelf item with an ID and version |
+| `update_learning_item` | `{"requestId":"shelf-002","id":"<item id>","version":"<item version>","status":"Continue","series":"Spring","episode":"Episode 8","resume":"12:30"}` | Updated shelf item. Search again if someone has changed it |
 | `log_transaction` | `{"requestId":"money-001","type":"Expense","amount":18.50,"label":"Groceries"}` | Confirmation of a single new entry |
 | `log_meal` | `{"requestId":"meal-001","title":"Soup","meal":"Lunch"}` | Confirmation of a single meal. Only include calories or macro grams when supplied |
 
-For shelf and log writes, use a unique request ID per action. Retry the same action with identical arguments and ID. The desk keeps up to 100 recent receipts privately until the corresponding grants expire. Searching the shelf never schedules anything.
+For shelf and log writes, use a unique request ID per action. Retry the same action with identical arguments and ID. The desk keeps up to 100 recent receipts privately until the corresponding grants expire. Shelf saves and updates accept optional `creator`, `series`, `episode` and `resume` fields. Omit unchanged fields on updates or use `null` to clear one of these details. Shelf actions leave the planner unchanged.
 
 Read `get_day` for the affected dates and supply its current `version`. For a move, identify the original `date` and set `toDate`. Changing only the start preserves duration or an automatic end. Use a new request ID for a new action and reuse the exact arguments on a retry. A group of up to 12 changes belongs in one proposal. The server retains up to 24 current proposals and roughly 50 recent decisions privately outside the exported desk. The planner and each decision are saved in one conditional write. A stale client must read the day again.
 

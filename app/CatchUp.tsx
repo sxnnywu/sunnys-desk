@@ -34,6 +34,13 @@ export default function CatchUp({ p }: { p: PlannerProps }) {
     .filter(
       (item) =>
         canMove(item) &&
+        (!item.taskId ||
+          !p.items.some(
+            (i) =>
+              i.taskId === item.taskId &&
+              (i.date > item.date ||
+                (i.date === item.date && (i.start ?? -1) > (item.start ?? -1))),
+          )) &&
         (!p.split?.category || item.category === p.split.category) &&
         (item.date < TODAY ||
           (item.date === TODAY &&

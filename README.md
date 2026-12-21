@@ -40,6 +40,12 @@ This is a one-time copy. Edits in Sunny’s Desk and Notion stay independent.
 
 Keep snapshots, backups and credentials out of source control and deployment uploads. The ignore files cover `.desk-private/`, `.env*` and `*.desk-backup.json`.
 
+## Connect Google Calendar
+
+On the hosted desk, open **Desk settings → Google Calendar**. Follow the [Google Calendar setup guide](docs/google-calendar.md) to connect your account. Review the preview and confirm **Sync all scheduled blocks** to create a separate **Sunny’s Desk** calendar.
+
+Desk publishes timed blocks from today onward, including automatic ends and the next eight weeks of repeats. A final open block needs an end time. Protected routines, untimed tasks and imported events stay out of the export. Automatic updates run while the connected tab is visible. Reconnect after a reload or when access expires. Review Google edits and deletions in the calendar panel. Importing busy time from other calendars is optional.
+
 ## Deploy updates
 
 Vercel builds each push to `main` on GitHub and publishes successful builds to production. Check the Vercel status on the GitHub commit to follow a deployment. Routine updates use the existing private store and need no data import.
@@ -78,6 +84,14 @@ A **Task** with blank times is a checklist item. Give it a start to schedule it.
 
 Use **Categories → New category** to choose a name and color, or click **+** next to the category in an editor. Pick a category to browse the week by day. New items inherit that category. Select **All categories** to go back to your day.
 
+## Plan a task across days
+
+1. Open **Task inbox** to capture a task with an optional deadline. The deadline marks the due day without blocking any time.
+2. Under **Unscheduled**, tap the task or drag it onto the calendar. Choose **Work sessions → + Add session** to set aside another block. Each session moves independently. The title, category, deadline and checkmark apply to the whole task.
+3. Press **Cmd/Ctrl + K** to search the planner, inbox and shelf. Open **Archive** or **Trash** there to restore a removed task and its saved sessions.
+
+For a goal like practicing piano three times a week, choose **Repeat → Times per week** on a task. That task counts as the first plan. Use **Weekly goals** to pick the other days as you go. Completed and planned counts start fresh on Monday. Create or pause a goal under **Desk settings → Weekly goals**.
+
 ## Try the looks
 
 [Explore layouts](http://127.0.0.1:3217/?demo=1&theme=notebook&gallery=1) or open **Designs** using the palette icon in the header. The five layouts use the same editable schedule.
@@ -96,13 +110,17 @@ Use **[** and **]** on the planner to cycle within a collection. Heart two desig
 - **Replan.** Open **Earlier tasks** or use the calendar icon on an unfinished task. Pick today, tomorrow or another date and review an open slot or **Anytime**. The deadline stays the same. A move in a repeating series changes that occurrence only.
 - **Repeat.** Choose daily, weekdays, weekly or monthly. Weekly can run on several days, and custom intervals and an end date are optional. The date you pick is the first occurrence. Monthly dates adjust to a shorter month and return to the original day when possible. Deadlines repeat at the same offset. Checklists start fresh and missed ones expire unless you select **Keep for catch-up**.
 - **Change a series.** Edit just this occurrence or this and following, skip once, pause or resume. Find paused series under **Desk settings → Paused repeats**. A pause keeps the selected day. Completed history and individual edits are preserved. Upcoming conflict hints check the next three repeat dates.
-- **Routines.** Set wake time and wind-down for one day, the same weekday each week, weekdays, weekends or all days. Later single-day exceptions stay in place. The preview checks the next week and known plans for conflicts.
+- **Routines.** Set wake time, wind-down and bedtime for one day or a recurring schedule. A bedtime after midnight belongs to the night you selected. Keep your sleep duration to adjust the next wake time, or uncheck that option to keep the scheduled wake time. Review conflicts before saving. Existing single-day exceptions take priority.
 
 ## Shelf, Logs and Insights
 
-Save a title, link or question on the **Shelf**. Add a duration, context or place to resume. Search for something that fits a break or mark an item finished. Suggestions leave the calendar unchanged.
+Use **Continue** for books and podcasts in progress. The three most recent appear first. Choose **Update** to save a page, episode or timestamp. Keep the backlog in **Saved** and search the library by title, creator or series. Filter by format or switch to **All** to include finished and dropped items.
 
-Press **L** to open Quick log. Choose **Money** for expenses or income, **Meals** for food notes, or **Activity** for a short journal entry. Calories and grams of protein, carbs and fat are optional. Open **Logs** to edit or delete entries. Older activity times remain visible on their original entries.
+Enter a title or link and choose **Add details** to set the format and status. For a longer list, use **Paste a list** for up to 500 rows per batch. Paste one title or link per line, or spreadsheet columns in the order title, creator, link. Review skipped duplicates before adding.
+
+Choose **Plan** on a shelf item to start a flexible session or link it to an existing plan. A podcast linked to a walk shares the walk’s minutes. **Insights → This week’s plans** shows linked items and weekly goal progress.
+
+Press **L** to open Quick log. Choose **Money** for expenses or income, **Meals** for food notes, or **Activity** for a short journal entry. Calories and grams of protein, carbs and fat are optional. Choose **Planner block (optional)** to connect a meal or activity to that day’s plan. If a matching entry already exists, use **Edit existing** to update it. Open **Logs** to edit or delete entries. Older activity times remain visible on their original entries.
 
 **Insights → Time allocation** compares the current Monday–Sunday plan with the previous week. Pick a day in the chart to inspect its categories. Time comes from the calendar, including automatic ends. Open items with no later start, untimed tasks and protected routines are excluded. Overlapping minutes count once, with explicit end times taking priority over automatic ends. Categories with equal priority share those minutes evenly. Logging a meal or activity never changes the totals.
 
@@ -122,7 +140,7 @@ Press **?** to view shortcuts and access undo and redo for up to 50 changes sinc
 
 ## Scope and checks
 
-The agent demo is separate from the live review inbox. Bedtime is fixed at midnight. Repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
+The agent demo is separate from the live review inbox. Planner repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
 
 | Command | What it checks |
 | --- | --- |

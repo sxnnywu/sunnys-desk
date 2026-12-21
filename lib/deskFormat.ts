@@ -17,6 +17,87 @@ export function validDesk(value: unknown) {
   )
     return false;
   const ids = new Set<string>();
+  const day = (d: unknown) =>
+    typeof d === "string" &&
+    /^\d{4}-\d\d-\d\d$/.test(d) &&
+    Number.isFinite(Date.parse(d));
+  const task = (t: any) =>
+    t?.kind === "task" &&
+    typeof t.id === "string" &&
+    typeof t.title === "string" &&
+    typeof t.category === "string" &&
+    (t.due === undefined || day(t.due));
+  const { inbox = [], weekly = [], removed = [], calendar } = doc.data;
+  if (![inbox, weekly, removed].every(Array.isArray)) return false;
+  for (const entry of inbox) {
+    if (
+      !task(entry) ||
+      ids.has(entry.id) ||
+      entry.date !== undefined ||
+      entry.start !== undefined ||
+      entry.end !== undefined ||
+      entry.google
+    )
+      return false;
+    ids.add(entry.id);
+  }
+  for (const goal of weekly) {
+    if (
+      !goal ||
+      typeof goal.id !== "string" ||
+      typeof goal.title !== "string" ||
+      typeof goal.category !== "string" ||
+      !Number.isInteger(goal.count) ||
+      goal.count < 1 ||
+      goal.count > 99 ||
+      !day(goal.since)
+    )
+      return false;
+  }
+  for (const r of removed) {
+    if (
+      !r ||
+      !["archive", "trash"].includes(r.place) ||
+      typeof r.id !== "string" ||
+      !Array.isArray(r.tasks) ||
+      (r.inbox ? !task(r.inbox) || r.tasks.length !== 0 : !r.tasks.length) ||
+      r.tasks.some(
+        (t: any) =>
+          !t ||
+          !day(t.date) ||
+          typeof t.id !== "string" ||
+          typeof t.title !== "string" ||
+          typeof t.category !== "string" ||
+          !["task", "event", "flex"].includes(t.kind),
+      )
+    )
+      return false;
+  }
+  if (
+    calendar !== undefined &&
+    (!calendar ||
+      typeof calendar !== "object" ||
+      Array.isArray(calendar) ||
+      ![
+        calendar.links ?? [],
+        calendar.selected ?? [],
+        calendar.excluded ?? [],
+      ].every(Array.isArray) ||
+      (calendar.links ?? []).some(
+        (l: any) =>
+          !l ||
+          typeof l.itemId !== "string" ||
+          typeof l.eventId !== "string" ||
+          !day(l.base?.date) ||
+          typeof l.base.title !== "string" ||
+          !Number.isInteger(l.base.start) ||
+          !Number.isInteger(l.base.end),
+      ) ||
+      (calendar.destination !== undefined &&
+        typeof calendar.destination !== "string") ||
+      (calendar.syncAll !== undefined && typeof calendar.syncAll !== "boolean"))
+  )
+    return false;
   for (const item of items) {
     if (
       !item ||
@@ -26,6 +107,23 @@ export function validDesk(value: unknown) {
       typeof item.category !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
       !["task", "routine", "event", "flex"].includes(item.kind)
+    )
+      return false;
+    if (
+      item.google &&
+      (!["import", "published"].includes(item.google.source) ||
+        typeof item.google.calendarId !== "string" ||
+        typeof item.google.eventId !== "string" ||
+        (item.google.source === "import" && item.kind !== "event"))
+    )
+      return false;
+    if (
+      (item.taskId !== undefined &&
+        (typeof item.taskId !== "string" ||
+          item.kind !== "task" ||
+          item.seriesId)) ||
+      (item.shelfId !== undefined && typeof item.shelfId !== "string") ||
+      (item.targetId !== undefined && typeof item.targetId !== "string")
     )
       return false;
     if (

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
+  ListTodo,
   CalendarDays,
   CalendarRange,
   Check,
@@ -319,6 +320,14 @@ export function TimelineDay({
             )}
             <ArrowUpRight size={14} />
           </button>
+          <button
+            title="Task inbox"
+            aria-label="Task inbox"
+            onClick={() => p.open("library")}
+          >
+            <ListTodo size={16} />
+            {!!p.inboxCount && <b>{p.inboxCount}</b>}
+          </button>
           <button onClick={() => p.open("filter")}>
             <SlidersHorizontal size={14} />
             {p.filter}
@@ -332,7 +341,27 @@ export function TimelineDay({
           </button>
         </div>
       )}
-      {p.split && !category && !inline && <CatchUp p={p} />}
+      {!category &&
+        !inline &&
+        p.due
+          ?.get(p.date)
+          ?.filter((t) => !("date" in t) || t.date !== p.date)
+          .map((t) => (
+            <button
+              className="task-due"
+              key={t.id}
+              onClick={() => p.onDue?.(t)}
+            >
+              <span>Due</span>
+              {t.title}
+            </button>
+          ))}
+      {p.split && !category && !inline && (
+        <>
+          {p.weeklyStrip}
+          <CatchUp p={p} />
+        </>
+      )}
       {insertForm && <div className="st-inline">{inline.form}</div>}
       {category && !groups.length && !inline && (
         <p className="st-empty">Nothing in {category} this week.</p>

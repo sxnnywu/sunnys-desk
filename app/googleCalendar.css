@@ -1,0 +1,138 @@
+.gc-reconnect {
+  display: flex;
+  justify-content: flex-end;
+}
+.gc-reconnect button {
+  color: var(--muted);
+  padding: 5px 0;
+  font-size: 12px;
+  transition: color 160ms;
+}
+.gc-reconnect button:hover {
+  color: var(--ink);
+}
+.gc-content,
+.gc-content fieldset,
+.gc-content section,
+.gc-content li,
+.gc-preview,
+.gc-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.gc-content fieldset {
+  border: 0;
+  padding: 0;
+  gap: 16px;
+  margin: 0;
+}
+.gc-content section + section,
+.gc-content li {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+.gc-content section > .btn,
+.gc-preview > .btn {
+  justify-self: start;
+}
+.gc-content p,
+.gc-content small,
+.gc-content [role="status"] {
+  font-size: 13px;
+  color: var(--muted);
+}
+.gc-content [role="status"]:empty {
+  display: none;
+}
+.gc-content h3,
+.gc-content strong {
+  font-weight: 620;
+}
+.gc-content [role="alert"],
+.gc-content .gc-warning {
+  color: color-mix(in srgb, var(--alert) 60%, var(--ink));
+}
+.gc-content label,
+.gc-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.gc-content label {
+  min-height: 32px;
+  cursor: pointer;
+}
+.gc-content input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.gc-content select {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  border-radius: var(--button-radius);
+  padding: 8px;
+  width: 100%;
+}
+.gc-content summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.gc-content ul {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.gc-row {
+  flex-wrap: wrap;
+}
+.gc-content .btn {
+  min-height: 38px;
+  white-space: normal;
+  line-height: 1.3;
+}
+.gc-preview,
+.gc-confirm {
+  background: var(--soft);
+  border-radius: var(--button-radius);
+  padding: 13px;
+  width: 100%;
+}
+.gc-preview ul {
+  max-height: 200px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-top: 8px;
+}
+.gc-preview li {
+  padding-top: 6px;
+  gap: 2px;
+}
+.gc-content details {
+  min-width: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gc-content,
+  .gc-preview,
+  .gc-confirm,
+  .gc-content section,
+  .gc-content [role="alert"] {
+    animation: gc-in var(--motion-enter) var(--motion-ease);
+  }
+  @keyframes gc-in {
+    from {
+      opacity: 0.15;
+      translate: 0 3px;
+    }
+  }
+}

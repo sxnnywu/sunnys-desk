@@ -31,7 +31,10 @@ type Options = {
   minutes?: number;
   limit?: number;
 };
-type Search = Options & { status?: Reading["status"] | "All" };
+type Search = Options & {
+  status?: Reading["status"] | "All";
+  kind?: Reading["kind"];
+};
 const words = (text = ""): string[] =>
   text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -90,6 +93,7 @@ export function searchShelf(shelf: Reading[], options: Search = {}): Reading[] {
   const context = words(options.context);
   const ranked: { item: Reading; score: number }[] = [];
   for (const item of shelf) {
+    if (options.kind && item.kind !== options.kind) continue;
     if (
       status
         ? status !== "All" && item.status !== status
@@ -105,6 +109,9 @@ export function searchShelf(shelf: Reading[], options: Search = {}): Reading[] {
     if (query.length) {
       const text = [
         item.title,
+        item.creator,
+        item.series,
+        item.episode,
         item.kind,
         item.context,
         item.url,
@@ -130,4 +137,91 @@ export function searchShelf(shelf: Reading[], options: Search = {}): Reading[] {
 
 export function suggestLearningItems(shelf: Reading[], options: Options = {}) {
   return searchShelf(shelf, { ...options, limit: options.limit ?? 3 });
+}
+
+export function shelfCaptureError(text: string) {
+  if (safeShelfUrl(text)) return;
+  if (/^(?:https?:|javascript:|file:|data:|[a-z]+:\/\/|\/\/)/i.test(text))
+    return "Use an http or https link without sign-in details.";
+  if (text.length > 240) return "Choose a title of 240 characters or less.";
+}
+
+// Capture a plain list or pasted spreadsheet columns. URL identity includes
+// paths and query strings so episodes from the same site stay distinct.
+const normalized = (value = "") =>
+  value.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
+const titleKey = (row: Omit<Reading, "id">) =>
+  JSON.stringify([
+    row.kind,
+    normalized(row.title),
+    normalized(row.creator),
+    normalized(row.series),
+    normalized(row.episode),
+  ]);
+
+export type ShelfImportRow = {
+  line: number;
+  name: string;
+  issue?: string;
+  item?: Omit<Reading, "id">;
+};
+
+export function previewShelfImport(
+  text: string,
+  entries: Reading[],
+  kind: Reading["kind"],
+  status: "Continue" | "Saved",
+) {
+  const names = new Map<string, boolean>();
+  const links = new Set<string>();
+  for (const row of entries) {
+    const href = safeShelfUrl(row.url ?? row.title);
+    if (href) links.add(href);
+    if (!href || row.title !== shelfTitle(undefined, href)) {
+      const key = titleKey(row);
+      names.set(key, Boolean(href) && names.get(key) !== false);
+    }
+  }
+  const rows: ShelfImportRow[] = [];
+  for (const [i, raw] of text.split(/\r\n?|\n/).entries()) {
+    if (!raw.trim()) continue;
+    const parts = raw.split("\t").map((s) => s.trim());
+    const [value, creator, link] = parts;
+    const line = i + 1;
+    const plainLink = safeShelfUrl(value);
+    const url = link ? safeShelfUrl(link) : plainLink;
+    const title = shelfTitle(plainLink ? undefined : value, url);
+    const name = (title && !plainLink ? title : url) || "Line " + line;
+    const issue =
+      parts.length > 3
+        ? "Use title, creator and link columns."
+        : link && (!url || (plainLink && plainLink !== url))
+          ? "Check the link."
+          : (shelfCaptureError(value) ??
+            (!title
+              ? "Enter a title or link."
+              : creator?.length > 160
+                ? "Shorten the creator name."
+                : undefined));
+    if (issue) {
+      rows.push({ line, name: "Line " + line, issue });
+      continue;
+    }
+    const item = { title, kind, status, creator: creator || undefined, url };
+    const key = titleKey(item);
+    const hasName = !!value && !plainLink;
+    // Two distinct episode URLs can share a show title. A title without
+    // a URL can only be compared by its format, title and creator.
+    if (
+      (url && links.has(url)) ||
+      (hasName && names.has(key) && (!url || !names.get(key)))
+    ) {
+      rows.push({ line, name, issue: "Duplicate" });
+      continue;
+    }
+    if (url) links.add(url);
+    if (hasName) names.set(key, Boolean(url));
+    rows.push({ line, name, item });
+  }
+  return rows;
 }

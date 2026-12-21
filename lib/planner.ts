@@ -54,6 +54,16 @@ export type Item = {
   minutes?: number;
   short?: string;
   companion?: string;
+  shelfId?: string;
+  // Work sessions share task-level fields but keep independent slots and IDs.
+  taskId?: string;
+  targetId?: string;
+  google?: {
+    source: "import" | "published";
+    calendarId: string;
+    eventId: string;
+    [key: string]: unknown;
+  };
   seriesId?: string;
   occurrence?: string;
   missed?: "expire" | "catch-up";
@@ -143,7 +153,9 @@ function interval(item: Item, day: Item[]): Interval | null {
 function compatible(a: Item, b: Item): boolean {
   // Reading inside the wind-down period is an allowed use of protected time.
   return (
-    a.id === "wind-" + a.date && b.kind === "flex" && b.category === "Learning"
+    (a.id === "wind-" + a.date || a.id === "wind-carry-" + a.date) &&
+    b.kind === "flex" &&
+    b.category === "Learning"
   );
 }
 
@@ -190,12 +202,23 @@ export function capacity(
   clock: DeskClock = { today: TODAY, now: NOW },
 ) {
   const day = dayItems(items, date);
+  const morning = day.find((item) => item.id === "morning-" + date);
+  // An evening whose wind-down starts after midnight is open until the
+  // clock rolls over. Tomorrow's column owns any remaining minutes.
   const until =
-    day.find((item) => item.id === "wind-" + date)?.start ?? 23 * 60;
-  const morningEnd =
-    day.find((item) => item.id === "morning-" + date)?.end ?? 8 * 60;
+    day.find((item) => item.id === "wind-" + date)?.start ??
+    (morning ? 1440 : 23 * 60);
+  const morningEnd = morning?.end ?? 8 * 60;
+  const beforeSleep =
+    day.find((item) => item.id === "wind-carry-" + date)?.start ?? 0;
   const from =
-    date < clock.today ? 1440 : date === clock.today ? clock.now : morningEnd;
+    date < clock.today
+      ? 1440
+      : date === clock.today
+        ? clock.now
+        : beforeSleep > 0
+          ? 0
+          : morningEnd;
   const gaps: Interval[] = [];
   let cursor = from;
   let reserved = 0;

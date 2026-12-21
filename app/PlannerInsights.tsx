@@ -16,6 +16,7 @@ type Props = Pick<ExtrasData, "goals" | "money" | "shelf" | "snapshots"> & {
   logs: Activity[];
   saveGoals: (goals: ExtrasData["goals"]) => void;
   children: ReactNode;
+  weeklyGoals?: ReactNode;
 };
 
 const shortDate = (date: string) =>
@@ -307,6 +308,7 @@ export function PlannerInsights({
   goals,
   snapshots,
   saveGoals,
+  weeklyGoals,
   children,
 }: Props) {
   const today = TODAY;
@@ -321,6 +323,7 @@ export function PlannerInsights({
       <div>
         <PlannerTime week={week} previous={previous} />
         <MealOverview logs={logs} first={week.first} />
+        {weeklyGoals}
       </div>
       <div>
         <InsightGoals

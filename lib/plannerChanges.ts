@@ -10,8 +10,9 @@ import { conflicts, effectiveEnd, type Item } from "./planner.ts";
 import { hhmm, isPlannerDate, plannerId, readDay } from "./plannerRead.ts";
 import { changeRepeat, saveRepeat, type Series } from "./recurrence.ts";
 
+import { sharedFields, storeAway, type Collections } from "./taskPlan.ts";
 type Desk = {
-  data: { items: Item[]; series: Series[] };
+  data: Collections & { items: Item[]; series: Series[] };
   prefs: { categories: { name: string }[] };
 };
 
@@ -73,6 +74,10 @@ function revise(
   categories: string[],
   instant: Date,
 ): Item | null {
+  if (item.google?.source === "import")
+    throw new RangeError(
+      "This busy block belongs to Google Calendar. Edit the original in Google.",
+    );
   if (item.kind === "routine")
     throw new RangeError("Edit protected routines in Sunny’s Desk.");
   const { action, due, title, category } = change;
@@ -208,6 +213,8 @@ export function prepareChanges(
   }
 
   const original = daysFor(desk);
+  // A task edit may update sessions outside the dates explicitly requested.
+  const removed: Item[] = [];
   const reasons = new Set<string>();
   if (changes.length > 1)
     reasons.add("Multiple changes will be applied together.");
@@ -245,6 +252,34 @@ export function prepareChanges(
       before: action === "add" ? null : item,
       after: draft,
     });
+    if (
+      item.taskId &&
+      draft &&
+      (item.title !== draft.title ||
+        item.category !== draft.category ||
+        item.due !== draft.due ||
+        item.completed !== draft.completed)
+    ) {
+      for (const sibling of items.filter(
+        (i) => i.taskId === item.taskId && i.id !== item.id,
+      )) {
+        if (targets.has(sibling.id))
+          throw new RangeError(
+            "Update the linked task once, independently from any session moves.",
+          );
+        if (!original.has(sibling.date)) {
+          dates.add(sibling.date);
+          original.set(
+            sibling.date,
+            readDay(desk, sibling.date, instant).items,
+          );
+        }
+        const next = sharedFields(sibling, draft);
+        targets.set(sibling.id, { before: sibling, after: next });
+        items = items.map((i) => (i.id === sibling.id ? next : i));
+        reasons.add("This also updates linked work sessions.");
+      }
+    }
     if (item.kind === "event") reasons.add("This affects a fixed event.");
     if (action === "reopen") reasons.add("This reopens a completed task.");
     if (item.kind === "flex")
@@ -259,10 +294,20 @@ export function prepareChanges(
       // whole generated week returned for the interactive calendar.
       if (item.seriesId)
         series = changeRepeat(items, series, item, "skip", date).series;
+      if (!item.seriesId) removed.push(item);
       items = items.filter((i) => i.id !== item.id);
     }
   }
-  const updated = { ...desk, data: { ...desk.data, items, series } };
+  let nextData = desk.data;
+  for (const item of removed)
+    nextData = storeAway(
+      nextData,
+      item.id,
+      "trash",
+      localTimestamp(clockAt(instant)),
+      false,
+    );
+  const updated = { ...desk, data: { ...nextData, items, series } };
   const final = daysFor(updated);
   const preview: ChangePreview[] = [];
   for (const { before, after } of targets.values()) {

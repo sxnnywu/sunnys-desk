@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   capacity,
+  addDays,
   conflicts,
   duration,
   effectiveEnd,
@@ -42,7 +43,18 @@ import Repeat from "./Repeat";
 import type { TaskEditor } from "./themes";
 import "./edit.css";
 
+import type { Reading } from "../lib/extrasData";
+import type { WeeklyTarget } from "../lib/taskPlan";
+export type PlanOptions = {
+  inbox: boolean;
+  additional: Item[];
+  goalCount?: number;
+  release: boolean;
+};
 type Props = {
+  shelf: Reading[];
+  targets: WeeklyTarget[];
+  archive?: (item: Item) => void;
   item: Item;
   series: Series[];
   itemsFor: (date: string) => Item[];
@@ -56,6 +68,7 @@ type Props = {
     rule?: RepeatRule,
     scope?: RepeatScope,
     more?: boolean,
+    options?: PlanOptions,
   ) => void;
   remove: (item: Item) => void;
   variant?: TaskEditor;
@@ -87,6 +100,12 @@ export type EditorFields = ReturnType<typeof fieldsFor>;
 function fieldsFor(item: Item, series: Series[]) {
   return {
     title: item.title,
+    shelfId: item.shelfId ?? "",
+    inbox: false,
+    targetId: item.targetId ?? "",
+    weeklyCount: undefined as string | undefined,
+    release: false,
+    additional: [] as Item[],
     rule: repeatFor(series, item),
     scope: "one" as RepeatScope,
     kind: item.kind,
@@ -133,6 +152,9 @@ function SourceDetails({ source }: { source: NonNullable<Item["source"]> }) {
 }
 
 export default function EditItem({
+  shelf,
+  targets,
+  archive,
   item,
   series,
   itemsFor,
@@ -155,6 +177,7 @@ export default function EditItem({
   const update = (patch: Partial<EditorFields>) =>
     setFields({ ...fields, ...patch });
   const endHint = useId();
+  const [bookQuery, setBookQuery] = useState("");
   const [details, setDetails] = useState(!quick);
   const [more, setMore] = useState(
     !inline || !!due || !!item.source || !!inProgress,
@@ -197,9 +220,32 @@ export default function EditItem({
   const length = start !== null && end !== null ? end - start : 0;
   const automatic = start !== null && end === null;
   const flex = kind === "flex";
+  const book = shelf.find((r) => r.id === fields.shelfId);
+  const linked = !!item.taskId;
+  const canInbox =
+    kind === "task" &&
+    !linked &&
+    !item.seriesId &&
+    !rule &&
+    !item.google &&
+    !fields.targetId &&
+    fields.weeklyCount === undefined &&
+    !fields.additional.length;
+  const inbox = canInbox && fields.inbox;
   const draft: Item = {
     ...item,
     title: title.trim(),
+    missed: item.targetId && !fields.targetId ? undefined : item.missed,
+    shelfId: fields.shelfId || undefined,
+    companion: book
+      ? title.trim() === book.title
+        ? undefined
+        : book.title
+      : item.shelfId
+        ? undefined
+        : item.companion,
+    targetId:
+      kind === "task" && !rule ? fields.targetId || undefined : undefined,
     kind,
     category,
     date,
@@ -226,26 +272,47 @@ export default function EditItem({
 
   const dateValid =
     /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
-  const problem = !dateValid
-    ? "Choose a date."
-    : start === null && end !== null
-      ? "Add a start time or clear the end."
-      : end !== null && length <= 0
-        ? "Choose an end after the start, up to midnight."
-        : flex &&
-            (!Number.isInteger(Number(reserved)) ||
-              Number(reserved) <= 0 ||
-              Number(reserved) > 1440)
-          ? "Reserve between 1 and 1,440 minutes."
-          : "";
+  const problem = fields.additional.some(
+    (i) => !i.date || i.start === null || (i.end !== null && i.end <= i.start),
+  )
+    ? "Check the date and times for each session."
+    : fields.additional.length && start === null
+      ? "Choose a start time for the first session."
+      : !dateValid
+        ? "Choose a date."
+        : start === null && end !== null
+          ? "Add a start time or clear the end."
+          : end !== null && length <= 0
+            ? "Choose an end after the start, up to midnight."
+            : flex &&
+                (!Number.isInteger(Number(reserved)) ||
+                  Number(reserved) <= 0 ||
+                  Number(reserved) > 1440)
+              ? "Reserve between 1 and 1,440 minutes."
+              : "";
   const items = dateValid ? itemsFor(date) : [];
+  const others = linked
+    ? items.filter((i) => i.id !== item.id && i.taskId === item.taskId)
+    : [];
   const stop = effectiveEnd(draft, items);
   const placed = start !== null && stop !== null ? stop - start : 0;
   const appliesRule = !item.seriesId || scope === "following";
   const scopeError = seriesProblem(series, draft, scope, items);
   const recurrenceError =
     scopeError || (appliesRule ? repeatProblem(rule, date) : "");
-  const overlaps = problem ? [] : conflicts(items, draft);
+  const overlaps = problem || inbox ? [] : conflicts(items, draft);
+  const sessionClashes = problem
+    ? []
+    : fields.additional.flatMap((row) =>
+        conflicts(
+          [
+            ...itemsFor(row.date).filter((i) => i.id !== item.id),
+            draft,
+            ...fields.additional,
+          ],
+          row,
+        ),
+      );
   const proposed = overlaps.length
     ? [...items.filter((i) => i.id !== item.id), draft]
     : [];
@@ -367,7 +434,16 @@ export default function EditItem({
       onSubmit={(e) => {
         e.preventDefault();
         if (suggestion) return applyQuick(suggestion);
-        if (ready) save(draft, rule, scope, addAnother.current);
+        if (ready)
+          save(draft, rule, scope, addAnother.current, {
+            inbox,
+            additional: fields.additional,
+            goalCount:
+              fields.weeklyCount === undefined
+                ? undefined
+                : Number(fields.weeklyCount),
+            release: done && fields.release,
+          });
       }}
     >
       {quick ? (
@@ -431,7 +507,12 @@ export default function EditItem({
                 key={id}
                 type="button"
                 aria-pressed={kind === id}
-                onClick={() => update({ kind: id })}
+                disabled={
+                  id !== "task" && (linked || fields.additional.length > 0)
+                }
+                onClick={() =>
+                  update({ kind: id, inbox: false, weeklyCount: undefined })
+                }
               >
                 <Icon size={15} />
                 {name}
@@ -449,18 +530,33 @@ export default function EditItem({
                     : "A time block you can check off. Its deadline is separate."}
             </p>
           )}
-          <div className="ei-pair">
-            <label>
-              Date
+          {canInbox && (
+            <label className="ei-check">
               <input
-                type="date"
-                required
-                min="1900-01-01"
-                max="2100-12-31"
-                value={date}
-                onChange={(e) => update({ date: e.target.value })}
+                type="checkbox"
+                checked={inbox}
+                onChange={(e) => {
+                  update({ inbox: e.target.checked });
+                  if (e.target.checked) setMore(true);
+                }}
               />
+              Keep in inbox without a work date
             </label>
+          )}
+          <div className="ei-pair">
+            {!inbox && (
+              <label>
+                Date
+                <input
+                  type="date"
+                  required
+                  min="1900-01-01"
+                  max="2100-12-31"
+                  value={date}
+                  onChange={(e) => update({ date: e.target.value })}
+                />
+              </label>
+            )}
             <CategoryField
               value={category}
               onChange={(category) => update({ category })}
@@ -487,101 +583,337 @@ export default function EditItem({
               </p>
             </div>
           )}
-          <div>
-            <div className="ei-pair">
-              <label>
-                Start
-                <input
-                  type="time"
-                  autoFocus={inline && focusTime}
-                  value={from}
-                  onChange={(e) => changeStart(e.target.value)}
-                />
-              </label>
-              <label>
-                End
-                <input
-                  type="time"
-                  value={to}
-                  aria-describedby={automatic ? endHint : undefined}
-                  onChange={(e) => update({ to: e.target.value })}
-                />
-              </label>
-            </div>
-            {automatic && (
-              <small id={endHint} role="status">
-                {stop === null
-                  ? "The end stays open until you add a later item that day."
-                  : "Ends at " + time(stop) + " when the next item starts."}
-              </small>
-            )}
-            {(from || to) && (
-              <div className="ei-durations">
-                {start !== null && (
-                  <button
-                    type="button"
-                    aria-pressed={automatic}
-                    onClick={() => update({ to: "" })}
-                  >
-                    Auto end
-                  </button>
+          {!inbox && (
+            <>
+              <div>
+                <div className="ei-pair">
+                  <label>
+                    Start
+                    <input
+                      type="time"
+                      autoFocus={inline && focusTime}
+                      value={from}
+                      onChange={(e) => changeStart(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    End
+                    <input
+                      type="time"
+                      value={to}
+                      aria-describedby={automatic ? endHint : undefined}
+                      onChange={(e) => update({ to: e.target.value })}
+                    />
+                  </label>
+                </div>
+                {automatic && (
+                  <small id={endHint} role="status">
+                    {stop === null
+                      ? "The end stays open until you add a later item that day."
+                      : "Ends at " + time(stop) + " when the next item starts."}
+                  </small>
                 )}
-                {start !== null &&
-                  [15, 30, 60, 120].map((n) => (
+                {(from || to) && (
+                  <div className="ei-durations">
+                    {start !== null && (
+                      <button
+                        type="button"
+                        aria-pressed={automatic}
+                        onClick={() => update({ to: "" })}
+                      >
+                        Auto end
+                      </button>
+                    )}
+                    {start !== null &&
+                      [15, 30, 60, 120].map((n) => (
+                        <button
+                          type="button"
+                          key={n}
+                          aria-pressed={length === n}
+                          onClick={() => update({ to: clock(start + n) })}
+                          disabled={start + n > 1440}
+                        >
+                          {duration(n)}
+                        </button>
+                      ))}
                     <button
                       type="button"
-                      key={n}
-                      aria-pressed={length === n}
-                      onClick={() => update({ to: clock(start + n) })}
-                      disabled={start + n > 1440}
+                      onClick={() => update({ from: "", to: "" })}
                     >
-                      {duration(n)}
+                      <X size={13} />
+                      Clear time
                     </button>
-                  ))}
-                <button
-                  type="button"
-                  onClick={() => update({ from: "", to: "" })}
-                >
-                  <X size={13} />
-                  Clear time
-                </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          {panel && !problem && gaps.length > 0 && (
-            <div className="ei-gaps">
-              <span>
-                <Clock3 size={15} /> Open slots · {duration(span)}
-              </span>
-              <div>
-                {gaps.map((gap) => (
-                  <button
-                    type="button"
-                    key={gap.start}
-                    onClick={() => changeStart(clock(gap.start), span)}
+              {panel && !problem && gaps.length > 0 && (
+                <div className="ei-gaps">
+                  <span>
+                    <Clock3 size={15} /> Open slots · {duration(span)}
+                  </span>
+                  <div>
+                    {gaps.map((gap) => (
+                      <button
+                        type="button"
+                        key={gap.start}
+                        onClick={() => changeStart(clock(gap.start), span)}
+                      >
+                        {time(gap.start)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!linked && !fields.additional.length && !fields.targetId && (
+                <Repeat
+                  weeklyCount={fields.weeklyCount}
+                  onWeekly={
+                    kind === "task" && !item.seriesId
+                      ? () => update({ weeklyCount: "3", rule: undefined })
+                      : undefined
+                  }
+                  original={item}
+                  series={series}
+                  date={date}
+                  kind={kind}
+                  rule={rule}
+                  onChange={(rule) => update({ rule, weeklyCount: undefined })}
+                  existing={!!item.seriesId}
+                  scope={scope}
+                  onScope={(scope) =>
+                    update({ scope, rule: repeatFor(series, item) })
+                  }
+                  paused={isPaused(series, item)}
+                  onAction={onAction}
+                  completed={!!item.completed}
+                />
+              )}
+              {fields.weeklyCount !== undefined && (
+                <label>
+                  Times a week
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={fields.weeklyCount}
+                    onChange={(e) => update({ weeklyCount: e.target.value })}
+                  />
+                  <small>
+                    This task counts as your first plan. Choose the other days
+                    whenever you like.
+                  </small>
+                </label>
+              )}
+              {kind === "task" &&
+                !item.seriesId &&
+                !rule &&
+                fields.weeklyCount === undefined &&
+                !fields.additional.length &&
+                !linked &&
+                (targets.length > 0 || fields.targetId) && (
+                  <label>
+                    Weekly goal
+                    <select
+                      aria-label="Weekly goal"
+                      value={fields.targetId}
+                      onChange={(e) => update({ targetId: e.target.value })}
+                    >
+                      <option value="">None</option>
+                      {targets
+                        .filter((t) => !t.paused || t.id === fields.targetId)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+              {kind === "task" &&
+                !rule &&
+                !item.seriesId &&
+                !fields.targetId &&
+                fields.weeklyCount === undefined && (
+                  <details
+                    className="plan-details"
+                    open={
+                      !!item.taskId || fields.additional.length > 0 || undefined
+                    }
                   >
-                    {time(gap.start)}
-                  </button>
-                ))}
-              </div>
-            </div>
+                    <summary>
+                      Work sessions{linked ? " · " + (1 + others.length) : ""}
+                    </summary>
+                    <small>
+                      One task, one deadline and one checkmark. Drag a block to
+                      move just that session.
+                    </small>
+                    {others.map((i) => (
+                      <p key={i.id}>
+                        {label(i.date)} · {timeRange(i, items)}
+                      </p>
+                    ))}
+                    {fields.additional.map((row, index) => {
+                      const patch = (p: Partial<Item>) =>
+                        update({
+                          additional: fields.additional.map((other) =>
+                            other.id === row.id ? { ...other, ...p } : other,
+                          ),
+                        });
+                      return (
+                        <div className="plan-session" key={row.id}>
+                          <label>
+                            Day
+                            <input
+                              type="date"
+                              aria-label={"Session " + (index + 2) + " date"}
+                              required
+                              min="1900-01-01"
+                              max="2100-12-31"
+                              value={row.date}
+                              onChange={(e) => patch({ date: e.target.value })}
+                            />
+                          </label>
+                          <label>
+                            Start
+                            <input
+                              type="time"
+                              required
+                              aria-label={"Session " + (index + 2) + " start"}
+                              value={clock(row.start)}
+                              onChange={(e) =>
+                                patch({ start: minutes(e.target.value) })
+                              }
+                            />
+                          </label>
+                          <label>
+                            End
+                            <input
+                              type="time"
+                              aria-label={"Session " + (index + 2) + " end"}
+                              value={clock(row.end)}
+                              onChange={(e) =>
+                                patch({
+                                  end:
+                                    e.target.value === "00:00"
+                                      ? 1440
+                                      : minutes(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="ei-more"
+                            aria-label="Remove new session"
+                            onClick={() =>
+                              update({
+                                additional: fields.additional.filter(
+                                  (i) => i.id !== row.id,
+                                ),
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button
+                      className="ei-more"
+                      type="button"
+                      disabled={!dateValid}
+                      onClick={() =>
+                        update({
+                          additional: [
+                            ...fields.additional,
+                            {
+                              id: crypto.randomUUID(),
+                              kind: "task",
+                              title: draft.title,
+                              category,
+                              date: addDays(
+                                fields.additional.at(-1)?.date || date,
+                                1,
+                              ),
+                              start,
+                              end,
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      + Add session
+                    </button>
+                    {!!sessionClashes.length && (
+                      <p className="ei-notice">
+                        Another session overlaps{" "}
+                        {sessionClashes.map((i) => i.title).join(", ")}.
+                      </p>
+                    )}
+                    {done &&
+                      others.some(
+                        (i) =>
+                          i.date > TODAY ||
+                          (i.date === TODAY && (i.start ?? 0) > NOW),
+                      ) && (
+                        <label className="ei-check">
+                          <input
+                            type="checkbox"
+                            checked={fields.release}
+                            onChange={(e) =>
+                              update({ release: e.target.checked })
+                            }
+                          />
+                          Release the other future sessions
+                        </label>
+                      )}
+                  </details>
+                )}
+            </>
           )}
-          <Repeat
-            original={item}
-            series={series}
-            date={date}
-            kind={kind}
-            rule={rule}
-            onChange={(rule) => update({ rule })}
-            existing={!!item.seriesId}
-            scope={scope}
-            onScope={(scope) =>
-              update({ scope, rule: repeatFor(series, item) })
-            }
-            paused={isPaused(series, item)}
-            onAction={onAction}
-            completed={!!item.completed}
-          />
+          {(shelf.length > 0 || item.shelfId) && (
+            <details className="plan-details">
+              <summary>
+                {book ? "Shelf · " + book.title : "Link a shelf item"}
+              </summary>
+              <input
+                type="search"
+                value={bookQuery}
+                aria-label="Find shelf item"
+                placeholder="Find a book or episode…"
+                onChange={(e) => setBookQuery(e.target.value)}
+              />
+              <select
+                aria-label="Shelf item"
+                value={fields.shelfId}
+                onChange={(e) => update({ shelfId: e.target.value })}
+              >
+                <option value="">No shelf item</option>
+                {book && <option value={book.id}>{book.title}</option>}
+                {shelf
+                  .filter(
+                    (r) =>
+                      r.id !== book?.id &&
+                      [r.title, r.creator, r.series]
+                        .join(" ")
+                        .toLowerCase()
+                        .includes(bookQuery.toLowerCase()),
+                  )
+                  .slice(0, 30)
+                  .map((r) => (
+                    <option value={r.id} key={r.id}>
+                      {r.title} · {r.kind}
+                    </option>
+                  ))}
+              </select>
+              <small>
+                {book?.resume
+                  ? "Continue from " + book.resume
+                  : "Shares this block’s time."}
+              </small>
+            </details>
+          )}
           {kind === "task" && inline && !more && (
             <button
               className="ei-more"
@@ -709,6 +1041,19 @@ export default function EditItem({
             <Trash2 size={15} /> Delete
           </button>
         )}
+        {archive &&
+          !fresh &&
+          !item.seriesId &&
+          item.kind === "task" &&
+          !item.google && (
+            <button
+              type="button"
+              className="ei-more"
+              onClick={() => archive(item)}
+            >
+              {item.taskId ? "Archive task & sessions" : "Archive"}
+            </button>
+          )}
         {inline && fresh && (
           <button
             type="button"
@@ -736,11 +1081,13 @@ export default function EditItem({
         >
           {suggestion
             ? "Apply details ↵"
-            : overlaps.length || upcoming.length
-              ? "Save with overlap"
-              : fresh
-                ? "Add item"
-                : "Save changes"}
+            : inbox
+              ? "Save to inbox"
+              : overlaps.length || sessionClashes.length || upcoming.length
+                ? "Save with overlap"
+                : fresh
+                  ? "Add item"
+                  : "Save changes"}
         </button>
       </div>
     </form>
@@ -749,7 +1096,18 @@ export default function EditItem({
   return (
     <RowMotion
       className="editor-content"
-      watch={[kind, deleting, details, more, rule?.frequency, scope, automatic]}
+      watch={[
+        kind,
+        deleting,
+        details,
+        more,
+        rule?.frequency,
+        scope,
+        automatic,
+        inbox,
+        fields.additional,
+        fields.weeklyCount,
+      ]}
       resize
     >
       {content}

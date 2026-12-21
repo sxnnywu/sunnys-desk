@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
   BookOpen,
+  CalendarPlus,
+  ClipboardList,
   Check,
   ChevronDown,
   ChevronRight,
@@ -16,6 +18,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Utensils,
@@ -24,27 +27,27 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import {
-  DEMO_TODAY,
-  TODAY,
-  time,
-  duration,
-  label,
-  addDays,
-  type Item,
-} from "../lib/planner";
+import { TODAY, time, duration, label, type Item } from "../lib/planner";
 import { meals, type Activity } from "../lib/logs";
 import {
   defaultMoney,
-  emptyExtras,
   type ExtrasData,
   type Flow,
   type MoneyData,
   type Reading,
   type Transaction,
 } from "../lib/extrasData";
-import { safeShelfUrl, shelfTitle, suggestLearningItems } from "../lib/shelf";
+import {
+  safeShelfUrl,
+  searchShelf,
+  shelfCaptureError,
+  shelfTitle,
+  suggestLearningItems,
+} from "../lib/shelf";
+import { PasteShelf, PlanShelf, SavePlace } from "./ShelfDialogs";
 export { emptyExtras, type ExtrasData } from "../lib/extrasData";
+import { useExtra, type ExtraStore } from "./useShelf";
+export { useExtra } from "./useShelf";
 import { PlannerInsights } from "./PlannerInsights";
 import { Presence } from "./Presence";
 import { RowMotion } from "./RowMotion";
@@ -52,20 +55,21 @@ import "./extras.css";
 
 const logViews = ["Money", "Meals", "Activity"] as const;
 type LogActions = {
+  items: Item[];
   logs: Activity[];
   log: (entry: Activity) => void;
   removeLog: (id: string) => void;
 };
-type ExtraStore = {
-  live: boolean;
-  extras?: ExtrasData;
-  saveExtras: (next: ExtrasData) => void;
-};
 type Props = LogActions &
   ExtraStore & {
     page: "Shelf" | "Logs" | "Insights";
-    items: Item[];
     categories: string[];
+    weeklyGoals?: ReactNode;
+    onPlanShelf?: (reading: Reading) => void;
+    onLinkShelf?: (item: Item, reading?: Reading) => void;
+    shelfBudget?: number;
+    openShelfId?: string;
+    onShelfOpened?: () => void;
   };
 
 const shortDate = (date: string) =>
@@ -78,46 +82,6 @@ const dayName = (date: string) => (date === TODAY ? "Today" : shortDate(date));
 const dayOrder = (a: { date: string }, b: { date: string }) =>
   b.date.localeCompare(a.date);
 const newId = () => crypto.randomUUID();
-
-// Keep the original browser keys for the demo. Personal records use only
-// the same store as the planner, including on their first, empty render.
-function useExtra<K extends keyof ExtrasData>(
-  { live, extras = emptyExtras, saveExtras }: ExtraStore,
-  key: K,
-) {
-  const storageKey = "sunnys-desk:" + (key === "logView" ? "logs-view" : key);
-  const [sample, setSample] = useState<ExtrasData[K]>(() =>
-    live ? emptyExtras[key] : demoExtras[key],
-  );
-  useEffect(() => {
-    if (live) return;
-    try {
-      const stored = localStorage.getItem(storageKey);
-      if (stored !== null) setSample(JSON.parse(stored));
-    } catch {
-      /* Leave the sample usable without browser storage. */
-    }
-    // The keyboard shortcut can open Quick log on top of Logs.
-    function sync(event: Event) {
-      setSample((event as CustomEvent<ExtrasData[K]>).detail);
-    }
-    window.addEventListener(storageKey, sync);
-    return () => window.removeEventListener(storageKey, sync);
-  }, [storageKey, live]);
-  function save(next: ExtrasData[K]) {
-    if (live) {
-      saveExtras({ ...emptyExtras, ...extras, [key]: next });
-      return;
-    }
-    window.dispatchEvent(new CustomEvent(storageKey, { detail: next }));
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      /* Session only. */
-    }
-  }
-  return [live ? (extras[key] ?? emptyExtras[key]) : sample, save] as const;
-}
 
 function Switch<T extends string>({
   choices,
@@ -264,53 +228,6 @@ const media = {
   Link: Link2,
   Note: StickyNote,
 };
-const starters: Reading[] = [
-  {
-    id: "book",
-    title: "Pride and Prejudice",
-    kind: "Book",
-    status: "Continue",
-    resume: "Jane Austen · Chapter 8",
-  },
-  {
-    id: "idea",
-    title: "What does an AI model remember?",
-    kind: "Question",
-    status: "Continue",
-    resume: "Look up context windows",
-  },
-  {
-    id: "psych",
-    title: "Why some habits stick",
-    kind: "Article",
-    status: "Continue",
-    resume: "Section 2 · Cues",
-  },
-  {
-    id: "pod",
-    title: "A brief history of colour",
-    kind: "Podcast",
-    status: "Saved",
-    context: "On a walk",
-    minutes: 18,
-  },
-  {
-    id: "book2",
-    title: "A Room of One’s Own",
-    kind: "Book",
-    status: "Saved",
-    resume: "Virginia Woolf",
-  },
-  {
-    id: "film",
-    title: "How film scores tell a story",
-    kind: "Video",
-    status: "Saved",
-    context: "At my desk",
-    minutes: 12,
-  },
-];
-
 function readingDraft(text: string): Reading {
   const url = safeShelfUrl(text);
   return {
@@ -384,6 +301,9 @@ function EditReading({
             ...draft,
             title,
             url,
+            creator: draft.creator?.trim() || undefined,
+            series: draft.series?.trim() || undefined,
+            episode: draft.episode?.trim() || undefined,
             context: draft.context?.trim() || undefined,
             resume: draft.resume?.trim() || undefined,
             note: draft.note?.trim() || undefined,
@@ -458,6 +378,44 @@ function EditReading({
             </select>
           </label>
         </div>
+        <label>
+          {draft.kind === "Book"
+            ? "Author"
+            : draft.kind === "Podcast"
+              ? "Host or creator"
+              : "Creator"}
+          <input
+            maxLength={160}
+            value={draft.creator || ""}
+            placeholder="Optional"
+            onChange={(e) => set({ ...draft, creator: e.target.value })}
+          />
+        </label>
+        {(draft.kind === "Podcast" ||
+          draft.kind === "Video" ||
+          draft.series ||
+          draft.episode) && (
+          <div className="ex-grid">
+            <label>
+              Series
+              <input
+                maxLength={160}
+                value={draft.series || ""}
+                placeholder="Show or series"
+                onChange={(e) => set({ ...draft, series: e.target.value })}
+              />
+            </label>
+            <label>
+              Episode
+              <input
+                maxLength={160}
+                value={draft.episode || ""}
+                placeholder="Name or number"
+                onChange={(e) => set({ ...draft, episode: e.target.value })}
+              />
+            </label>
+          </div>
+        )}
         <div className="ex-grid ex-metadata">
           <label>
             Minutes
@@ -514,17 +472,109 @@ function EditReading({
   );
 }
 
-function Shelf(store: ExtraStore) {
+const pageSize = 30;
+const shelfViews = ["Saved", "Continue", "Finished", "Dropped", "All"] as const;
+type ShelfView = (typeof shelfViews)[number];
+function shelfByline(r: Reading) {
+  // Distinguish pasted links from the same site before they get a title.
+  // Keep query parameters out of the row and prefer the owner's wording.
+  const url = r.url && safeShelfUrl(r.url);
+  const path =
+    url && r.title === shelfTitle(undefined, url)
+      ? new URL(url).pathname.slice(1, 81)
+      : undefined;
+  return [r.episode, r.resume, r.creator, r.series, r.context, path]
+    .filter(Boolean)
+    .join(" · ");
+}
+function Shelf(store: Props) {
   const [entries, write] = useExtra(store, "shelf");
+  const library = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Reading>();
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const [finding, setFinding] = useState(false);
   const [minutes, setMinutes] = useState("20");
   const [context, setContext] = useState("");
-  const [tab, setTab] = useState<"Saved" | "Finished" | "Dropped">("Saved");
-  const reading = entries.filter((a) => a.status === "Continue");
-  const rest = entries.filter((a) => a.status === tab);
+  const [tab, setTab] = useState<ShelfView>("Saved");
+  const [query, setQuery] = useState("");
+  const [format, setFormat] = useState<Reading["kind"]>();
+  const [limit, setLimit] = useState(pageSize);
+  const [pasted, setPasted] = useState<string>();
+  const [planning, setPlanning] = useState<Reading>();
+  const [progress, setProgress] = useState<Reading>();
+  const [batch, setBatch] = useState<{
+    before: Reading[];
+    after: Reading[];
+    count: number;
+  }>();
+  const { openShelfId, onShelfOpened } = store;
+  const opened = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!openShelfId) {
+      opened.current = undefined;
+      return;
+    }
+    if (opened.current === openShelfId) return;
+    const selected = entries.find((r) => r.id === openShelfId);
+    if (selected) {
+      opened.current = openShelfId;
+      setDraft(selected);
+      onShelfOpened?.();
+    }
+  }, [openShelfId, entries, onShelfOpened]);
+  const reading = useMemo(
+    () => entries.filter((a) => a.status === "Continue"),
+    [entries],
+  );
+  const saved = useMemo(
+    () => entries.filter((a) => a.status === "Saved").length,
+    [entries],
+  );
+  const rest = useMemo(
+    () =>
+      searchShelf(entries, {
+        status: tab,
+        kind: format,
+        query,
+        limit: entries.length,
+      }),
+    [entries, tab, format, query],
+  );
+  const linked = useMemo(
+    () => new Set(store.items.map((item) => item.shelfId).filter(Boolean)),
+    [store.items],
+  );
+  function planButton(r: Reading, compact = false) {
+    if (!store.onLinkShelf && !store.onPlanShelf) return null;
+    const existing = linked.has(r.id);
+    return (
+      <button
+        className="ex-text ex-plan"
+        aria-label={"Plan " + r.title}
+        title={existing ? "View linked plans" : "Plan from shelf"}
+        onClick={() => {
+          // Linking an imported record means removing the whole batch could
+          // leave a planner block pointing to a missing book or podcast.
+          setBatch(undefined);
+          setPlanning(r);
+        }}
+      >
+        {existing ? <Link2 size={16} /> : <CalendarPlus size={16} />}
+        {!compact && (existing ? "Linked" : "Plan")}
+      </button>
+    );
+  }
+  function showView(view: ShelfView) {
+    setTab(view);
+    setLimit(pageSize);
+  }
+  function reveal(next: Reading["status"]) {
+    setQuery("");
+    setFormat(undefined);
+    showView(next === "Continue" ? "Saved" : next);
+    setFinding(false);
+  }
   const validMinutes =
     !minutes ||
     (Number(minutes) >= 1 &&
@@ -537,7 +587,7 @@ function Shelf(store: ExtraStore) {
           context: context.trim() || undefined,
         })
       : []
-    : reading;
+    : reading.slice(0, 3);
   function update(next: Reading) {
     const item = {
       ...next,
@@ -545,27 +595,29 @@ function Shelf(store: ExtraStore) {
       finishedOn:
         next.status === "Finished" ? (next.finishedOn ?? TODAY) : undefined,
     };
+    if (!next.id || next.status === "Continue")
+      write([item, ...entries.filter((r) => r.id !== item.id)]);
+    else write(entries.map((r) => (r.id === next.id ? item : r)));
     if (!next.id) {
-      write([item, ...entries]);
       setTitle("");
       setError("");
-    } else write(entries.map((r) => (r.id === next.id ? item : r)));
-    if (next.status !== "Continue") setTab(next.status);
+    }
+    if (
+      !next.id ||
+      entries.find((r) => r.id === next.id)?.status !== next.status
+    )
+      reveal(next.status);
+    setBatch(undefined);
+    setProgress(undefined);
     setFinding(false);
     setDraft(undefined);
   }
   function capture(details: boolean) {
     const text = title.trim();
     const next = readingDraft(text);
-    if (
-      !next.url &&
-      /^(?:https?:|javascript:|file:|data:|[a-z]+:\/\/)/i.test(text)
-    ) {
-      setError("Use an http or https link without sign-in details.");
-      return;
-    }
-    if (next.title.length > 240) {
-      setError("Choose a title of 240 characters or less.");
+    const issue = shelfCaptureError(text);
+    if (issue) {
+      setError(issue);
       return;
     }
     if (details) setDraft(next);
@@ -578,10 +630,7 @@ function Shelf(store: ExtraStore) {
         caption={
           entries.length === 0
             ? "Save books, links and questions to come back to."
-            : reading.length +
-              " in progress · " +
-              entries.filter((a) => a.status === "Saved").length +
-              " saved for later"
+            : reading.length + " in progress · " + saved + " saved for later"
         }
       >
         <form
@@ -595,9 +644,16 @@ function Shelf(store: ExtraStore) {
           <div className="ex-capture">
             <input
               aria-label="Title, link or idea"
-              placeholder="Save a title, link or idea…"
+              placeholder="Title, link or idea…"
               value={title}
               maxLength={2048}
+              onPaste={(e) => {
+                const value = e.clipboardData.getData("text/plain");
+                if (/[\n\r]/.test(value.trim()) || value.includes("\t")) {
+                  e.preventDefault();
+                  setPasted(value);
+                }
+              }}
               onChange={(e) => {
                 setTitle(e.target.value);
                 setError("");
@@ -618,9 +674,33 @@ function Shelf(store: ExtraStore) {
               Save
             </button>
           </div>
+          <button
+            type="button"
+            className="ex-text ex-paste"
+            onClick={() => setPasted("")}
+          >
+            <ClipboardList size={15} />
+            Paste a list
+          </button>
           {error && <p role="alert">{error}</p>}
         </form>
       </Heading>
+      {batch && batch.after === entries && (
+        <div className="ex-imported">
+          <Feedback
+            message={
+              batch.count +
+              " " +
+              (batch.count === 1 ? "item" : "items") +
+              " added"
+            }
+            undo={() => {
+              write(batch.before);
+              setBatch(undefined);
+            }}
+          />
+        </div>
+      )}
       {!entries.length ? (
         <div className="ex-paper ex-empty">
           <BookOpen size={25} />
@@ -630,7 +710,29 @@ function Shelf(store: ExtraStore) {
       ) : (
         <>
           <div className="ex-between">
-            <h2>{finding ? "Ideas for now" : "Continue"}</h2>
+            <div className="ex-active-heading">
+              <h2>{finding ? "Ideas for now" : "Continue"}</h2>
+              {!finding && reading.length > 3 && (
+                <button
+                  className="ex-text"
+                  onClick={() => {
+                    setQuery("");
+                    setFormat(undefined);
+                    showView("Continue");
+                    library.current?.scrollIntoView({
+                      block: "start",
+                      behavior: matchMedia("(prefers-reduced-motion: reduce)")
+                        .matches
+                        ? "instant"
+                        : "smooth",
+                    });
+                  }}
+                >
+                  View all {reading.length}
+                  <ChevronRight size={14} />
+                </button>
+              )}
+            </div>
             <button
               className="ex-text ex-find"
               aria-expanded={finding}
@@ -699,19 +801,20 @@ function Shelf(store: ExtraStore) {
                             : ""}
                       </small>
                       <strong>{r.title}</strong>
-                      {(r.context || r.resume) && (
-                        <span>
-                          {[r.context, r.resume].filter(Boolean).join(" · ")}
-                        </span>
-                      )}
+                      {shelfByline(r) && <span>{shelfByline(r)}</span>}
                     </span>
                   </button>
                   <div className="ex-between">
-                    <button onClick={() => setDraft(r)}>
+                    <button
+                      onClick={() =>
+                        r.status === "Saved" ? setDraft(r) : setProgress(r)
+                      }
+                    >
                       <Pencil size={14} />
                       {r.status === "Saved" ? "Edit" : "Update"}
                     </button>
                     <ShelfLink item={r} />
+                    {planButton(r)}
                     {r.status === "Saved" ? (
                       <button
                         onClick={() => update({ ...r, status: "Continue" })}
@@ -741,18 +844,55 @@ function Shelf(store: ExtraStore) {
             )}
           </RowMotion>
           <RowMotion
-            className="ex-paper ex-list"
-            watch={[entries, tab]}
+            className="ex-paper ex-list ex-library"
+            watch={[entries, tab, format, limit]}
             selector=".ex-row"
             resize
           >
-            <Switch
-              choices={["Saved", "Finished", "Dropped"]}
-              selected={tab}
-              change={setTab}
-              name="Shelf view"
-            />
-            {rest.map((r) => {
+            <div className="ex-library-controls" ref={library}>
+              <div className="ex-library-tools">
+                <h2>Library</h2>
+                <div className="ex-search">
+                  <Search size={16} />
+                  <input
+                    type="search"
+                    aria-label="Search shelf"
+                    placeholder="Titles, creators, notes…"
+                    value={query}
+                    onChange={(e) => {
+                      if (!query && e.target.value) setTab("All");
+                      setQuery(e.target.value);
+                      setLimit(pageSize);
+                    }}
+                  />
+                </div>
+                <select
+                  aria-label="Filter shelf by format"
+                  value={format ?? ""}
+                  onChange={(e) => {
+                    setFormat((e.target.value as Reading["kind"]) || undefined);
+                    setLimit(pageSize);
+                  }}
+                >
+                  <option value="">All formats</option>
+                  {Object.keys(media).map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="ex-between">
+                <Switch
+                  choices={shelfViews}
+                  selected={tab}
+                  change={showView}
+                  name="Shelf view"
+                />
+                <small aria-live="polite">
+                  {rest.length} {rest.length === 1 ? "item" : "items"}
+                </small>
+              </div>
+            </div>
+            {rest.slice(0, limit).map((r) => {
               const Icon = media[r.kind];
               return (
                 <div key={r.id} className="ex-row">
@@ -762,9 +902,9 @@ function Shelf(store: ExtraStore) {
                       <b>{r.title}</b>
                       <small>
                         {r.kind}
+                        {tab === "All" && " · " + r.status}
                         {r.minutes && " · " + duration(r.minutes)}
-                        {r.context && " · " + r.context}
-                        {r.resume && " · " + r.resume}
+                        {shelfByline(r) && " · " + shelfByline(r)}
                         {r.finishedOn && " · Finished " + dayName(r.finishedOn)}
                       </small>
                       {r.status === "Finished" && r.note && (
@@ -773,20 +913,86 @@ function Shelf(store: ExtraStore) {
                     </span>
                   </button>
                   <ShelfLink item={r} />
+                  {planButton(r, true)}
                   <button
                     className="ex-text"
-                    onClick={() => update({ ...r, status: "Continue" })}
+                    onClick={() =>
+                      r.status === "Continue"
+                        ? setProgress(r)
+                        : update({ ...r, status: "Continue" })
+                    }
                   >
-                    {tab === "Saved" ? "Start" : "Resume"}
+                    {r.status === "Saved"
+                      ? "Start"
+                      : r.status === "Continue"
+                        ? "Update"
+                        : "Resume"}
                     <ChevronRight size={15} />
                   </button>
                 </div>
               );
             })}
-            {!rest.length && <p>Nothing here yet.</p>}
+            {rest.length > limit && (
+              <button
+                className="ex-text ex-more"
+                onClick={() => setLimit(limit + pageSize)}
+              >
+                Show {Math.min(rest.length - limit, pageSize)} more
+                <ChevronDown size={15} />
+              </button>
+            )}
+            {!rest.length && (
+              <p>
+                {query || format
+                  ? "No matching items. Try another search or format."
+                  : "Nothing here yet."}
+              </p>
+            )}
           </RowMotion>
         </>
       )}
+      <Presence>
+        {pasted !== undefined && (
+          <PasteShelf
+            entries={entries}
+            formats={Object.keys(media)}
+            initialText={pasted}
+            budget={store.shelfBudget}
+            close={() => setPasted(undefined)}
+            save={(rows) => {
+              const after = [...rows, ...entries];
+              write(after);
+              setBatch({ before: entries, after, count: rows.length });
+              reveal(rows[0].status);
+              setPasted(undefined);
+            }}
+          />
+        )}
+      </Presence>
+      <Presence>
+        {progress && (
+          <SavePlace
+            entry={progress}
+            close={() => setProgress(undefined)}
+            save={update}
+            edit={(entry) => {
+              setProgress(undefined);
+              setDraft(entry);
+            }}
+          />
+        )}
+      </Presence>
+      <Presence>
+        {planning && (
+          <PlanShelf
+            entry={planning}
+            items={store.items}
+            plan={store.onPlanShelf}
+            link={store.onLinkShelf}
+            close={() => setPlanning(undefined)}
+          />
+        )}
+      </Presence>
       <Presence>
         {draft && (
           <EditReading
@@ -800,32 +1006,6 @@ function Shelf(store: ExtraStore) {
   );
 }
 
-const exampleMoney: MoneyData = {
-  entries: [
-    {
-      id: "m1",
-      date: DEMO_TODAY,
-      type: "Expense",
-      label: "Eating out",
-      cents: 620,
-    },
-    {
-      id: "m2",
-      date: addDays(DEMO_TODAY, -2),
-      type: "Expense",
-      label: "Clothes",
-      cents: 3900,
-    },
-    {
-      id: "m3",
-      date: addDays(DEMO_TODAY, -3),
-      type: "Income",
-      label: "Internship",
-      cents: 48000,
-    },
-  ],
-  labels: defaultMoney.labels,
-};
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -1069,7 +1249,7 @@ function Money(store: ExtraStore & QuickMoney) {
 }
 
 export function QuickLog(
-  props: ExtraStore & Required<QuickMoney> & Pick<LogActions, "log">,
+  props: ExtraStore & Required<QuickMoney> & JournalData,
 ) {
   const [view, setView] = useExtra(props, "logView");
   return (
@@ -1083,13 +1263,31 @@ export function QuickLog(
       {view === "Money" ? (
         <Money {...props} />
       ) : (
-        <EntryForm key={view} view={view} log={props.log} />
+        <QuickEntry key={view} view={view} {...props} />
       )}
     </RowMotion>
   );
 }
 
 type Journal = { view: "Meals" | "Activity" };
+type JournalData = Pick<LogActions, "log" | "logs" | "items">;
+
+function QuickEntry(props: JournalData & Journal) {
+  const [editing, edit] = useState<Activity>();
+  return (
+    <EntryForm
+      key={editing?.id ?? "new"}
+      {...props}
+      editing={editing}
+      edit={edit}
+      cancel={editing ? () => edit(undefined) : undefined}
+    />
+  );
+}
+
+function canLink(item: Item) {
+  return item.kind !== "routine" && item.google?.source !== "import";
+}
 
 const nutrients = [
   ["calories", "Calories", "kcal"],
@@ -1109,14 +1307,39 @@ function nutrientSummary(values: Nutrition) {
 function EntryForm({
   view,
   log,
+  logs,
+  items,
+  edit,
   editing,
   cancel,
 }: Journal &
-  Pick<LogActions, "log"> & { editing?: Activity; cancel?: () => void }) {
+  JournalData & {
+    edit: (entry: Activity) => void;
+    editing?: Activity;
+    cancel?: () => void;
+  }) {
   const isMeal = view === "Meals";
   const noun = isMeal ? "meal" : "activity";
   const [title, setTitle] = useState(editing?.title ?? "");
   const [date, setDate] = useState(editing?.date ?? TODAY);
+  const [itemId, setItemId] = useState(editing?.itemId ?? "");
+  const plans = useMemo(
+    () =>
+      items
+        .filter((item) => item.date === date && canLink(item))
+        .sort((a, b) => (a.start ?? 1440) - (b.start ?? 1440)),
+    [items, date],
+  );
+  // A moved or archived block can still be unlinked when editing its log.
+  const outsideDay = itemId && !plans.some((item) => item.id === itemId);
+  const duplicate =
+    itemId &&
+    logs.find(
+      (entry) =>
+        entry.id !== editing?.id &&
+        entry.itemId === itemId &&
+        !!entry.meal === isMeal,
+    );
   const [meal, setMeal] = useState(editing?.meal ?? "Meal");
   const [note, setNote] = useState(editing?.note ?? "");
   const [nutrition, setNutrition] = useState<Nutrition>({
@@ -1134,6 +1357,7 @@ function EntryForm({
       data-unsaved={
         !!(
           editing ||
+          itemId ||
           title ||
           note ||
           summary ||
@@ -1143,10 +1367,11 @@ function EntryForm({
       }
       onSubmit={(e) => {
         e.preventDefault();
-        if (!title.trim()) return;
+        if (!title.trim() || duplicate) return;
         log({
           ...editing,
           id: editing?.id ?? newId(),
+          itemId: itemId || undefined,
           title: title.trim(),
           date,
           meal: isMeal ? meal : undefined,
@@ -1187,8 +1412,31 @@ function EntryForm({
             </select>
           </label>
         )}
-        <DateField value={date} change={setDate} />
+        <DateField
+          value={date}
+          change={(next) => {
+            setDate(next);
+            setItemId("");
+          }}
+        />
       </div>
+      {(plans.length > 0 || itemId) && (
+        <label>
+          Planner block (optional)
+          <select value={itemId} onChange={(e) => setItemId(e.target.value)}>
+            <option value="">No link</option>
+            {outsideDay && (
+              <option value={itemId}>Original block · moved or removed</option>
+            )}
+            {plans.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.start == null ? "Anytime" : time(item.start)} ·{" "}
+                {item.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Notes (optional)
         <textarea
@@ -1250,19 +1498,42 @@ function EntryForm({
           )}
         </RowMotion>
       )}
-      <Save editing={!!editing} cancel={() => cancel?.()}>
-        Log {noun}
-      </Save>
+      {duplicate ? (
+        <div role="status">
+          <p>Already linked to “{duplicate.title}”.</p>
+          <button
+            className="ex-text"
+            type="button"
+            onClick={() => edit(duplicate)}
+          >
+            <Pencil size={14} /> Edit existing {noun}
+          </button>
+        </div>
+      ) : (
+        <Save editing={!!editing} cancel={() => cancel?.()}>
+          Log {noun}
+        </Save>
+      )}
     </form>
   );
 }
 
-function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
+function JournalLog({
+  view,
+  items,
+  logs,
+  log,
+  removeLog,
+}: LogActions & Journal) {
   const [editing, setEditing] = useState<Activity>();
   const [revision, setRevision] = useState(0);
   const isMeal = view === "Meals";
   const Icon = isMeal ? Utensils : Footprints;
   const entries = logs.filter((l) => !!l.meal === isMeal).sort(dayOrder);
+  const planTitles = useMemo(
+    () => new Map(items.filter(canLink).map((item) => [item.id, item.title])),
+    [items],
+  );
   function reset() {
     setEditing(undefined);
     setRevision((n) => n + 1);
@@ -1272,6 +1543,9 @@ function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
       <EntryForm
         key={editing?.id || revision}
         view={view}
+        items={items}
+        logs={logs}
+        edit={setEditing}
         editing={editing}
         cancel={reset}
         log={(entry) => {
@@ -1314,6 +1588,9 @@ function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
                 </small>
                 {isMeal && nutrientSummary(entry) && (
                   <small>{nutrientSummary(entry)}</small>
+                )}
+                {entry.itemId && planTitles.has(entry.itemId) && (
+                  <small>Planned · {planTitles.get(entry.itemId)}</small>
                 )}
                 {entry.note && <small className="ex-note">{entry.note}</small>}
               </span>
@@ -1363,16 +1640,6 @@ function Logs(props: Props) {
   );
 }
 
-const demoExtras: ExtrasData = {
-  shelf: starters,
-  money: exampleMoney,
-  goals: [],
-  logView: "Money",
-  snapshots: [722, 743, 774, 802, 816].map((count, i) => ({
-    date: addDays(DEMO_TODAY, (i - 4) * 7),
-    count,
-  })),
-};
 function Followers({
   live,
   history,
@@ -1466,6 +1733,7 @@ function Insights(props: Props) {
       <Heading title="Insights" />
       <PlannerInsights
         items={props.items}
+        weeklyGoals={props.weeklyGoals}
         categories={props.categories}
         logs={props.logs}
         money={money}

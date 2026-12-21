@@ -21,7 +21,9 @@ type Entry = Omit<Proposal, "canUndo"> & {
   base: string;
   changes?: PlannerChange[];
 };
-type Planner = { data: { items: Item[]; series: Series[] } };
+type Planner = {
+  data: { items: Item[]; series: Series[]; removed?: { id: string }[] };
+};
 type Patches<T> = { remove: string[]; restore: [number, T][] };
 export type ChangeHistory = {
   requests: Entry[];
@@ -256,10 +258,21 @@ export async function decideChange(
       const doc = record.document as Planner;
       const items = revert(doc.data.items, undo.items);
       const series = revert(doc.data.series, undo.series);
+      const restored = new Set(undo.items.restore.map(([, i]) => i.id));
       return saveEntry(
         record,
         { ...entry, status: "undone", updatedAt },
-        { ...doc, data: { ...doc.data, items, series } },
+        {
+          ...doc,
+          data: {
+            ...doc.data,
+            items,
+            series,
+            ...(doc.data.removed && {
+              removed: doc.data.removed.filter((x) => !restored.has(x.id)),
+            }),
+          },
+        },
       );
     }
     if (action !== "approve" || !pending(record, entry) || !entry.changes)

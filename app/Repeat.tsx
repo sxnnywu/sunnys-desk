@@ -13,6 +13,8 @@ import {
 import "./repeat.css";
 
 type Props = {
+  weeklyCount?: string;
+  onWeekly?: () => void;
   date: string;
   kind: Item["kind"];
   rule?: RepeatRule;
@@ -58,6 +60,8 @@ function summary(rule: RepeatRule) {
 }
 
 export default function Repeat({
+  weeklyCount,
+  onWeekly,
   date,
   kind,
   rule,
@@ -80,6 +84,7 @@ export default function Repeat({
       ? nextDates(rule, date, 3, source, original?.occurrence)
       : [];
   function choose(value: string) {
+    if (value === "target") return onWeekly?.();
     if (!value) return onChange(undefined);
     const day = weekday(date);
     onChange({
@@ -118,7 +123,9 @@ export default function Repeat({
           <span className="rp-select">
             <select
               aria-label="Repeat"
-              value={rule?.frequency ?? ""}
+              value={
+                weeklyCount !== undefined ? "target" : (rule?.frequency ?? "")
+              }
               onChange={(e) => choose(e.target.value)}
             >
               <option value="">Doesn’t repeat</option>
@@ -126,6 +133,7 @@ export default function Repeat({
               <option value="weekdays">Weekdays</option>
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
+              {onWeekly && <option value="target">Times per week</option>}
             </select>
             <ChevronDown size={13} aria-hidden />
           </span>

@@ -732,3 +732,218 @@
     }
   }
 }
+
+.ex-paste {
+  margin: 4px 0 -8px auto;
+  display: flex;
+}
+.ex-imported {
+  margin-bottom: 20px;
+}
+.ex-active-heading,
+.ex-library-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ex-active-heading {
+  gap: 5px;
+}
+.ex-library-controls {
+  scroll-margin-top: 80px;
+  display: grid;
+  gap: 16px;
+  padding-bottom: 15px;
+  margin-bottom: 1px;
+  border-bottom: 1px solid var(--line);
+}
+.ex-library-tools h2 {
+  margin-right: auto;
+}
+.ex-library-tools select {
+  width: auto;
+  min-height: 39px;
+  padding-block: 6px;
+}
+.ex-search {
+  position: relative;
+  flex: 0 1 330px;
+}
+.ex-page .ex-search input {
+  min-height: 39px;
+  padding: 8px 9px 8px 35px;
+}
+.ex-search svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+}
+.ex-library-controls
+  .ex-switch:has(> button:nth-child(4)[aria-pressed="true"])::before {
+  translate: calc(300% + 9px);
+}
+.ex-library-controls
+  .ex-switch:has(> button:nth-child(5)[aria-pressed="true"])::before {
+  translate: calc(400% + 12px);
+}
+.ex-library-controls .ex-switch button {
+  font-size: 13px;
+  padding-inline: 9px;
+}
+.ex-library-controls .ex-between {
+  flex-wrap: wrap;
+}
+.ex-library .ex-row {
+  padding-block: 13px;
+}
+.ex-plan,
+.ex-book .ex-between button.ex-plan {
+  gap: 5px;
+}
+.ex-library .ex-plan {
+  min-width: 34px;
+}
+.ex-more {
+  width: 100%;
+  margin: 6px 0;
+}
+.ex-wrap {
+  overflow-wrap: anywhere;
+}
+.ex-dialog.ex-library-dialog {
+  width: min(94vw, 490px);
+}
+.ex-preview-list {
+  max-height: min(30vh, 290px);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+}
+.ex-preview-list li {
+  padding: 9px 4px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  justify-content: space-between;
+}
+.ex-preview-list li + li {
+  border-top: 1px solid var(--line);
+}
+.ex-preview-list span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.ex-preview-list li > svg {
+  color: color-mix(in srgb, #5ebd99 70%, var(--ink));
+}
+.ex-skipped {
+  color: var(--muted);
+}
+.ex-preview-list .ex-skipped small {
+  max-width: 52%;
+  text-align: right;
+}
+.ex-library-dialog .ex-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ex-library-dialog p {
+  margin: 0;
+}
+.ex-book-open > span:last-child :is(strong, span) {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@container desk (max-width: 740px) {
+  .ex-library-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ex-search {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .ex-library-controls .ex-switch {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+    border: none;
+    gap: 3px;
+  }
+  .ex-library-controls .ex-switch::before {
+    display: none;
+  }
+  .ex-library-controls .ex-switch button {
+    font-weight: 500;
+    font-size: 12px;
+    min-height: 34px;
+    padding-inline: 5px;
+  }
+  .ex-library-controls .ex-switch button[aria-pressed="true"] {
+    background: var(--soft);
+  }
+  .ex-library-controls {
+    gap: 8px;
+    padding-bottom: 9px;
+  }
+  .ex-library-controls .ex-between {
+    gap: 4px;
+  }
+  .ex-library-controls .ex-between small {
+    font-size: 12px;
+  }
+  .ex-book .ex-between button {
+    min-height: 36px;
+    padding-inline: 4px;
+  }
+  .ex-library .ex-row {
+    gap: 5px;
+  }
+  .ex-library .ex-select {
+    align-items: flex-start;
+    overflow-wrap: anywhere;
+  }
+  .ex-library .ex-select > svg {
+    width: 16px;
+  }
+  .ex-row .ex-plan,
+  .ex-row .ex-text {
+    min-height: 38px;
+    padding-inline: 3px;
+  }
+}
+@container desk (max-width: 400px) {
+  .ex-library .ex-select > svg,
+  .ex-library .ex-row > .ex-link svg,
+  .ex-library .ex-row > .ex-text:not(.ex-plan) svg {
+    display: none;
+  }
+  .ex-library-controls .ex-switch button {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ex-library-controls .ex-switch button {
+    transition:
+      color 140ms ease,
+      background-color 150ms ease;
+  }
+  .ex-preview-list {
+    animation: ex-reveal 150ms var(--motion-ease, ease-out);
+  }
+}

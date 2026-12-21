@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -20,13 +20,19 @@ import {
   effectiveEnd,
   label,
   NOW,
-  routines,
   time,
   timeRange,
   TODAY,
   type Item,
 } from "../lib/planner";
-import { applyBoundary, weekday, type Boundary } from "../lib/boundaries";
+import {
+  boundariesFor,
+  editRules,
+  routineTimes,
+  sleepMinutes,
+  weekday,
+  type Boundary,
+} from "../lib/boundaries";
 import "./timeTools.css";
 
 type Props = {
@@ -55,22 +61,35 @@ function Reservation({
 }: Props & { item: Item; open: ReturnType<typeof capacity> }) {
   const [choice, setChoice] = useState<number>();
   const placed = item.start !== null;
+  const { date } = item;
   const minutes = item.minutes ?? 0;
   const reading = item.category === "Learning";
   const slots = open.gaps
     .filter(({ start, end }) => end - start >= minutes)
     .map(({ start }) => start);
-  const wind = items.find((i) => i.id === "wind-" + item.date);
-  if (
-    reading &&
-    wind?.start != null &&
-    wind.end != null &&
-    wind.end - wind.start >= minutes &&
-    (item.date !== TODAY || wind.start >= NOW) &&
-    !conflicts(items, { ...item, start: wind.start, end: wind.start + minutes })
-      .length
-  ) {
-    slots.push(wind.start);
+  const windSlots = new Map<number, string>();
+  for (const wind of items) {
+    if (
+      reading &&
+      (wind.id === "wind-" + date || wind.id === "wind-carry-" + date) &&
+      wind.start != null &&
+      wind.end != null &&
+      wind.end - wind.start >= minutes &&
+      (date !== TODAY || wind.start >= NOW) &&
+      !conflicts(items, {
+        ...item,
+        start: wind.start,
+        end: wind.start + minutes,
+      }).length
+    ) {
+      slots.push(wind.start);
+      windSlots.set(
+        wind.start,
+        wind.id === "wind-" + date
+          ? "Wind-down"
+          : "Wind-down · " + time(wind.start),
+      );
+    }
   }
   const chosen =
     choice !== undefined && slots.includes(choice) ? choice : slots[0];
@@ -104,7 +123,9 @@ function Reservation({
       {placed ? (
         <span>
           {timeRange(item, items)}
-          {item.start === wind?.start ? " · Wind-down" : ""}
+          {item.start !== null && windSlots.has(item.start)
+            ? " · Wind-down"
+            : ""}
         </span>
       ) : (
         <label className="tt-slot">
@@ -117,7 +138,7 @@ function Reservation({
             {!slots.length && <option value="">No slot</option>}
             {slots.map((start) => (
               <option key={start} value={start}>
-                {start === wind?.start ? "Wind-down" : time(start)}
+                {windSlots.get(start) ?? time(start)}
               </option>
             ))}
           </select>
@@ -213,6 +234,7 @@ export function Available(props: Props) {
 }
 
 function clock(minutes: number) {
+  minutes = ((minutes % 1440) + 1440) % 1440;
   return (
     String(Math.floor(minutes / 60)).padStart(2, "0") +
     ":" +
@@ -238,17 +260,15 @@ export function Routines({
   save: (rule: Boundary) => void;
   itemsFor: (date: string) => Item[];
 }) {
-  const [sleep, morning, wind] = routines(date).map(
-    (rule) => items.find((i) => i.id === rule.id) ?? rule,
-  );
-  const [rise, setRise] = useState(clock(morning.start ?? 420));
-  const [evening, setEvening] = useState(clock(wind.start ?? 1380));
+  const tomorrow = addDays(date, 1);
+  const current = routineTimes(rules, date);
+  const following = routineTimes(rules, tomorrow);
+  const previous = routineTimes(rules, addDays(date, -1));
+  const [rise, setRise] = useState(clock(current.wake));
+  const [evening, setEvening] = useState(clock(current.wind));
+  const [night, setNight] = useState(clock(current.bed));
+  const [preserve, setPreserve] = useState(true);
   const [scope, setScope] = useState("once");
-  const wake = asMinutes(rise);
-  const down = asMinutes(evening);
-  const valid = wake > 0 && down >= wake + 60 && down < 1440;
-  const changed =
-    scope !== "once" || wake !== morning.start || down !== wind.start;
   const days =
     scope === "daily"
       ? [0, 1, 2, 3, 4, 5, 6]
@@ -259,37 +279,163 @@ export function Routines({
             ? [0, 1, 2, 3, 4]
             : [5, 6]
           : undefined;
-  const rule = { date, wake, wind: down, weekdays: days };
-  const updated = [
-    { ...sleep, end: wake },
-    { ...morning, start: wake, end: wake + 60 },
-    { ...wind, start: down },
-  ];
-  const other = items.filter((i) => !updated.some((rule) => i.id === rule.id));
-  const early = [
-    ...conflicts(other, updated[0]),
-    ...conflicts(other, updated[1]),
-  ];
-  const late = conflicts(other, updated[2]);
-  const clashes = [...new Set([...early, ...late])];
-  // Include future recurring items in the preview even before visiting next week.
-  const upcoming =
-    valid && days
-      ? applyBoundary(itemsFor(addDays(date, 7)), rules, rule).items
-      : [];
-  const futureClashes = upcoming.filter(
-    (i) =>
-      i.kind !== "routine" &&
-      i.date > date &&
-      days?.includes(weekday(i.date)) &&
-      !rules.some((r) => !r.weekdays && r.date === i.date) &&
-      conflicts(upcoming, i).some((other) => other.kind === "routine"),
-  );
-  const allClashes = [...clashes, ...futureClashes];
-  const suggestedWake = Math.min(...early.map((item) => item.start!)) - 60;
+  // Times after midnight belong to the preceding evening in this editor.
+  const bedtime = (t: string) => {
+    const value = asMinutes(t);
+    return value < 720 ? value + 1440 : value;
+  };
+  const wake = asMinutes(rise);
+  const bed = bedtime(night);
+  const down =
+    asMinutes(evening) + (asMinutes(evening) + 1440 < bed ? 1440 : 0);
+  const sleep = sleepMinutes(date, current.bed, following.wake);
+  const morningChanged = wake !== current.wake;
+  const bedtimeChanged = bed !== current.bed;
+  const nightChanged = bedtimeChanged || down !== current.wind;
+  const changed = !!days || morningChanged || nightChanged;
+  const repeatCurrent = !!days && !morningChanged && !nightChanged;
+  const adjustNext = bedtimeChanged || (repeatCurrent && bed !== 1440);
+  const setNightTime = (t: string) => {
+    if (t) {
+      const minutes = bed - down;
+      setEvening(
+        clock(
+          bedtime(t) - (minutes > 0 ? minutes : current.bed - current.wind),
+        ),
+      );
+    }
+    setNight(t);
+  };
+  const rule: Boundary = {
+    date,
+    weekdays: days,
+    ...((morningChanged || (repeatCurrent && !adjustNext)) && { wake }),
+    ...((nightChanged || repeatCurrent) && { wind: down, bed }),
+    ...(adjustNext &&
+      (preserve
+        ? { sleep }
+        : days
+          ? { sleep: null }
+          : { nextWake: following.wake })),
+  };
+  const clockValid =
+    wake > 0 &&
+    wake <= 1380 &&
+    down >= wake + 60 &&
+    down < bed &&
+    bed < 2160 &&
+    wake > previous.bed - 1440;
+  const updated = clockValid ? editRules(rules, rule) : rules;
+  const next = routineTimes(updated, tomorrow);
+  const nextSleep = clockValid ? sleepMinutes(date, bed, next.wake) : 0;
+  const conflictingWake =
+    days &&
+    days.length > 1 &&
+    morningChanged &&
+    bedtimeChanged &&
+    preserve &&
+    next.wake !== wake;
+  // A later exception can make a repeated night end after the next
+  // morning starts. Check one week plus dates with explicit exceptions.
+  const badDay =
+    days &&
+    clockValid &&
+    [
+      ...Array.from({ length: 7 }, (_, i) => addDays(date, i + 2)),
+      ...rules.flatMap((rule) =>
+        rule.date > tomorrow ? [rule.date, addDays(rule.date, 1)] : [],
+      ),
+    ].find((d) => {
+      const prev = addDays(d, -1);
+      if (!days.includes(weekday(d)) && !days.includes(weekday(prev)))
+        return false;
+      const { wake, wind } = routineTimes(updated, d);
+      return (
+        wake <= Math.max(0, routineTimes(updated, prev).bed - 1440) ||
+        wake + 60 > Math.min(wind, 1440)
+      );
+    });
+  const valid =
+    clockValid &&
+    !badDay &&
+    !conflictingWake &&
+    nextSleep > 0 &&
+    next.wake > 0 &&
+    next.wake + 60 <= Math.min(next.wind, 1440);
+  // Collect the following week of repeat instances, including next Monday
+  // after a Sunday night. Group once so every keystroke stays inexpensive.
+  const upcoming = useMemo(() => {
+    const plan = new Map(items.map((item) => [item.id, item]));
+    for (const n of days ? [1, 7, 8] : [1]) {
+      for (const item of itemsFor(addDays(date, n))) plan.set(item.id, item);
+    }
+    const groups = new Map<string, Item[]>();
+    for (const item of plan.values()) {
+      if (item.kind === "routine" || item.date < date) continue;
+      if (!groups.has(item.date)) groups.set(item.date, []);
+      groups.get(item.date)!.push(item);
+    }
+    return [...groups].sort(([a], [b]) => a.localeCompare(b));
+  }, [items, itemsFor, date, scope]);
+  const clashes: {
+    item: Item;
+    range: string;
+    early: boolean;
+    end: number | null;
+  }[] = [];
+  if (valid)
+    for (const [day, entries] of upcoming) {
+      const same = day === date || !!days?.includes(weekday(day));
+      const after =
+        day === tomorrow ||
+        (day > date && !!days?.includes(weekday(addDays(day, -1))));
+      if (!same && !(after && adjustNext)) continue;
+      const protectedTime = boundariesFor(updated, day);
+      const all = [...entries, ...protectedTime];
+      for (const item of entries) {
+        const hits = conflicts(all, item).filter((i) => i.kind === "routine");
+        if (!hits.length) continue;
+        const early = hits.some(
+          (i) =>
+            i.id === "morning-" + day ||
+            i.id === "sleep-" + day ||
+            i.id === "wind-carry-" + day,
+        );
+        if (
+          early
+            ? !(
+                (same && (morningChanged || repeatCurrent || day === date)) ||
+                (after && adjustNext)
+              )
+            : !same
+        )
+          continue;
+        clashes.push({
+          item,
+          range: timeRange(item, all),
+          early,
+          end: effectiveEnd(item, all),
+        });
+      }
+    }
+  const suggestedWake =
+    Math.min(
+      ...clashes
+        .filter((c) => c.early && c.item.date === date)
+        .map((c) => c.item.start!),
+    ) - 60;
   const suggestedWind = Math.max(
-    ...late.map((item) => effectiveEnd(item, items)!),
+    ...clashes
+      .filter((c) => !c.early && c.item.date === date)
+      .map((c) => c.end!),
   );
+  const latestWake =
+    Math.min(
+      ...clashes
+        .filter((c) => c.early && c.item.date === tomorrow)
+        .map((c) => c.item.start!),
+    ) - 60;
+  const earlierBed = bed - (next.wake - latestWake);
 
   return (
     <section className="tt">
@@ -304,14 +450,6 @@ export function Routines({
             onChange={(e) => setRise(e.target.value)}
           />
         </label>
-        {wake > 0 && (
-          <p>
-            {duration(wake)} of sleep from midnight{" "}
-            {wake !== 420 && (
-              <button onClick={() => setRise("07:00")}>Restore 7h</button>
-            )}
-          </p>
-        )}
         <div className="tt-protected">
           <Headphones size={17} />
           <div>
@@ -327,7 +465,16 @@ export function Routines({
       </div>
       <div className="tt-routine">
         <label>
-          <Moon size={18} /> Start winding down
+          <Moon size={18} /> Bedtime
+          <input
+            type="time"
+            aria-label="Bedtime"
+            value={night}
+            onChange={(e) => setNightTime(e.target.value)}
+          />
+        </label>
+        <label className="tt-wind">
+          Start winding down
           <input
             type="time"
             aria-label="Start winding down"
@@ -335,7 +482,38 @@ export function Routines({
             onChange={(e) => setEvening(e.target.value)}
           />
         </label>
-        {down > 0 && <p>{duration(1440 - down)} protected before midnight</p>}
+        {clockValid && (
+          <p>
+            {duration(bed - down)} of wind-down
+            {down >= 1440 ? " after midnight" : ""}
+          </p>
+        )}
+        <label className="tt-duration">
+          <input
+            type="checkbox"
+            aria-label="Preserve sleep duration"
+            checked={preserve}
+            onChange={(e) => setPreserve(e.target.checked)}
+          />
+          Keep {duration(sleep)} of sleep when bedtime moves
+        </label>
+        {valid && (
+          <div className="tt-protected tt-next" aria-live="polite">
+            <Moon size={17} />
+            <div>
+              <strong>
+                {label(tomorrow)} · Wake at {time(next.wake)}
+              </strong>
+              <p>
+                {duration(nextSleep)} of sleep · Screen-free until{" "}
+                {time(next.wake + 60)}
+              </p>
+              {adjustNext && preserve && nextSleep !== sleep && (
+                <p>A one-day exception keeps this wake time.</p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
       <label className="tt-scope">
         Apply to
@@ -354,8 +532,7 @@ export function Routines({
       </label>
       {days && valid && (
         <div className="tt-note">
-          From {label(date)}, wake at {time(wake)} and wind down at {time(down)}{" "}
-          on{" "}
+          From {label(date)} on{" "}
           {days.length === 7
             ? "every day"
             : days
@@ -363,37 +540,70 @@ export function Routines({
                   (d) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d],
                 )
                 .join(", ")}
-          . Later single-day exceptions stay in place.
+          . {rule.wake !== undefined && "Wake at " + time(wake) + ". "}
+          {rule.wind !== undefined &&
+            "Wind down at " + time(down) + " and sleep at " + time(bed) + ". "}
+          {adjustNext &&
+            (preserve
+              ? "Keep " + duration(sleep) + " of sleep. "
+              : "Use each morning’s scheduled wake time. ")}
+          Later single-day exceptions stay in place.
         </div>
       )}
       {!valid ? (
         <p className="tt-note" role="alert">
-          Choose a wake time after midnight and allow an hour for your morning
-          before wind-down.
+          {conflictingWake
+            ? "Uncheck the sleep duration option to use the wake time you entered on consecutive mornings."
+            : badDay
+              ? "This timing overlaps another routine on " +
+                label(badDay) +
+                ". Change that day first or use This day only."
+              : !clockValid
+                ? "Choose a wake time after sleep and leave an hour for your morning before wind-down."
+                : "Bedtime must be before the next wake time. Leave an hour for your morning before wind-down."}
         </p>
       ) : (
-        allClashes.length > 0 && (
+        clashes.length > 0 && (
           <div className="tt-clash" role="status">
             <strong>
               <TriangleAlert size={16} /> Overlapping plans
             </strong>
-            {allClashes.map((i) => (
-              <p key={i.id}>
-                {days && label(i.date) + " · "}
-                {i.title} · {timeRange(i, i.date === date ? items : upcoming)}
+            {clashes.slice(0, 6).map(({ item, range }) => (
+              <p key={item.id}>
+                {(days || item.date !== date) && label(item.date) + " · "}
+                {item.title} · {range}
               </p>
             ))}
+            {clashes.length > 6 && <p>{clashes.length - 6} more overlaps</p>}
             <p>Your appointments will stay in place.</p>
-            {!!early.length && suggestedWake > 0 && (
-              <button onClick={() => setRise(clock(suggestedWake))}>
-                Wake at {time(suggestedWake)}
-              </button>
-            )}
-            {!!late.length && suggestedWind < 1440 && (
+            {suggestedWake > Math.max(0, previous.bed - 1440) &&
+              suggestedWake < wake && (
+                <button onClick={() => setRise(clock(suggestedWake))}>
+                  Wake at {time(suggestedWake)}
+                </button>
+              )}
+            {suggestedWind > down && suggestedWind < bed && (
               <button onClick={() => setEvening(clock(suggestedWind))}>
                 Wind down at {time(suggestedWind)}
               </button>
             )}
+            {bedtimeChanged &&
+              preserve &&
+              earlierBed >= 720 &&
+              earlierBed < bed &&
+              earlierBed - (bed - down) >= wake + 60 && (
+                <button onClick={() => setNightTime(clock(earlierBed))}>
+                  Sleep at {time(earlierBed)}
+                </button>
+              )}
+            {bedtimeChanged &&
+              preserve &&
+              latestWake >= following.wake &&
+              latestWake < next.wake && (
+                <button onClick={() => setPreserve(false)}>
+                  Keep {time(following.wake)} wake-up
+                </button>
+              )}
           </div>
         )
       )}
@@ -402,7 +612,7 @@ export function Routines({
         disabled={!valid || !changed}
         onClick={() => save(rule)}
       >
-        {valid && allClashes.length
+        {valid && clashes.length
           ? "Save with overlap"
           : days
             ? "Save repeating routines"

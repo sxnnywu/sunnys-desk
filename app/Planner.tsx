@@ -63,6 +63,8 @@ import "./calendarMotion.css";
 const Artwork = dynamic(() => import("./Artwork"));
 
 export type Panel =
+  | "library"
+  | "weekly"
   | "shortcuts"
   | "repeats"
   | "filter"
@@ -86,6 +88,11 @@ export type View = {
   weekTab: boolean;
 };
 type Props = View & {
+  due?: Map<string, (Item | import("../lib/taskPlan").InboxTask)[]>;
+  inboxCount?: number;
+  weeklyStrip?: ReactNode;
+  onDue?: (task: Item | import("../lib/taskPlan").InboxTask) => void;
+  dropInbox?: (id: string, date: string, minute?: number) => void;
   itemsFor: (date: string) => Item[];
   split?: {
     editor: TaskEditor;
@@ -767,8 +774,23 @@ export function Calendar({ p }: { p: Props }) {
                   (date === TODAY ? "is-today " : "") +
                   (date === p.date ? "is-active" : "")
                 }
-                title={label(date)}
+                title={[
+                  label(date),
+                  ...(p.due?.get(date) ?? []).map((t) => "Due · " + t.title),
+                ].join(" · ")}
                 data-calendar-date={date}
+                data-has-due={!!p.due?.get(date)?.length || undefined}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("application/x-desk-task"))
+                    e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  const id = e.dataTransfer.getData("application/x-desk-task");
+                  if (id) {
+                    e.preventDefault();
+                    p.dropInbox?.(id, date);
+                  }
+                }}
                 aria-current={date === TODAY ? "date" : undefined}
                 aria-label={label(date)}
               >
@@ -794,6 +816,31 @@ export function Calendar({ p }: { p: Props }) {
                 className={"lane " + (date === p.date ? "focused" : "")}
                 data-calendar-lane={date}
                 data-first-minute={first * 60}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("application/x-desk-task"))
+                    e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  const id = e.dataTransfer.getData("application/x-desk-task");
+                  if (!id) return;
+                  e.preventDefault();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  p.dropInbox?.(
+                    id,
+                    date,
+                    Math.max(
+                      0,
+                      Math.min(
+                        1425,
+                        first * 60 +
+                          Math.floor(
+                            ((e.clientY - rect.top) / rect.height) * hours * 4,
+                          ) *
+                            15,
+                      ),
+                    ),
+                  );
+                }}
                 onClick={(e) => {
                   if (e.target !== e.currentTarget) return;
                   const rect = e.currentTarget.getBoundingClientRect();

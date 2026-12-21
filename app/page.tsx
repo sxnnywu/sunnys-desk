@@ -88,7 +88,22 @@ import {
 } from "./Planner";
 import type { ExtrasData } from "./Extras";
 import { type Activity, sampleLogs } from "../lib/logs";
-import EditItem, { type EditorFields } from "./EditItem";
+import EditItem, { type EditorFields, type PlanOptions } from "./EditItem";
+import type { CalendarState } from "../lib/googleCalendar";
+import type { Reading } from "../lib/extrasData";
+import { useShelf } from "./useShelf";
+import {
+  deadlines,
+  onDay,
+  storeAway,
+  toInbox,
+  updateSessions,
+  type InboxTask,
+  type WeeklyTarget,
+  type Collections,
+} from "../lib/taskPlan";
+import { WeeklyStrip, WeeklySummary, InboxStrip } from "./WeeklyPlans";
+import "./taskPlan.css";
 import { initializeDeskClock, useDeskClock } from "./Clock";
 import { DEFAULT_TIME_ZONE, localTimestamp } from "../lib/clock";
 import {
@@ -106,6 +121,20 @@ import {
 
 // Keep the default planner and its inline editor ready on the first load.
 // Other sections can start loading on pointer or keyboard intent.
+const TaskLibrary = dynamic(() => import("./TaskLibrary"), {
+  loading: SectionLoading,
+});
+const WeeklyEditor = dynamic(
+  () => import("./WeeklyPlans").then((m) => m.WeeklyEditor),
+  { loading: SectionLoading },
+);
+const GoogleCalendar = dynamic(
+  () => import("./GoogleCalendar").then((m) => m.GoogleCalendar),
+  { loading: SectionLoading },
+);
+const GoogleCalendarSync = dynamic(() =>
+  import("./GoogleCalendar").then((m) => m.GoogleCalendarSync),
+);
 const Designs = dynamic(() => import("./Designs"), { loading: SectionLoading });
 const Connections = dynamic(() => import("./Connections"), {
   loading: SectionLoading,
@@ -137,8 +166,19 @@ const pages = {
   Insights: ChartNoAxesColumn,
 };
 type Page = keyof typeof pages;
-type Panel = PlannerPanel | "connections" | "proposals";
+type Panel =
+  | PlannerPanel
+  | "connections"
+  | "proposals"
+  | "search"
+  | "gcal"
+  | "googleEvent";
 const titles: Record<Panel, string> = {
+  library: "Task inbox",
+  search: "Search desk",
+  weekly: "Weekly goals",
+  gcal: "Google Calendar",
+  googleEvent: "Google event",
   filter: "Show in daybook",
   shortcuts: "Shortcuts & history",
   repeats: "Paused repeats",
@@ -164,7 +204,8 @@ type Popup = {
   focusTime?: boolean;
   fields?: EditorFields;
 };
-type Data = {
+type Data = Collections & {
+  calendar?: CalendarState;
   items: Item[];
   logs: Activity[];
   series: Series[];
@@ -379,6 +420,8 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const completedAt = localTimestamp(clock);
   const lastToday = useRef(clock.today);
   const [extras, setExtras] = useState(connection?.document.extras);
+  const [shelf] = useShelf({ live, extras, saveExtras: setExtras });
+  const [openShelfId, selectShelf] = useState<string>();
   const [imported, setImported] = useState(connection?.document.imported);
   const baseCategory = live ? "General" : "Personal";
   const [data, setData] = useState<Data>(initial);
@@ -407,6 +450,20 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const lastScroll = useRef(0);
   const { look, favorites } = prefs;
   const { items, logs } = data;
+  const due = useMemo(() => deadlines(data), [data]);
+  const activeInbox = useMemo(
+    () => data.inbox?.filter((i) => !i.completed) ?? [],
+    [data.inbox],
+  );
+  const weekly = data.weekly ?? [];
+  const blockTitles = useMemo(() => {
+    const titles = new Map(shelf.map((r) => [r.id, r.title]));
+    return items.map((item) => {
+      if (!item.shelfId) return item;
+      const title = titles.get(item.shelfId);
+      return { ...item, companion: title === item.title ? undefined : title };
+    });
+  }, [items, shelf]);
   // Include both weeks of repeats for comparisons, without saving a browsed week.
   const insightItems = useMemo(() => {
     if (page !== "Insights") return items;
@@ -436,6 +493,13 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       extras,
     }),
     [zone, imported, data, prefs, extras, live],
+  );
+  const shelfBudget = useMemo(
+    () =>
+      live && page === "Shelf"
+        ? 3500000 - new TextEncoder().encode(JSON.stringify(current)).length
+        : undefined,
+    [live, page, current],
   );
   function receive(doc: Workspace) {
     past.current = [];
@@ -590,7 +654,12 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     name: Panel,
     args?: { item?: Item; date?: string; minute?: number; focusTime?: boolean },
   ) {
-    const d = args?.date ?? args?.item?.date ?? date;
+    if (name === "edit" && args?.item?.google?.source === "import")
+      name = "googleEvent";
+    const d =
+      name === "routines" && args?.item?.id.startsWith("wind-carry-")
+        ? addDays(args.item.date, -1)
+        : (args?.date ?? args?.item?.date ?? date);
     const start = args?.minute ?? null;
     const item =
       name === "new"
@@ -641,7 +710,28 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     const previous = from.current.pop();
     if (!previous) return;
     to.current.push(snapshot(previous.text));
-    setData(previous.data);
+    // Undo changes the plan. Keep remote event IDs and the last confirmed
+    // version so the next automatic sync updates the existing Google copy.
+    const next = previous.data;
+    if (data.calendar?.syncAll && next.calendar !== data.calendar) {
+      const links = new Map(
+        data.calendar.links?.map((l) => [l.itemId, l.eventId]),
+      );
+      const calendarId = data.calendar.destination;
+      setData({
+        ...next,
+        calendar: data.calendar,
+        items: next.items.map((i) => {
+          const eventId = links.get(i.id);
+          return eventId && calendarId
+            ? {
+                ...i,
+                google: { source: "published" as const, calendarId, eventId },
+              }
+            : i;
+        }),
+      });
+    } else setData(next);
     setDate(previous.date);
     setCategory(previous.category);
     setFilter(previous.filter);
@@ -677,7 +767,40 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     rule?: RepeatRule,
     scope: RepeatScope = "one",
     more = false,
+    options?: PlanOptions,
   ) {
+    if (item.google?.source === "import") return;
+    let inbox = data.inbox;
+    if (options?.inbox) {
+      change(
+        {
+          ...data,
+          items: items.filter((i) => i.id !== item.id),
+          inbox: [
+            toInbox(item),
+            ...(inbox ?? []).filter((t) => t.id !== item.id),
+          ],
+        },
+        "Saved to inbox",
+      );
+      close();
+      return;
+    }
+    if (inbox?.some((t) => t.id === item.id))
+      inbox = inbox.filter((t) => t.id !== item.id);
+    let goals = data.weekly;
+    if (options?.goalCount) {
+      const goal = {
+        id: crypto.randomUUID(),
+        title: item.title,
+        category: item.category,
+        count: options.goalCount,
+        since: monday(item.date),
+      };
+      goals = [...weekly, goal];
+      item = { ...item, targetId: goal.id };
+    }
+    if (item.targetId) item = { ...item, missed: "expire" };
     const before = items.find((i) => i.id === item.id);
     const changedDay =
       item.date !== before?.date || monday(date) !== monday(item.date);
@@ -689,7 +812,18 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         : item.start !== before.start && item.start !== null
           ? "Moved to " + time(item.start)
           : "Changes saved";
-    commitPlan(plan, text, changedDay ? item.date : date);
+    plan.items = updateSessions(plan.items, item, options?.additional);
+    let next = { ...data, ...plan, inbox, weekly: goals };
+    if (options?.release && item.taskId && item.completed) {
+      for (const row of plan.items)
+        if (
+          row.taskId === item.taskId &&
+          row.id !== item.id &&
+          (row.date > TODAY || (row.date === TODAY && (row.start ?? 0) > NOW))
+        )
+          next = storeAway(next, row.id, "trash", completedAt, false);
+    }
+    commitPlan(next, text, changedDay ? item.date : date);
     if (split) {
       if (category && item.category !== category) setCategory(item.category);
       if (
@@ -730,7 +864,9 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       {
         ...data,
         items: items.map((i) =>
-          i.id === item.id ? { ...i, completed, inProgress: undefined } : i,
+          i.id === item.id || (item.taskId && item.taskId === i.taskId)
+            ? { ...i, completed, inProgress: undefined }
+            : i,
         ),
       },
       completed ? "Completed " + item.title : "Reopened " + item.title,
@@ -753,6 +889,11 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       ) {
         e.preventDefault();
         stepHistory(e.shiftKey || e.key.toLowerCase() === "y");
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        open("search");
+        return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "[" || e.key === "]") {
@@ -838,7 +979,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     });
   }
   const view: View = {
-    items,
+    items: blockTitles,
     date,
     filter,
     selected: popup?.item?.id || selected,
@@ -853,6 +994,15 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     editing && split ? (editor === "quick" ? "quick" : "panel") : undefined;
   const itemEditor = editing && (
     <EditItem
+      shelf={shelf}
+      targets={weekly}
+      archive={(item) => {
+        change(
+          storeAway(data, item.id, "archive", completedAt),
+          "Archived " + item.title,
+        );
+        close();
+      }}
       key={editing.id}
       variant={inline ? "inline" : variant}
       fresh={pnl === "new"}
@@ -871,13 +1021,103 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       remove={(item) =>
         item.seriesId
           ? repeatAction(item, "skip")
-          : apply(
-              items.filter((i) => i.id !== item.id),
+          : commitPlan(
+              storeAway(data, item.id, "trash", completedAt, false),
               "Removed " + item.title,
             )
       }
     />
   );
+  function showPlanner(item: Item, existing: boolean) {
+    if (page !== "Planner") navigate("Planner");
+    setCategory("");
+    setFilter("All items");
+    setExpanded(false);
+    tab(false);
+    focusDay(item.date);
+    display({
+      name:
+        item.google?.source === "import"
+          ? "googleEvent"
+          : existing
+            ? "edit"
+            : "new",
+      item,
+      date: item.date,
+    });
+  }
+  function planInbox(row: InboxTask, day = date, start?: number) {
+    const item = onDay(row, day);
+    if (start !== undefined) item.start = start;
+    showPlanner(item, false);
+  }
+  function dropInbox(id: string, day: string, minute?: number) {
+    const row = activeInbox.find((t) => t.id === id);
+    if (row && !popup) planInbox(row, day, minute);
+  }
+  function planGoal(t: WeeklyTarget) {
+    showPlanner(
+      {
+        id: crypto.randomUUID(),
+        title: t.title,
+        category: t.category,
+        targetId: t.id,
+        kind: "task",
+        date: popup?.date ?? date,
+        start: null,
+        end: null,
+      },
+      false,
+    );
+  }
+  function planReading(r: Reading) {
+    const category =
+      live && !prefs.categories?.some((c) => c.name === "Learning")
+        ? baseCategory
+        : "Learning";
+    showPlanner(
+      {
+        id: crypto.randomUUID(),
+        title: r.title,
+        category,
+        shelfId: r.id,
+        kind: "flex",
+        date: date < TODAY ? TODAY : date,
+        minutes: r.minutes ?? 20,
+        start: null,
+        end: null,
+      },
+      false,
+    );
+  }
+  function linkReading(item: Item, r?: Reading) {
+    if (item.kind === "routine" || item.google?.source === "import") return;
+    const plan = saveRepeat(items, data.series, {
+      ...item,
+      shelfId: r?.id,
+      companion: r?.title === item.title ? undefined : r?.title,
+    });
+    commitPlan(plan, r ? "Shelf item linked" : "Shelf item unlinked");
+  }
+  function showReading(id: string) {
+    selectShelf(id);
+    close();
+    navigate("Shelf");
+  }
+  function onDue(t: InboxTask | Item) {
+    if ("date" in t) showPlanner(t, true);
+    else planInbox(t);
+  }
+  function saveCalendar(
+    updated: Item[],
+    calendar: CalendarState,
+    message: string,
+  ) {
+    past.current = [];
+    future.current = [];
+    setData((prev) => ({ ...prev, items: updated, calendar }));
+    notify({ text: message });
+  }
   function render(theme: Look, preview = false) {
     return (
       <div
@@ -900,9 +1140,41 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
           }}
         />
         <main className="shell">
+          {!preview && live && data.calendar?.syncAll && (
+            <GoogleCalendarSync
+              items={items}
+              calendar={data.calendar}
+              series={data.series}
+              date={clock.today}
+              active={!popup && sync === "saved"}
+              open={() => open("gcal")}
+              save={(updated, calendar) =>
+                setData((prev) => ({ ...prev, items: updated, calendar }))
+              }
+            />
+          )}
+
           {preview || page === "Planner" ? (
             <Planner
               {...view}
+              due={due}
+              inboxCount={activeInbox.length}
+              onDue={onDue}
+              dropInbox={dropInbox}
+              weeklyStrip={
+                !preview && (
+                  <>
+                    <InboxStrip rows={activeInbox} plan={planInbox} />
+                    <WeeklyStrip
+                      items={items}
+                      date={date}
+                      targets={weekly}
+                      manage={() => open("weekly")}
+                      plan={planGoal}
+                    />
+                  </>
+                )
+              }
               itemsFor={itemsFor}
               split={
                 split && !preview
@@ -970,6 +1242,21 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               extras={extras}
               saveExtras={setExtras}
               page={page}
+              weeklyGoals={
+                <WeeklySummary
+                  targets={weekly}
+                  items={insightItems}
+                  date={clock.today}
+                  shelf={shelf}
+                  manage={() => open("weekly", { date: clock.today })}
+                  read={showReading}
+                />
+              }
+              openShelfId={openShelfId}
+              onShelfOpened={() => selectShelf(undefined)}
+              onPlanShelf={planReading}
+              onLinkShelf={linkReading}
+              shelfBudget={shelfBudget}
               items={insightItems}
               categories={[
                 ...new Set([
@@ -1041,6 +1328,59 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               close={close}
               wide={pnl === "gallery"}
             >
+              {(pnl === "library" || pnl === "search") && (
+                <TaskLibrary
+                  initial={pnl === "search" ? "Search" : "Inbox"}
+                  data={data}
+                  shelf={shelf}
+                  now={completedAt}
+                  baseCategory={baseCategory}
+                  change={(plan, text) => change({ ...data, ...plan }, text)}
+                  edit={(i) => showPlanner(i, true)}
+                  viewShelf={showReading}
+                  plan={planInbox}
+                />
+              )}
+              {pnl === "weekly" && (
+                <WeeklyEditor
+                  date={param.date}
+                  items={items}
+                  targets={weekly}
+                  baseCategory={baseCategory}
+                  plan={planGoal}
+                  edit={(i) => showPlanner(i, true)}
+                  save={(list) =>
+                    change({ ...data, weekly: list }, "Weekly goals saved")
+                  }
+                />
+              )}
+              {pnl === "gcal" && (
+                <GoogleCalendar
+                  date={date}
+                  items={items}
+                  series={data.series}
+                  calendar={data.calendar}
+                  live={live}
+                  save={saveCalendar}
+                />
+              )}
+              {pnl === "googleEvent" && popup.item && (
+                <>
+                  <h3>{popup.item.title}</h3>
+                  <p className="note">
+                    {label(popup.item.date)} ·{" "}
+                    {popup.item.start !== null
+                      ? time(popup.item.start)
+                      : "All day"}
+                    <br />
+                    Read-only from Google Calendar. Edit the original there,
+                    then refresh your calendar in Desk.
+                  </p>
+                  <button className="btn" onClick={() => open("gcal")}>
+                    Google Calendar
+                  </button>
+                </>
+              )}
               {pnl === "gallery" && (
                 <Designs
                   render={(look) => render(look, true)}
@@ -1115,6 +1455,8 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               )}
               {pnl === "log" && (
                 <QuickLog
+                  items={insightItems}
+                  logs={logs}
                   live={live}
                   extras={extras}
                   saveExtras={setExtras}
@@ -1228,6 +1570,25 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               )}
               {pnl === "settings" && (
                 <>
+                  <button className="choice" onClick={() => open("library")}>
+                    <Inbox size={18} />
+                    Task inbox
+                    <ChevronRight size={15} />
+                  </button>
+                  <button className="choice" onClick={() => open("search")}>
+                    <History size={18} />
+                    Search desk · ⌘ K<ChevronRight size={15} />
+                  </button>
+                  <button className="choice" onClick={() => open("weekly")}>
+                    <Repeat2 size={18} />
+                    Weekly goals
+                    <ChevronRight size={15} />
+                  </button>
+                  <button className="choice" onClick={() => open("gcal")}>
+                    <CalendarDays size={18} />
+                    Google Calendar
+                    <ChevronRight size={15} />
+                  </button>
                   {connection ? (
                     <>
                       <p className="note">

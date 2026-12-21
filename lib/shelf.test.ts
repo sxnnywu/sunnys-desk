@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Reading } from "./extrasData.ts";
 import {
+  previewShelfImport,
   safeShelfUrl,
   searchShelf,
   shelfTitle,
@@ -134,4 +135,80 @@ test("shelf search handles titles and notes, and includes archived items only on
     ["end"],
   );
   assert.deepEqual(ids(searchShelf(shelf, { status: "Dropped" })), ["drop"]);
+});
+
+test("paste preview separates duplicate titles, direct links and unsafe input", () => {
+  const source = [
+    ...shelf,
+    { ...shelf[0], id: "old", title: "https://example.org/book" },
+  ];
+  const copy = structuredClone(source);
+  const rows = previewShelfImport(
+    "  \r\nThe   LONG way home\nSea and sky\tA Person\thttps://example.org/sea\nsea AND sky\ta person\nhttps://example.org/book\nhttps://EXAMPLE.org/other\nhttps://example.org/next\njavascript:bad\nTitle\tA\thttps://user:pass@example.org/",
+    source,
+    "Book",
+    "Saved",
+  );
+  assert.deepEqual(
+    rows.map((r) => r.issue),
+    [
+      "Duplicate",
+      undefined,
+      "Duplicate",
+      "Duplicate",
+      undefined,
+      undefined,
+      "Use an http or https link without sign-in details.",
+      "Check the link.",
+    ],
+  );
+  assert.equal(rows[1].item?.creator, "A Person");
+  assert.equal(rows[1].item?.status, "Saved");
+  assert.equal(rows[1].line, 3);
+  assert.deepEqual(source, copy);
+});
+
+test("titles in different formats and episodes stay distinct, search covers creators and series", () => {
+  const existing = {
+    ...shelf[0],
+    creator: "S. Carter",
+    series: "Acoustic tours",
+    episode: "Morning",
+  };
+  const [show] = previewShelfImport(
+    existing.title,
+    [existing],
+    "Podcast",
+    "Continue",
+  );
+  assert.equal(show.item?.status, "Continue");
+  assert.deepEqual(
+    searchShelf([existing, ...shelf], {
+      kind: "Book",
+      query: "CARTER tours morning",
+    }),
+    [existing],
+  );
+  assert.deepEqual(
+    searchShelf([existing, ...shelf], { kind: "Podcast", query: "Carter" }),
+    [],
+  );
+});
+
+test("different episode links on one show are kept, repeated URLs are skipped", () => {
+  const rows = previewShelfImport(
+    [
+      "Town radio\tJ. Dawes\thttps://example.org/show?ep=1",
+      "Town radio\tJ. Dawes\thttps://example.org/show?ep=2",
+      "My favourite\t\thttps://example.org/show?ep=1",
+      "Town radio\tJ. Dawes",
+    ].join("\n"),
+    [],
+    "Podcast",
+    "Continue",
+  );
+  assert.deepEqual(
+    rows.map((r) => r.issue),
+    [undefined, undefined, "Duplicate", "Duplicate"],
+  );
 });
