@@ -8,6 +8,7 @@ import {
 } from "../../../server/access";
 import { readDesk, updateDesk } from "../../../server/storage";
 import { validDesk } from "../../../lib/deskFormat";
+import { pendingCount } from "../../../server/scheduleChanges";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -17,9 +18,18 @@ export async function GET(req: Request) {
   if (!(await authorized())) return challenge();
   try {
     const { record } = await readDesk();
+    const inbox =
+      req.headers.get("x-include-pending") === "1"
+        ? { pendingCount: pendingCount(record) }
+        : {};
     if (req.headers.get("x-current-version") === record.version)
-      return json({ unchanged: true });
-    return json({ ...record, local: !!localFolder() });
+      return json({ unchanged: true, ...inbox });
+    return json({
+      version: record.version,
+      document: record.document,
+      local: !!localFolder(),
+      ...inbox,
+    });
   } catch {
     return json({ unavailable: true }, 503);
   }

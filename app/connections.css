@@ -62,9 +62,29 @@
   color: color-mix(in srgb, var(--ink) 70%, var(--muted));
 }
 .mc-content li {
-  justify-content: space-between;
-  padding: 12px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 15px 0;
   border-bottom: 1px solid var(--rule);
+}
+.mc-grant {
+  grid-column: 1/-1;
+}
+.mc-mode select {
+  min-height: 38px;
+  border-radius: var(--button-radius);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 6px 9px;
+  font: inherit;
+  font-weight: 550;
+  width: 100%;
+  cursor: pointer;
+}
+.mc-mode p,
+.mc-grant .mc-actions {
+  margin-top: 8px;
 }
 .mc-actions {
   justify-content: flex-end;
@@ -85,6 +105,8 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .mc-content,
+  .mc-mode p,
+  .mc-grant .mc-actions,
   .mc-content [role="status"]:not(:empty),
   .mc-content [role="alert"] {
     animation: mc-enter var(--motion-enter) var(--motion-ease);

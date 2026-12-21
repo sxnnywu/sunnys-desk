@@ -1,6 +1,22 @@
-# Read the planner with MCP
+# Use the planner with MCP
 
-Ask “What’s left today?” or “Can I fit an uninterrupted hour in tomorrow?” The server uses the same week, exceptions, automatic ends, protected routines and flexible reservations as the planner.
+Ask “What’s left today?”, “Suggest a new time for reading before my call” or “Add a task to buy stamps on Friday.” The server uses the same week, exceptions, automatic ends, protected routines and flexible reservations as the planner.
+
+## Review and apply changes
+
+1. Ask an assistant to **suggest** a change. Open the review link or the **Schedule changes** inbox in the planner. Compare dates, times, categories, deadlines, completion and any affected automatic ends.
+2. **Approve** saves the whole proposal together. **Dismiss** leaves the planner alone. If the schedule on an affected day changes, ask for a fresh suggestion. Other days can still have pending proposals.
+3. In **History**, check which connection made a change. **Undo** restores the latest applied change while the schedule is still current. This works for approvals and direct edits.
+
+Only the signed-in owner can decide. A request for a preview always goes to the inbox. A direct request follows the connection setting.
+
+| Access | What the assistant can do |
+| --- | --- |
+| Read only | Read any date and find available time |
+| Propose changes | Send changes to the inbox and check their status |
+| Direct edits | Also add, edit, move or complete one ordinary task immediately |
+
+Fixed events, repeats, flexible reservations, conflicts, deletions, reopening a task, multiple changes and adjustments to neighboring automatic ends always need review. Repeat changes apply to one occurrence. Edit protected routine rules in the planner. An assistant cannot approve, dismiss, undo or give itself access.
 
 ## Connect an app
 
@@ -8,7 +24,9 @@ Ask “What’s left today?” or “Can I fit an uninterrupted hour in tomorrow
 2. Add the URL to a client below. Choose OAuth with dynamic client registration (DCR) if asked.
 3. Sign in to the desk as its owner. Check the callback address and approve only requests you started. The app supplies its own display name. **Deny** returns no code.
 
-Access starts off. An approval grants one client access to **any date** for up to 30 days. The scope is `planner:read`. This includes titles, categories, planned times, status, deadlines, routines and availability. Text in a title is visible to that client. Separate notes, source metadata, logs, money, shelf entries, follower history, backups and credentials are excluded. Clients cannot change the planner.
+Access starts off. An approval grants one client access to **any date** for up to 30 days. The `planner:read` scope includes titles, categories, planned times, status, deadlines, routines and availability. Text in a title is visible to that client. Separate notes, source metadata, logs, money, shelf entries, follower history, backups and credentials are excluded.
+
+Older credentials remain read only. Reconnect with both `planner:read` and `planner:changes` to see the access selector on the consent screen. It defaults to **Read only**. For a connection with both scopes you can change the setting later in **Connections**. A client registered with only the old read scope may need a fresh registration. Refreshing an old token cannot add access.
 
 Use **Revoke** in Connections to block future requests, including token refresh. A client may retain answers already received. Start a separate login per client so revoking one leaves the others alone. If two installations share credentials, they also share a grant.
 
@@ -20,11 +38,19 @@ Replace the example URL with the address you copied.
 codex mcp add sunnys-desk --url https://your-production-domain.example/mcp
 ```
 
-If the browser flow doesn't start, run `codex mcp login sunnys-desk`. If a client asks for a registration method, select DCR. After approval, try “Use sunnys-desk to find my free windows of at least 45 minutes today.” [Codex MCP setup](https://developers.openai.com/codex/mcp/).
+To request both scopes for an existing connection, run the following and select the access level in Sunny’s Desk.
 
-### ChatGPT and other clients
+```sh
+codex mcp login sunnys-desk --scopes planner:read,planner:changes --oauth-client-registration dcr
+```
+
+Try “Use sunnys-desk to find my free windows of at least 45 minutes today.” [Codex MCP setup](https://developers.openai.com/codex/mcp/).
+
+### ChatGPT, Dot and other clients
 
 For a ChatGPT workspace with custom MCP app support, create a private app with the hosted HTTPS URL, OAuth and DCR. Leave preconfigured client credentials blank. Review the redirect shown by ChatGPT against the [OpenAI OAuth callback documentation](https://developers.openai.com/apps-sdk/build/auth/). Complete sign-in and enable the app in a conversation. This is a connection to your own workspace, with no public app submission.
+
+For an existing private app, refresh its tools and reconnect for the additional scope. When Dot uses the same ChatGPT connection, both share its permissions and history. Client confirmation prompts can still appear independently of desk approval.
 
 A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports), OAuth discovery, DCR and PKCE S256. Use the exact URL without a trailing slash. The server accepts loopback HTTP callbacks for native apps and OpenAI's ChatGPT connector callbacks. It rejects other hosted callbacks. A client that only supports static bearer keys or client metadata documents needs another integration.
 
@@ -34,6 +60,11 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 | --- | --- | --- |
 | `get_day` | `{"date":"2027-03-01"}` | Planned items with stable opaque IDs, automatic end indicators, current, next, conflicts and availability |
 | `find_open_windows` | `{"minMinutes":60}` | Only time windows of at least an hour, plus totals for the full day without item names |
+| `propose_schedule_change` | `{"version":"<version>","requestId":"plan-001","changes":[{"action":"edit","date":"2027-03-01","id":"<item id>","start":"14:00"}]}` | A pending preview with a review link |
+| `apply_schedule_change` | `{"version":"<version>","requestId":"task-001","change":{"action":"add","title":"Buy stamps","date":"2027-03-05","due":"2027-03-08"}}` | An applied change or a pending preview if approval is required |
+| `get_schedule_change` | `{"requestId":"plan-001"}` | Status of a request from this connection |
+
+Read `get_day` for the affected dates and supply its current `version`. For a move, identify the original `date` and set `toDate`. Changing only the start preserves duration or an automatic end. Use a new request ID for a new action and reuse the exact arguments on a retry. A group of up to 12 changes belongs in one proposal. The server retains up to 24 current proposals and roughly 50 recent decisions privately outside the exported desk. The planner and each decision are saved in one conditional write. A stale client must read the day again.
 
 Dates are optional and use the desk's local day in America/Toronto. A date is `YYYY-MM-DD` in 1900–2100. Times are local, with `24:00` for midnight at the end of a day. Minimum duration is an integer from 1 to 1440 minutes. A blank end follows the next later item that day. A final open start has unknown duration. When `uncertain` is true, treat openings as provisional. Unplaced reservations reduce total unclaimed time without blocking a particular gap. Elapsed time and task completion are distinct.
 
@@ -43,7 +74,7 @@ From the repository root with Node 24, run `npm ci`, `npm run build` and `npm ru
 
 1. Open [the sample desk](http://127.0.0.1:3239/?live=1).
 2. Run `codex mcp add desk-sample --url http://127.0.0.1:3239/mcp` or use another local client. Approve access in the sample desk.
-3. Compare both tools against the displayed availability. Revoke the app in the sample desk and check that further requests require sign-in. Run `codex mcp remove desk-sample` if added and stop the sample server with Ctrl+C.
+3. Compare the availability tools against the display. To test edits, sign in with both scopes as above using the name `desk-sample`. Propose a move, approve it and undo it from History. Revoke the app and check that further requests require sign-in. Run `codex mcp remove desk-sample` if added and stop the sample server with Ctrl+C.
 
 ## Deployment and checks
 
@@ -63,4 +94,4 @@ In the second terminal, set `DESK_LOCAL_DIR` to the path printed above, then run
 DESK_STORAGE_TESTS=1 DESK_MCP_TESTS=1 DESK_URL=http://127.0.0.1:3238 npm run e2e -- tests/mcp.spec.ts --workers=1
 ```
 
-The tests create synthetic data. They cover independent grants, matching 165 unclaimed minutes, fresh reads, authorization denial, code reuse, token rotation, revocation, unavailable writes and excluded private fields. Codex CLI and two MCP SDK clients were exercised locally. ChatGPT and Dot have not been verified end to end.
+The tests use two independent SDK clients and synthetic data. They cover matching 165 unclaimed minutes, placing a reservation without counting it twice, direct edits, approvals, dismissal, retries, conflicting saves, undo, scope enforcement, token rotation, revocation and excluded private fields. Run `tests/proposal-ui.spec.ts` for mobile review and sync checks. For live client verification, check tool discovery separately in each client and use a fictional desk for edit tests.

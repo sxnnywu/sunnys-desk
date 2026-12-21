@@ -70,3 +70,28 @@
 .desk-restore p {
   margin-bottom: 10px;
 }
+.desk-inbox {
+  position: relative;
+}
+.desk-inbox span {
+  position: absolute;
+  top: -2px;
+  right: -1px;
+  min-width: 16px;
+  border-radius: 99px;
+  padding: 0 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px var(--paper);
+  font: 700 10px/16px var(--sans);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desk-inbox span {
+    animation: desk-reveal var(--motion-enter) var(--motion-ease);
+  }
+}
+@container desk (width < 365px) {
+  .topbar:has(.desk-inbox) .wordmark span {
+    display: none;
+  }
+}

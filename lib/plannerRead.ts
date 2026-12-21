@@ -24,12 +24,12 @@ export function isPlannerDate(value: string) {
 }
 
 // Use 24:00 exclusively for the end of this calendar day.
-function hhmm(minutes: number) {
+export function hhmm(minutes: number) {
   const two = (n: number) => String(n).padStart(2, "0");
   return two(Math.floor(minutes / 60)) + ":" + two(minutes % 60);
 }
 
-function readDay(
+export function readDay(
   document: unknown,
   requested: string | undefined,
   instant: Date,
@@ -105,7 +105,7 @@ function status(item: Item, today: string) {
 
 // Imported IDs embed Notion identifiers. Keep a stable reference without
 // returning those source IDs, source links, notes, logs or workspace data.
-function plannerId(item: Item) {
+export function plannerId(item: Item) {
   return createHash("sha256").update(item.id).digest("base64url").slice(0, 22);
 }
 

@@ -44,9 +44,9 @@ Keep snapshots, backups and credentials out of source control and deployment upl
 
 Vercel builds each push to `main` on GitHub and publishes successful builds to production. Check the Vercel status on the GitHub commit to follow a deployment. Routine updates use the existing private store and need no data import.
 
-## Read the planner through MCP
+## Connect an assistant to the planner
 
-Open **Desk settings → Connections** to copy the server URL, check the planner reader, or revoke an app. Each connection needs your approval. The two tools read a day or find open windows. Logs, money, notes and the learning shelf stay outside this grant. See the [setup and testing guide](docs/mcp.md) for Codex, ChatGPT and a fictional sample desk.
+Open **Desk settings → Connections** to grant read-only access, allow suggestions or enable direct edits to individual tasks. Use **Schedule changes** to review before-and-after details, approve or dismiss proposals and undo the last applied change. Fixed events, conflicts, repeated items, deletions and group changes always need review. Logs, money, notes and the learning shelf stay private. See the [setup and testing guide](docs/mcp.md) for Codex, ChatGPT, Dot and a fictional sample desk.
 
 ## Explore Timeline
 
@@ -116,7 +116,7 @@ Press **?** to view shortcuts and access undo and redo for up to 50 changes sinc
 
 ## Scope and checks
 
-The scheduling change preview is demo-only. Live agent access is read-only. Bedtime is fixed at midnight. Repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
+The agent demo is separate from the live review inbox. Bedtime is fixed at midnight. Repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
 
 | Command | What it checks |
 | --- | --- |

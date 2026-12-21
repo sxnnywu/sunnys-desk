@@ -30,6 +30,7 @@ import {
   LockKeyhole,
   CalendarClock,
   Plug,
+  Inbox,
 } from "lucide-react";
 import {
   seed,
@@ -108,6 +109,9 @@ const Designs = dynamic(() => import("./Designs"), { loading: SectionLoading });
 const Connections = dynamic(() => import("./Connections"), {
   loading: SectionLoading,
 });
+const Proposals = dynamic(() => import("./Proposals"), {
+  loading: SectionLoading,
+});
 const Month = dynamic(() => import("./Notebook").then((m) => m.Month));
 const Extras = dynamic(() => import("./Extras"), { loading: SectionLoading });
 const QuickLog = dynamic(() => import("./Extras").then((m) => m.QuickLog), {
@@ -132,7 +136,7 @@ const pages = {
   Insights: ChartNoAxesColumn,
 };
 type Page = keyof typeof pages;
-type Panel = PlannerPanel | "connections";
+type Panel = PlannerPanel | "connections" | "proposals";
 const titles: Record<Panel, string> = {
   filter: "Show in daybook",
   shortcuts: "Shortcuts & history",
@@ -147,6 +151,7 @@ const titles: Record<Panel, string> = {
   assistant: "Agent preview",
   settings: "Desk settings",
   connections: "Connections",
+  proposals: "Schedule changes",
   gallery: "Explore designs",
 };
 // Keep the draft when a row moves between the list and a dialog.
@@ -202,6 +207,10 @@ type Workspace = {
   extras?: ExtrasData;
 };
 
+function withoutRoutines(data: Data) {
+  return { ...data, items: data.items.filter((i) => i.kind !== "routine") };
+}
+
 function Header({
   page,
   navigate,
@@ -211,7 +220,9 @@ function Header({
   theme,
   date,
   focus,
+  pendingCount,
 }: {
+  pendingCount?: number;
   theme: ThemeId;
   date: string;
   focus: (d: string) => void;
@@ -286,6 +297,22 @@ function Header({
           </div>
         )}
         <div className="global-actions">
+          {pendingCount !== undefined && (
+            <button
+              className="ib desk-inbox"
+              aria-label="Schedule changes"
+              aria-description={pendingCount + " awaiting review"}
+              title={"Schedule changes · " + pendingCount + " awaiting review"}
+              onClick={() => open("proposals")}
+            >
+              <Inbox size={17} />
+              {pendingCount > 0 && (
+                <span aria-hidden="true" key={pendingCount}>
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+          )}
           {theme === "timeline" ? (
             <IconBtn
               icon={Palette}
@@ -402,12 +429,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       schema: 1,
       timeZone: zone,
       imported,
-      data: {
-        ...data,
-        items: live
-          ? data.items.filter((i) => i.kind !== "routine")
-          : data.items,
-      },
+      data: live ? withoutRoutines(data) : data,
       prefs,
       extras,
     }),
@@ -416,22 +438,36 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   function receive(doc: Workspace) {
     past.current = [];
     future.current = [];
-    setData({
+    const hydrated = {
       ...doc.data,
       items: fillCatchUp(itemsOn(doc.data, date), doc.data.series),
-    });
+    };
+    setData(hydrated);
     setPrefs(doc.prefs);
     setExtras(doc.extras);
     setImported(doc.imported);
     setCategory("");
     setFilter("All items");
     notify(null);
+    return {
+      schema: doc.schema,
+      timeZone: zone,
+      imported: doc.imported,
+      data: withoutRoutines(hydrated),
+      prefs: doc.prefs,
+      extras: doc.extras,
+    };
   }
-  const sync = useDeskSync(
+  const {
+    status: sync,
+    pendingCount,
+    isCurrent,
+    syncInbox,
+  } = useDeskSync(
     connection,
     current,
     ready,
-    page !== "Planner" || !!popup,
+    popup ? popup.name !== "proposals" : page !== "Planner",
     !!popup?.fields,
     receive,
   );
@@ -467,6 +503,17 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
           name: "connections",
           date: TODAY,
           request: params.get("connect")!,
+        });
+        setReady(true);
+        return;
+      }
+      if (
+        live &&
+        (params.get("proposals") === "1" || params.get("connections") === "1")
+      ) {
+        show({
+          name: params.get("proposals") === "1" ? "proposals" : "connections",
+          date: TODAY,
         });
         setReady(true);
         return;
@@ -836,6 +883,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         {...attrs(theme)}
       >
         <Header
+          pendingCount={live && !preview ? pendingCount : undefined}
           theme={theme.theme}
           page={preview ? "Planner" : page}
           navigate={navigate}
@@ -1156,6 +1204,15 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               {pnl === "assistant" && <Proposal {...param} close={close} />}
               {pnl === "connections" && live && (
                 <Connections request={popup.request} />
+              )}
+              {pnl === "proposals" && live && (
+                <Proposals
+                  status={sync}
+                  isCurrent={isCurrent}
+                  syncInbox={syncInbox}
+                  zone={zone}
+                  connections={() => open("connections")}
+                />
               )}
               {pnl === "settings" && (
                 <>

@@ -11,9 +11,15 @@ import {
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { localFolder } from "./access";
+import type { ChangeHistory } from "./scheduleChanges";
+import type { Item } from "../lib/planner";
 
 type Store = "desk" | "connections";
-export type Stored = { document: unknown; version: string };
+export type Stored = {
+  document: unknown;
+  version: string;
+  history?: ChangeHistory;
+};
 function localRead(dir: string, name: Store): Stored {
   const path = join(dir, name + ".json");
   if (name === "connections" && !existsSync(path))
@@ -38,10 +44,11 @@ async function readStore(name: Store, forUpdate = false) {
     etag: entry.blob.etag,
   };
 }
-async function updateStore(name: Store, document: unknown, expected: string) {
+// The storage ETag (or file lock) covers both the desk and its private inbox.
+// A queue-only action advances the ETag but leaves the planner version alone.
+type Mutation = (record: Stored) => Stored | null;
+async function mutate(name: Store, change: Mutation) {
   const folder = localFolder();
-  const next = { version: randomUUID(), document };
-  const raw = JSON.stringify(next);
   if (folder) {
     const lock = join(
       folder,
@@ -56,24 +63,31 @@ async function updateStore(name: Store, document: unknown, expected: string) {
     }
     try {
       const previous = localRead(folder, name);
-      if (previous.version !== expected) return null;
+      const next = change(previous);
+      if (!next || next === previous) return next;
       const path = join(folder, name + ".json");
-      const temp = join(folder, next.version + ".tmp");
-      writeFileSync(temp, raw, { mode: 0o600, flag: "wx", flush: true });
-      if (name === "desk")
+      const temp = join(folder, randomUUID() + ".tmp");
+      writeFileSync(temp, JSON.stringify(next), {
+        mode: 0o600,
+        flag: "wx",
+        flush: true,
+      });
+      if (name === "desk" && next.version !== previous.version)
         writeFileSync(join(folder, "previous.json"), JSON.stringify(previous), {
           mode: 0o600,
         });
       renameSync(temp, path);
+      return next;
     } finally {
       closeSync(fd);
       unlinkSync(lock);
     }
   } else {
     const { record, etag } = await readStore(name, true);
-    if (record.version !== expected) return null;
+    const next = change(record);
+    if (!next || next === record) return next;
     try {
-      await put(`workspace/${name}.json`, raw, {
+      await put(`workspace/${name}.json`, JSON.stringify(next), {
         access: "private",
         contentType: "application/json",
         addRandomSuffix: false,
@@ -81,22 +95,96 @@ async function updateStore(name: Store, document: unknown, expected: string) {
           ? { ifMatch: etag, allowOverwrite: true }
           : { allowOverwrite: false }),
       });
+      return next;
     } catch (error) {
       if (
         error instanceof BlobPreconditionFailedError ||
-        (!etag && (await readStore(name)).record.version !== expected)
+        (!etag && (await readStore(name)).record.version !== record.version)
       )
         return null;
       throw error;
     }
   }
-  return next.version;
 }
 
 // Grants live outside desk snapshots so restoring a backup cannot restore access.
 export const readDesk = () => readStore("desk");
-export const updateDesk = (document: unknown, expected: string) =>
-  updateStore("desk", document, expected);
+
+// A new version invalidates proposals on the affected days. Keep independent
+// requests reviewable after a style change, a log entry or a different day's
+// edit. Approval still recomputes the exact diff against the current document.
+function carryForward(previous: Stored, next: Stored) {
+  if (previous.version === next.version || !next.history) return next;
+  type Desk = {
+    data: { items: Item[]; series: unknown; boundaries: unknown };
+    prefs: { categories: unknown };
+  };
+  const before = previous.document as Desk;
+  const after = next.document as Desk;
+  const dependencies = (doc: Desk) =>
+    JSON.stringify([
+      doc.data.series,
+      doc.data.boundaries,
+      doc.prefs.categories,
+    ]);
+  const sameRules = dependencies(before) === dependencies(after);
+  const sameItems =
+    sameRules &&
+    JSON.stringify(before.data.items) === JSON.stringify(after.data.items);
+  const requests = next.history.requests.map((entry) => {
+    if (
+      entry.status !== "pending" ||
+      entry.base !== previous.version ||
+      !entry.changes
+    )
+      return entry;
+    const dates = new Set(
+      entry.changes.flatMap((c) => [c.date, c.toDate ?? c.date]),
+    );
+    const affected = (doc: Desk) =>
+      JSON.stringify(
+        doc.data.items.filter(
+          (item) =>
+            dates.has(item.date) ||
+            (item.occurrence && dates.has(item.occurrence)),
+        ),
+      );
+    if (sameItems || (sameRules && affected(before) === affected(after)))
+      return { ...entry, base: next.version };
+    return { ...entry, changes: undefined };
+  });
+  const undo =
+    sameItems && !next.history.undo
+      ? previous.history?.undo
+      : next.history.undo;
+  return { ...next, history: { requests, undo } };
+}
+
+export async function mutateDesk(change: (record: Stored) => Stored) {
+  // Re-run the *checks* against the winner if two writes raced. Caller must
+  // still match the version it read, even if only the queue changed.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const next = await mutate("desk", (record) =>
+      carryForward(record, change(record)),
+    );
+    if (next) return next;
+  }
+  throw Error("Concurrent save");
+}
+
+export async function updateDesk(document: unknown, expected: string) {
+  const version = randomUUID();
+  const next = await mutateDesk((record) => {
+    if (record.version !== expected) return record;
+    const history = record.history && { requests: record.history.requests };
+    return { document, version, history };
+  });
+  return next.version === version ? version : null;
+}
 export const readConnections = () => readStore("connections");
-export const updateConnections = (document: unknown, expected: string) =>
-  updateStore("connections", document, expected);
+export const updateConnections = async (document: unknown, expected: string) =>
+  (
+    await mutate("connections", (record) =>
+      record.version === expected ? { document, version: randomUUID() } : null,
+    )
+  )?.version;

@@ -5,8 +5,14 @@ import { Download, RefreshCw, LogOut, Sun, Upload } from "lucide-react";
 import { validDesk } from "../lib/deskFormat";
 import "./deskConnection.css";
 
-export type Connection<T> = { local: boolean; version: string; document: T };
+export type Connection<T> = {
+  local: boolean;
+  version: string;
+  document: T;
+  pendingCount?: number;
+};
 const headers = { "x-desk": "1", "content-type": "application/json" };
+const deskHeaders = { ...headers, "x-include-pending": "1" };
 type Challenge = { clientId: string; nonce: string };
 type Google = {
   accounts: {
@@ -91,13 +97,16 @@ export function DeskGate<T>({
       sessionStorage.getItem("desk-demo") === "1" ||
       (params.get("live") !== "1" &&
         localStorage.getItem("desk-fixture") === "demo");
-    if (demo && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+    if (
+      demo &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+    ) {
       setEntry(null);
       return;
     }
     const controller = new AbortController();
     fetch("/api/desk", {
-      headers,
+      headers: deskHeaders,
       cache: "no-store",
       signal: controller.signal,
     })
@@ -152,9 +161,12 @@ export function useDeskSync<T>(
   ready: boolean,
   busy: boolean,
   dirty: boolean,
-  receive: (doc: T) => void,
+  receive: (doc: T) => T,
 ) {
   const [status, setStatus] = useState<SyncStatus>("saved");
+  const [pendingCount, setPendingCount] = useState(
+    connection?.pendingCount ?? 0,
+  );
   const latest = useRef({ current, busy, dirty, receive });
   const version = useRef(connection?.version);
   const saved = useRef("");
@@ -225,7 +237,7 @@ export function useDeskSync<T>(
     try {
       const res = await fetch("/api/desk", {
         cache: "no-store",
-        headers: { ...headers, "x-current-version": base! },
+        headers: { ...deskHeaders, "x-current-version": base! },
       });
       const remote = await res.json();
       if (
@@ -240,10 +252,12 @@ export function useDeskSync<T>(
         return;
       }
       if (!res.ok) throw Error();
+      setPendingCount(remote.pendingCount ?? 0);
       if (!remote.unchanged && validDesk(remote.document)) {
         version.current = remote.version;
-        saved.current = JSON.stringify(remote.document);
-        latest.current.receive(remote.document);
+        // Loading generated repeats must not echo a remote edit back to
+        // storage as a new planner version, invalidating the owner's Undo.
+        saved.current = JSON.stringify(latest.current.receive(remote.document));
       }
       setStatus("saved");
     } catch {
@@ -295,7 +309,21 @@ export function useDeskSync<T>(
       channel.current?.close();
     };
   }, [connection, ready]);
-  return status;
+  function isCurrent(base: string) {
+    return (
+      !working.current &&
+      !paused.current &&
+      !latest.current.dirty &&
+      version.current === base &&
+      JSON.stringify(latest.current.current) === saved.current
+    );
+  }
+  async function syncInbox(base: string, count: number, changed = false) {
+    setPendingCount(count);
+    if (changed) channel.current?.postMessage(base);
+    if (base !== version.current) await refresh();
+  }
+  return { status, pendingCount, isCurrent, syncInbox };
 }
 
 export function downloadDesk(value: unknown) {

@@ -9,8 +9,32 @@ import { join } from "node:path";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { configured, localFolder } from "./access";
 import { readConnections, updateConnections } from "./storage";
+import type { ChangeMode } from "../lib/changeTypes";
 
 export const scope = "planner:read";
+export const scopes = [scope, "planner:changes"];
+export function insufficientScope(grant: Grant, id: string | number) {
+  const resource = new URL(grant.resource);
+  const text =
+    "Reconnect to request schedule changes. Choose your access level in Sunny's Desk.";
+  const challenge = `Bearer error="insufficient_scope", error_description="${text}", scope="${scopes.join(" ")}", resource_metadata="${resource.origin}/.well-known/oauth-protected-resource/mcp"`;
+  // ChatGPT triggers a reconnect from the tool result. Native clients use
+  // the HTTP step-up challenge instead. Neither path executes the tool.
+  if (new URL(grant.redirectUri).origin === "https://chatgpt.com") {
+    return reply({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        isError: true,
+        content: [{ type: "text", text }],
+        _meta: { "mcp/www_authenticate": [challenge] },
+      },
+    });
+  }
+  return reply({ error: "insufficient_scope" }, 403, {
+    "WWW-Authenticate": challenge,
+  });
+}
 export const nonce = () => randomBytes(32).toString("base64url");
 export const digest = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
@@ -104,6 +128,9 @@ export type Connection = {
   redirectUri: string;
   createdAt: string;
   expiresAt: string;
+  // An absent capability on pre-existing credentials always means read only.
+  changes?: boolean;
+  mode?: ChangeMode;
 };
 export type Grant = Connection & {
   resource: string;
@@ -143,11 +170,13 @@ export function publicConnection({
   redirectUri,
   createdAt,
   expiresAt,
+  changes = false,
+  mode = "read",
 }: Connection) {
-  return { id, name, redirectUri, createdAt, expiresAt };
+  return { id, name, redirectUri, createdAt, expiresAt, changes, mode };
 }
 
-export async function authenticateMcp(req: Request): Promise<Response | null> {
+export async function authenticateMcp(req: Request): Promise<Response | Grant> {
   const origin = issuer(req);
   if (!origin) return unavailable();
   const browserOrigin = req.headers.get("origin");
@@ -158,15 +187,13 @@ export async function authenticateMcp(req: Request): Promise<Response | null> {
   if (token) {
     try {
       const { here } = await grants(origin);
-      if (
-        here.some(
-          (g) =>
-            g.active &&
-            g.active.until > Date.now() &&
-            matches(token, g.active.accessHash),
-        )
-      )
-        return null;
+      const grant = here.find(
+        (g) =>
+          g.active &&
+          g.active.until > Date.now() &&
+          matches(token, g.active.accessHash),
+      );
+      if (grant) return grant;
     } catch {
       return unavailable();
     }

@@ -2,13 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, LockKeyhole, Radio } from "lucide-react";
+import type { ChangeMode } from "../lib/changeTypes";
 import { RowMotion } from "./RowMotion";
 import "./connections.css";
 
-type Client = { name: string; redirectUri: string };
-type Grant = Client & { id: string; createdAt: string; expiresAt: string };
+type Client = { name: string; redirectUri: string; changes: boolean };
+type Grant = Client & {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  mode: ChangeMode;
+};
 type Access = { connections: Grant[]; request?: Client };
-type Action = "allow" | "deny" | "test" | "revoke";
+type Action = "allow" | "deny" | "test" | "revoke" | "access";
 const headers = { "x-desk": "1", "content-type": "application/json" };
 const expired =
   "This request is invalid or has expired. Start a new connection from your app.";
@@ -20,19 +26,75 @@ const stamp = (value: string, includeTime = false) =>
     ...(includeTime && { hour: "numeric", minute: "2-digit" }),
   });
 
+const permission = {
+  read: "Allow read-only access",
+  propose: "Allow proposals",
+  direct: "Allow direct edits",
+};
+const explanation = {
+  read: "This app can read the planner. It can’t propose or make changes.",
+  propose:
+    "Every suggestion waits in Schedule changes until you approve or dismiss it.",
+  direct:
+    "This app can add, edit, move and complete individual tasks immediately. Events, conflicts, repeats, deletions and group edits still need approval.",
+};
+
+function ModePicker({
+  client,
+  mode,
+  choose,
+  disabled,
+  editing = false,
+}: {
+  client: Client;
+  mode: ChangeMode;
+  choose: (mode: ChangeMode) => void;
+  disabled: boolean;
+  editing?: boolean;
+}) {
+  if (!client.changes)
+    return (
+      <p>
+        <strong>Read only.</strong> Reconnect from the app with{" "}
+        <code>planner:read planner:changes</code> to enable suggestions or
+        edits.
+      </p>
+    );
+  return (
+    <div className="mc-mode">
+      <select
+        aria-label={
+          editing ? "Planner access for " + client.name : "Planner access"
+        }
+        disabled={disabled}
+        value={mode}
+        onChange={(e) => choose(e.target.value as ChangeMode)}
+      >
+        <option value="read">Read only</option>
+        <option value="propose">Propose changes</option>
+        <option value="direct">Direct edits</option>
+      </select>
+      <p key={mode}>{explanation[mode]}</p>
+      {new URL(client.redirectUri).hostname === "chatgpt.com" && (
+        <p>
+          <strong>ChatGPT and Dot share this access.</strong>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Scope({ reviewing }: { reviewing: boolean }) {
   return (
     <section className="mc-scope">
       <h3>
-        <LockKeyhole size={15} /> Read only{reviewing && " · 30 days"}
+        <LockKeyhole size={15} /> Planner access{reviewing && " · 30 days"}
       </h3>
       <p>
         Share planner titles, categories, times, status, deadlines, routines and
         free time on any date.
       </p>
-      <p>
-        Apps can’t make changes. Notes, logs, money and your shelf stay private.
-      </p>
+      <p>Notes, logs, money and your shelf stay private.</p>
     </section>
   );
 }
@@ -84,6 +146,8 @@ export default function Connections({ request }: { request?: string }) {
   const reviewing = request !== undefined;
   const [data, setData] = useState<Access>();
   const [busy, setBusy] = useState<Action>();
+  const [mode, setMode] = useState<ChangeMode>("read");
+  const [draft, setDraft] = useState<{ id: string; mode: ChangeMode }>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -123,7 +187,7 @@ export default function Connections({ request }: { request?: string }) {
     return () => controller.abort();
   }, [request, reviewing, retry]);
 
-  async function act(action: Action, id?: string) {
+  async function act(action: Action, id?: string, mode?: ChangeMode) {
     if (!data || busy) return;
     // A grant list fetched before revocation must not replace the new list.
     loading.current?.abort();
@@ -134,7 +198,7 @@ export default function Connections({ request }: { request?: string }) {
       const res = await fetch("/api/connections", {
         method: "POST",
         headers,
-        body: JSON.stringify({ action, request, id }),
+        body: JSON.stringify({ action, request, id, mode }),
       });
       if (reviewing && [400, 409, 410].includes(res.status)) {
         setData(undefined);
@@ -158,6 +222,15 @@ export default function Connections({ request }: { request?: string }) {
         return;
       }
       if (!result.ok) throw Error();
+      if (action === "access" && mode) {
+        setData({
+          connections: data.connections.map((item) =>
+            item.id === id ? { ...item, mode } : item,
+          ),
+        });
+        setDraft(undefined);
+        setNotice("Planner access updated.");
+      }
       if (action === "test")
         setNotice(
           "Planner connected. This test shares nothing with other apps.",
@@ -200,7 +273,7 @@ export default function Connections({ request }: { request?: string }) {
       <div className="mc-content">
         <section>
           <h3>
-            <bdi>{name}</bdi> wants to read your planner
+            <bdi>{name}</bdi> wants to connect to your planner
           </h3>
           <p>
             The app provided this name. It’s unverified. Only approve if you
@@ -214,6 +287,12 @@ export default function Connections({ request }: { request?: string }) {
           </div>
         </section>
         <Scope reviewing />
+        <ModePicker
+          client={data.request}
+          mode={mode}
+          choose={setMode}
+          disabled={!!busy}
+        />
         <p>You can revoke access in Desk settings → Connections.</p>
         {error && <p role="alert">{error}</p>}
         <div className="mc-actions">
@@ -223,9 +302,9 @@ export default function Connections({ request }: { request?: string }) {
           <button
             className="btn primary"
             disabled={!!busy}
-            onClick={() => act("allow")}
+            onClick={() => act("allow", undefined, mode)}
           >
-            Allow read-only access
+            {permission[mode]}
           </button>
         </div>
       </div>
@@ -235,12 +314,10 @@ export default function Connections({ request }: { request?: string }) {
   return (
     <RowMotion
       className="mc-content"
-      watch={[data, notice, error]}
+      watch={[data, draft, notice, error]}
       selector="li"
       resize
     >
-      <ServerAddress />
-      <Scope reviewing={false} />
       <section>
         <h3>Connected apps</h3>
         {!data.connections.length && <p>No apps have access.</p>}
@@ -266,6 +343,35 @@ export default function Connections({ request }: { request?: string }) {
               >
                 Revoke
               </button>
+              <div className="mc-grant">
+                <ModePicker
+                  client={grant}
+                  editing
+                  mode={draft?.id === grant.id ? draft.mode : grant.mode}
+                  choose={(mode) => setDraft({ id: grant.id, mode })}
+                  disabled={!!busy}
+                />
+                {grant.changes &&
+                  draft?.id === grant.id &&
+                  draft.mode !== grant.mode && (
+                    <div className="mc-actions">
+                      <button
+                        className="btn small"
+                        disabled={!!busy}
+                        onClick={() => setDraft(undefined)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        className="btn small primary"
+                        disabled={!!busy}
+                        onClick={() => act("access", grant.id, draft.mode)}
+                      >
+                        Save access
+                      </button>
+                    </div>
+                  )}
+              </div>
             </li>
           ))}
         </ul>
@@ -277,6 +383,8 @@ export default function Connections({ request }: { request?: string }) {
         </button>
         <span role="status">{notice}</span>
       </div>
+      <Scope reviewing={false} />
+      <ServerAddress />
     </RowMotion>
   );
 }
