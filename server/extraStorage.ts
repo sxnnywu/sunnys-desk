@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { scheduleClock, type Schedule } from "../lib/schedule";
 import { validDesk } from "../lib/deskFormat";
 import { emptyExtras, type ExtrasData } from "../lib/extrasData";
 import type { Activity } from "../lib/logs";
@@ -12,7 +13,10 @@ export type ExtraReceipt = {
   result: Record<string, unknown>;
 };
 
-type Desk = { data: { logs: Activity[] }; extras?: ExtrasData };
+type Desk = {
+  data: { logs: Activity[]; schedule?: Schedule };
+  extras?: ExtrasData;
+};
 
 // Only the originating grant with the same enabled permission and identical
 // arguments can retry an operation. Receipts never go into exported backups.
@@ -24,6 +28,7 @@ export async function writeExtra(
   update: (data: {
     extras: ExtrasData;
     logs: Activity[];
+    today: string;
   }) => Record<string, unknown>,
 ) {
   if (
@@ -54,7 +59,10 @@ export async function writeExtra(
       extras: { ...emptyExtras, ...original.extras },
       logs: original.data.logs,
     });
-    const result = update(data);
+    const result = update({
+      ...data,
+      today: scheduleClock(original.data.schedule).today,
+    });
     const document = {
       ...original,
       extras: data.extras,

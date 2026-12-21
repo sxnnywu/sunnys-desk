@@ -1,3 +1,4 @@
+import { VacationMarker } from "./VacationMarker";
 import { useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -34,6 +35,7 @@ import {
   label,
   monday,
   time,
+  canMove,
   type Item,
 } from "../lib/planner";
 import { catIcon } from "./ui";
@@ -135,13 +137,7 @@ function Entry({
       <button
         className="tl-open"
         data-row-id={item.id}
-        data-calendar-source={
-          p.split &&
-          (task || item.kind === "flex") &&
-          !(item.routineKey && done)
-            ? item.id
-            : undefined
-        }
+        data-calendar-source={p.split && canMove(item) ? item.id : undefined}
         onClick={(e) =>
           routine
             ? edit()
@@ -503,6 +499,7 @@ export default function Timeline({
               <em>{label(p.date, { month: "long", day: "numeric" })}</em>
             </span>
           </button>
+          <VacationMarker p={p} date={p.date} />
         </h1>
         {weekControl ?? (
           <button onClick={() => p.tab(true)}>

@@ -36,6 +36,7 @@ import {
 } from "../lib/boundaries";
 import "./timeTools.css";
 import type { NestedGroup } from "../lib/nested";
+import type { Schedule } from "../lib/schedule";
 import { NestedList } from "./NestedRoutines";
 
 type Props = {
@@ -215,6 +216,7 @@ export function Routines({
   date,
   items,
   rules,
+  schedule,
   save,
   itemsFor,
   nestedFor,
@@ -223,15 +225,16 @@ export function Routines({
   date: string;
   items: Item[];
   rules: Boundary[];
+  schedule?: Schedule;
   save: (rule: Boundary) => void;
   itemsFor: (date: string) => Item[];
   nestedFor?: (rules: Boundary[], day: string) => NestedGroup[];
   toggleNested?: (id: string) => void;
 }) {
   const tomorrow = addDays(date, 1);
-  const current = routineTimes(rules, date);
-  const following = routineTimes(rules, tomorrow);
-  const previous = routineTimes(rules, addDays(date, -1));
+  const current = routineTimes(rules, date, schedule);
+  const following = routineTimes(rules, tomorrow, schedule);
+  const previous = routineTimes(rules, addDays(date, -1), schedule);
   const [rise, setRise] = useState(clock(current.wake));
   const [evening, setEvening] = useState(clock(current.wind));
   const [night, setNight] = useState(clock(current.bed));
@@ -256,7 +259,7 @@ export function Routines({
   const bed = bedtime(night);
   const down =
     asMinutes(evening) + (asMinutes(evening) + 1440 < bed ? 1440 : 0);
-  const sleep = sleepMinutes(date, current.bed, following.wake);
+  const sleep = sleepMinutes(date, current.bed, following.wake, schedule);
   const morningChanged = wake !== current.wake;
   const bedtimeChanged = bed !== current.bed;
   const nightChanged = bedtimeChanged || down !== current.wind;
@@ -289,14 +292,16 @@ export function Routines({
   };
   const clockValid =
     wake > 0 &&
-    wake <= 1380 &&
-    down >= wake + 60 &&
+    wake + current.morningMinutes <= 1440 &&
+    down >= wake + current.morningMinutes &&
     down < bed &&
     bed < 2160 &&
     wake > previous.bed - 1440;
   const updated = clockValid ? editRules(rules, rule) : rules;
-  const next = routineTimes(updated, tomorrow);
-  const nextSleep = clockValid ? sleepMinutes(date, bed, next.wake) : 0;
+  const next = routineTimes(updated, tomorrow, schedule);
+  const nextSleep = clockValid
+    ? sleepMinutes(date, bed, next.wake, schedule)
+    : 0;
   const conflictingWake =
     days &&
     days.length > 1 &&
@@ -318,10 +323,10 @@ export function Routines({
       const prev = addDays(d, -1);
       if (!days.includes(weekday(d)) && !days.includes(weekday(prev)))
         return false;
-      const { wake, wind } = routineTimes(updated, d);
+      const { wake, wind, morningMinutes } = routineTimes(updated, d, schedule);
       return (
-        wake <= Math.max(0, routineTimes(updated, prev).bed - 1440) ||
-        wake + 60 > Math.min(wind, 1440)
+        wake <= Math.max(0, routineTimes(updated, prev, schedule).bed - 1440) ||
+        wake + morningMinutes > Math.min(wind, 1440)
       );
     });
   const valid =
@@ -330,7 +335,7 @@ export function Routines({
     !conflictingWake &&
     nextSleep > 0 &&
     next.wake > 0 &&
-    next.wake + 60 <= Math.min(next.wind, 1440);
+    next.wake + next.morningMinutes <= Math.min(next.wind, 1440);
   // Collect the following week of repeat instances, including next Monday
   // after a Sunday night. Group once so every keystroke stays inexpensive.
   const upcoming = useMemo(() => {
@@ -360,7 +365,7 @@ export function Routines({
         day === tomorrow ||
         (day > date && !!days?.includes(weekday(addDays(day, -1))));
       if (!same && !(after && checkNext)) continue;
-      const protectedTime = boundariesFor(updated, day);
+      const protectedTime = boundariesFor(updated, day, schedule);
       const all = [...entries, ...protectedTime];
       for (const item of entries) {
         const slot =
@@ -371,7 +376,7 @@ export function Routines({
         if (!hits.length) continue;
         if (nestedFor && !blocked) {
           const before = conflicts(
-            [...entries, ...boundariesFor(rules, day)],
+            [...entries, ...boundariesFor(rules, day, schedule)],
             slot,
           );
           blocked = hits.some((hit) => {
@@ -419,7 +424,7 @@ export function Routines({
       ...clashes
         .filter((c) => c.early && c.item.date === date)
         .map((c) => c.item.start!),
-    ) - 60;
+    ) - current.morningMinutes;
   const suggestedWind = Math.max(
     ...clashes
       .filter((c) => !c.early && c.item.date === date)
@@ -430,7 +435,7 @@ export function Routines({
       ...clashes
         .filter((c) => c.early && c.item.date === tomorrow)
         .map((c) => c.item.start!),
-    ) - 60;
+    ) - next.morningMinutes;
   const earlierBed = bed - (next.wake - latestWake);
   const sessions = valid ? nestedFor?.(updated, date) : undefined;
   const morning = sessions?.find(
@@ -463,8 +468,8 @@ export function Routines({
           <div>
             <strong>Screen-free morning</strong>
             <p>
-              {wake > 0 && wake <= 1380
-                ? `${time(wake)} – ${time(wake + 60)} · `
+              {wake > 0 && wake + current.morningMinutes <= 1440
+                ? `${time(wake)} – ${time(wake + current.morningMinutes)} · `
                 : ""}
               Podcasts allowed
             </p>
@@ -522,7 +527,7 @@ export function Routines({
               </strong>
               <p>
                 {duration(nextSleep)} of sleep · Screen-free until{" "}
-                {time(next.wake + 60)}
+                {time(next.wake + next.morningMinutes)}
               </p>
               {adjustNext && preserve && nextSleep !== sleep && (
                 <p>A one-day exception keeps this wake time.</p>
@@ -576,8 +581,8 @@ export function Routines({
                 label(badDay) +
                 ". Change that day first or use This day only."
               : !clockValid
-                ? "Choose a wake time after sleep and leave an hour for your morning before wind-down."
-                : "Bedtime must be before the next wake time. Leave an hour for your morning before wind-down."}
+                ? "Choose a wake time after sleep and leave enough time for your morning before wind-down."
+                : "Bedtime must be before the next wake time. Leave enough time for your morning before wind-down."}
         </p>
       ) : (
         clashes.length > 0 && (
@@ -612,7 +617,7 @@ export function Routines({
               preserve &&
               earlierBed >= 720 &&
               earlierBed < bed &&
-              earlierBed - (bed - down) >= wake + 60 && (
+              earlierBed - (bed - down) >= wake + current.morningMinutes && (
                 <button onClick={() => setNightTime(clock(earlierBed))}>
                   Sleep at {time(earlierBed)}
                 </button>

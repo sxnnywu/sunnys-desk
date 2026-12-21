@@ -1,3 +1,4 @@
+import { VacationMarker } from "./VacationMarker";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -33,6 +34,7 @@ import {
   NOW,
   TODAY,
   time,
+  canMove,
   type Item,
 } from "../lib/planner";
 import { filteredRows, isNow, type PlannerProps } from "./Planner";
@@ -136,9 +138,7 @@ function Card({
   item: Item;
   drag: (v: Item | null) => void;
 }) {
-  const movable =
-    (item.kind === "task" || item.kind === "flex") &&
-    !(item.routineKey && item.completed);
+  const movable = canMove(item);
   const clash = conflicts(p.items, item).length > 0;
   const current = isNow(item, p.items);
   const title = item.title + (item.companion ? " + " + item.companion : "");
@@ -404,7 +404,11 @@ export default function Weekboard({ p }: { p: PlannerProps }) {
             onDrop={(e) => {
               e.preventDefault();
               if (dragged && dragged.date !== date)
-                p.move({ ...dragged, date });
+                p.move(
+                  dragged.continuationOf
+                    ? { ...dragged.continuationOf, date: addDays(date, -1) }
+                    : { ...dragged, date },
+                );
               clear();
             }}
           >
@@ -424,6 +428,7 @@ export default function Weekboard({ p }: { p: PlannerProps }) {
                 <Plus size={16} />
               </button>
             </div>
+            <VacationMarker p={p} date={date} />
             <Stack p={p} date={date} drag={(i) => (i ? drag(i) : clear())} />
           </section>
         ))}

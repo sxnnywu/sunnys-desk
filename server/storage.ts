@@ -136,6 +136,7 @@ function carryForward(previous: Stored, next: Stored) {
       items: Item[];
       series: unknown;
       boundaries: unknown;
+      schedule?: unknown;
       routines?: unknown;
       routineRecords?: unknown;
     };
@@ -147,6 +148,7 @@ function carryForward(previous: Stored, next: Stored) {
     JSON.stringify([
       doc.data.series,
       doc.data.boundaries,
+      doc.data.schedule,
       doc.data.routines ?? [],
       doc.data.routineRecords ?? [],
       doc.prefs.categories,

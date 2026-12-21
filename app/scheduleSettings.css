@@ -1,0 +1,224 @@
+.ss-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 7px;
+  height: 32px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-radius: var(--button-radius);
+  white-space: nowrap;
+}
+.ss-zone:hover,
+.ss-zone[data-preview] {
+  color: var(--ink);
+  background: var(--soft);
+}
+@container desk (max-width: 1120px) {
+  .ss-zone {
+    padding-inline: 6px;
+  }
+  .ss-zone span {
+    display: none;
+  }
+}
+@container desk (min-width: 370px) and (max-width: 440px) {
+  .ss-zone[data-preview] .ss-code {
+    display: inline;
+  }
+}
+@container desk (max-width: 440px) {
+  .topbar:has(.ss-zone) .wordmark span {
+    display: none;
+  }
+}
+.ss,
+.ss-section,
+.ss .ei,
+.ss-event[open] > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.ss-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 3px;
+  background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  border-radius: min(10px, var(--radius));
+}
+.ss-tabs button {
+  min-height: 34px;
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 13px;
+  border-radius: min(8px, var(--button-radius));
+}
+.ss-tabs button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow:
+    0 1px 3px #221d1820,
+    0 0 0 1px var(--line);
+}
+.ss .ei-pair {
+  align-items: end;
+}
+.ss .ei textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 9px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 450;
+  background: var(--paper);
+  border-radius: min(10px, var(--radius));
+  border: 1px solid var(--line);
+  resize: vertical;
+}
+.ss .ei fieldset {
+  min-width: 0;
+}
+.ss legend {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ss .ei-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--paper);
+  margin: 0;
+  padding-block: 10px;
+  gap: 14px;
+  font-size: 13px;
+}
+.ss .ei :is(input, select, textarea, button) {
+  scroll-margin-block-end: 64px;
+}
+.ss .ei-actions button {
+  min-height: 34px;
+}
+@media (max-width: 360px) {
+  .ss-tabs button {
+    font-size: 12px;
+  }
+  .ss .ei-actions {
+    gap: 9px;
+  }
+  .ss .ei-actions .primary {
+    padding-inline: 8px;
+  }
+}
+.ss-row,
+.ss-heading,
+.ss-event summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+.ss-heading h3 {
+  font-size: 15px;
+  font-weight: 640;
+}
+.ss-row {
+  width: 100%;
+  padding: 12px 4px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 580;
+}
+.ss-row:hover,
+.ss-tabs button:hover,
+.ss-event summary:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+.ss-row small,
+.ss-help,
+.ei .ss-help {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 440;
+  line-height: 1.5;
+}
+.ss-row small {
+  margin-top: 3px;
+}
+.ss .ei-check {
+  min-height: 30px;
+  font-weight: 490;
+}
+.ss-event {
+  min-width: 0;
+}
+.ss-event summary {
+  cursor: pointer;
+  min-height: 24px;
+  justify-content: flex-start;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.ss-event summary::-webkit-details-marker {
+  display: none;
+}
+.ss-event summary svg:last-child {
+  margin-left: auto;
+}
+.ss-event[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.ss-event[open] > div {
+  gap: 11px;
+  margin-top: 11px;
+}
+.ss-event select {
+  text-overflow: ellipsis;
+}
+.ss-rule {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.ss-rule legend {
+  padding-right: 8px;
+}
+.ss-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.ss-days button {
+  height: 32px;
+  font-size: 13px;
+  background: var(--bg);
+  color: var(--muted);
+  border-radius: var(--button-radius);
+}
+.ss-days button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ss-review {
+  display: grid;
+  gap: 6px;
+}
+.ss-review button {
+  font-size: 13px;
+  color: var(--ink);
+  padding: 8px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: min(8px, var(--button-radius));
+}
+.ss-review button:hover {
+  background: var(--soft);
+}

@@ -1,0 +1,45 @@
+.calendar .day-heads:has(.trip-strip) {
+  grid-template-rows: minmax(0, 1fr) 4px;
+}
+.calendar .day-heads button.trip-strip {
+  grid-row: 2;
+  height: 4px;
+  min-height: 0;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 65%, var(--paper));
+}
+.calendar .day-heads button.trip-strip[data-start="true"] {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+.calendar .day-heads button.trip-strip[data-end="true"] {
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+.calendar .day-heads .trip-strip::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.calendar .day-heads button.trip-strip:hover {
+  background: var(--accent);
+}
+.desk button.trip-badge {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 11px/1.45 var(--sans);
+  margin: 2px auto;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  letter-spacing: normal;
+}

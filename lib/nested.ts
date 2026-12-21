@@ -2,6 +2,7 @@ import { addDays, type Item } from "./planner.ts";
 import { routineTimes, weekday, type Boundary } from "./boundaries.ts";
 import type { DeskClock } from "./clock.ts";
 import type { Occurrence, Routine } from "./flexible.ts";
+import type { Schedule } from "./schedule.ts";
 
 export function windDownMatches(routines: Routine[], date: string) {
   return [/^journall?ing$/i, /^reading$/i].map((pattern) =>
@@ -11,10 +12,15 @@ export function windDownMatches(routines: Routine[], date: string) {
   );
 }
 
-export function parentWindow(rules: Boundary[], date: string, parent: Parent) {
-  const times = routineTimes(rules, date);
+export function parentWindow(
+  rules: Boundary[],
+  date: string,
+  parent: Parent,
+  schedule?: Schedule,
+) {
+  const times = routineTimes(rules, date, schedule);
   return parent === "screen-free-morning"
-    ? { start: times.wake, end: times.wake + 60 }
+    ? { start: times.wake, end: times.wake + times.morningMinutes }
     : { start: times.wind, end: times.bed };
 }
 
@@ -56,7 +62,7 @@ export type CompletedSlot = Pick<
 // 1470 on this timeline. Only the calendar and analytics slice it by day.
 const difference = (a: string, b: string) =>
   (Date.parse(a) - Date.parse(b)) / 86400000;
-const baseDay = (o: Occurrence) => {
+export const baseDay = (o: Occurrence) => {
   const { routine: r, first, last } = o;
   if (first === last) return first;
   const index = Number(o.id.split(":").at(-1));
@@ -124,9 +130,10 @@ function allocate(
   rows: Occurrence[],
   rules: Boundary[],
   clock: DeskClock,
+  schedule?: Schedule,
 ) {
   const morning = parent === "screen-free-morning";
-  const { start, end } = parentWindow(rules, date, parent);
+  const { start, end } = parentWindow(rules, date, parent, schedule);
   const now = difference(clock.today, date) * 1440 + clock.now;
   const group: NestedGroup = {
     parent,
@@ -240,6 +247,7 @@ export function assignNested(
   rows: Occurrence[],
   rules: Boundary[],
   clock: DeskClock,
+  schedule?: Schedule,
 ) {
   const groups = new Map<
     string,
@@ -255,7 +263,7 @@ export function assignNested(
     if (!row.block) groups.get(key)!.rows.push(row);
   }
   return [...groups.values()].map((g) =>
-    allocate(g.parent, g.date, g.rows, rules, clock),
+    allocate(g.parent, g.date, g.rows, rules, clock, schedule),
   );
 }
 

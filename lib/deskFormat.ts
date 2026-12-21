@@ -1,4 +1,38 @@
 import { validRoutines } from "./flexible.ts";
+import { validSchedule, validZone } from "./schedule.ts";
+import type { Item } from "./planner.ts";
+
+const absolute = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /(Z|[+-]\d\d:\d\d)$/.test(value) &&
+  Number.isFinite(Date.parse(value));
+function validTiming(item: Item, template = false) {
+  if (
+    !item ||
+    item.originalTime !== undefined ||
+    item.continuationOf !== undefined
+  )
+    return false;
+  if (item.reviewZone !== undefined && typeof item.reviewZone !== "boolean")
+    return false;
+  if (item.timing === undefined) return true;
+  const t = item.timing;
+  if (
+    !t ||
+    !validZone(t.zone) ||
+    (item.kind !== "event" && item.kind !== "task") ||
+    (t.endZone !== undefined && !validZone(t.endZone)) ||
+    item.start === null ||
+    !Number.isInteger(item.start)
+  )
+    return false;
+  if (template) return !t.instant && !t.endInstant;
+  if (!absolute(t.instant)) return false;
+  if (item.end === null) return !t.endInstant;
+  if (!absolute(t.endInstant)) return false;
+  const minutes = (Date.parse(t.endInstant) - Date.parse(t.instant)) / 60000;
+  return minutes > 0 && minutes <= 1440;
+}
 
 export function validDesk(value: unknown) {
   if (!value || typeof value !== "object") return false;
@@ -31,7 +65,10 @@ export function validDesk(value: unknown) {
     (t.due === undefined || day(t.due));
   const { inbox = [], weekly = [], removed = [], calendar } = doc.data;
   if (![inbox, weekly, removed].every(Array.isArray)) return false;
-  if (series.some((s: any) => s?.template?.continuationOf !== undefined))
+  if (
+    (doc.data.schedule !== undefined && !validSchedule(doc.data.schedule)) ||
+    series.some((s: any) => !validTiming(s?.template, true))
+  )
     return false;
   for (const entry of inbox) {
     if (
@@ -69,7 +106,7 @@ export function validDesk(value: unknown) {
         (t: any) =>
           !t ||
           !day(t.date) ||
-          t.continuationOf !== undefined ||
+          !validTiming(t) ||
           typeof t.id !== "string" ||
           typeof t.title !== "string" ||
           typeof t.category !== "string" ||
@@ -110,7 +147,7 @@ export function validDesk(value: unknown) {
       !item ||
       typeof item.id !== "string" ||
       ids.has(item.id) ||
-      item.continuationOf !== undefined ||
+      !validTiming(item) ||
       typeof item.title !== "string" ||
       typeof item.category !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
@@ -148,7 +185,13 @@ export function validDesk(value: unknown) {
       (!Number.isInteger(start) || start < 0 || start > 1440)
     )
       return false;
-    if (end !== null && (!Number.isInteger(end) || end < 0)) return false;
+    if (
+      end !== null &&
+      (!Number.isInteger(end) ||
+        (end < 0 &&
+          !(item.kind === "event" && item.timing?.endZone && end >= -1440)))
+    )
+      return false;
     // Midnight still ends a single day. Only an event shorter than a full
     // day can continue into tomorrow, stored once on its departure date.
     if (
@@ -157,7 +200,7 @@ export function validDesk(value: unknown) {
         !day(item.date) ||
         start === null ||
         start >= 1440 ||
-        end - start >= 1440)
+        (!item.timing && end - start >= 1440))
     )
       return false;
     ids.add(item.id);

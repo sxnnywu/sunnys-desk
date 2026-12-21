@@ -9,6 +9,10 @@ export type PlannerChange = {
   toDate?: string;
   start?: string | null;
   end?: string | null;
+  timeMode?: "floating" | "anchored";
+  timeZone?: string;
+  endTimeZone?: string;
+  endDate?: string;
   category?: string;
   minutes?: number;
   due?: string | null;

@@ -1,5 +1,5 @@
 import type { ChangePreview, ChangeSnapshot } from "../lib/changeTypes.ts";
-import { clockAt, type DeskClock } from "../lib/clock.ts";
+import type { DeskClock } from "../lib/clock.ts";
 import { validDesk } from "../lib/deskFormat.ts";
 import {
   occurrenceById,
@@ -16,7 +16,13 @@ import {
   time,
   type Item,
 } from "../lib/planner.ts";
-import { hhmm, localSpan, plannerId, readDay } from "../lib/plannerRead.ts";
+import {
+  hhmm,
+  localSpan,
+  plannerContext,
+  plannerId,
+  readDay,
+} from "../lib/plannerRead.ts";
 import { prepareRoutine, type RoutineAction } from "../lib/routineChanges.ts";
 import type { RoutineCommand } from "./routineTools.ts";
 import {
@@ -299,9 +305,8 @@ export function prepareRoutineRequest(
   now: Date,
   seed: string,
 ) {
-  if (!validDesk(document)) throw new Error("Planner unavailable.");
+  const { clock } = plannerContext(document, undefined, now);
   const desk = document as Desk;
-  const clock = clockAt(now);
   if (command.action === "wind_down")
     return changeWindDown(desk, command, clock, now);
   if (command.action === "report") return report(desk, command, clock, seed);

@@ -5,6 +5,8 @@ import { type Item } from "./planner.ts";
 import { prepareChanges } from "./plannerChanges.ts";
 import { getDay, plannerId } from "./plannerRead.ts";
 import { saveRepeat } from "./recurrence.ts";
+import { defaultSchedule } from "./schedule.ts";
+import { dayPlan } from "../server/planningTools.ts";
 
 const date = "2028-06-30";
 const tomorrow = "2028-07-01";
@@ -189,6 +191,174 @@ test("an overnight event cannot be overwritten through its next-day projection",
   assert.equal(change.preview[0].before?.end, "02:00");
   assert.deepEqual(change.preview[0].before?.details, ["Ends on " + tomorrow]);
   assert.deepEqual(desk.data.items, [flight]);
+});
+
+test("anchored changes review the displayed date but store the original clock exactly once", () => {
+  const desk = workspace([]);
+  const zone = "America/Los_Angeles";
+  const event = prepareChanges(
+    desk,
+    [
+      {
+        ...add,
+        kind: "event",
+        start: "23:30",
+        end: "00:30",
+        endDate: tomorrow,
+        timeMode: "anchored",
+        timeZone: zone,
+      },
+    ],
+    now,
+  );
+  const stored = event.document.data.items[0];
+  assert.equal(stored.date, date);
+  assert.equal(stored.start, 1410);
+  assert.equal(stored.end, 1470);
+  assert.equal(stored.timing?.instant, "2028-07-01T06:30:00.000Z");
+  assert.equal(event.preview[0].after?.date, tomorrow);
+  assert.equal(event.preview[0].after?.start, "02:30");
+  const target = { ...edit, date: tomorrow, id: plannerId(stored) };
+  const renamed = prepareChanges(
+    event.document,
+    [{ ...target, title: "Night flight" }],
+    now,
+  );
+  assert.deepEqual(renamed.document.data.items, [
+    { ...stored, title: "Night flight" },
+  ]);
+  const floating = prepareChanges(
+    renamed.document,
+    [{ ...target, timeMode: "floating" }],
+    now,
+  );
+  const local = floating.document.data.items[0];
+  assert.equal(local.date, tomorrow);
+  assert.equal(local.start, 150);
+  assert.equal(local.end, 210);
+  assert.equal(local.timing, undefined);
+  const flight = prepareChanges(
+    desk,
+    [
+      {
+        ...add,
+        kind: "event",
+        timeMode: "anchored",
+        timeZone: "America/Toronto",
+        start: "23:00",
+        end: "00:30",
+        endDate: tomorrow,
+        endTimeZone: zone,
+      },
+    ],
+    now,
+  );
+  const shown = getDay(flight.document, tomorrow, now).items.find(
+    (i) => i.kind === "event",
+  )!;
+  assert.equal(shown.end, "03:30");
+  assert.equal(shown.original?.end, "00:30");
+  assert.equal(shown.endTimeZone, zone);
+});
+
+test("anchored task times stay fixed during either kind of automatic planning", () => {
+  const added = prepareChanges(
+    workspace([]),
+    [
+      {
+        ...add,
+        date: tomorrow,
+        start: "10:00",
+        end: "11:00",
+        timeZone: "America/Los_Angeles",
+        timeMode: "anchored",
+      },
+    ],
+    now,
+  );
+  const { document } = added;
+  const record = { document, version: "1" };
+  const [row] = document.data.items;
+  const visible = getDay(document, tomorrow, now).items.find(
+    (i) => i.id === plannerId(row),
+  )!;
+  assert.equal(visible.start, "13:00");
+  assert.equal(visible.timeMode, "anchored");
+  const late = dayPlan(record, { date: tomorrow, intent: "late" }, now);
+  assert.deepEqual(late.changes, []);
+  assert.ok(late.fixed.some((i) => i.id === visible.id));
+  const missed = dayPlan(
+    record,
+    { date: tomorrow, intent: "plan" },
+    new Date("2028-07-01T19:00:00Z"),
+  );
+  assert.deepEqual(missed.changes, []);
+  const west = {
+    ...document,
+    data: {
+      ...document.data,
+      schedule: defaultSchedule("America/Los_Angeles"),
+    },
+  };
+  assert.equal(
+    getDay(west, tomorrow, now).items.find((i) => i.id === visible.id)?.start,
+    "10:00",
+  );
+  assert.deepEqual(
+    prepareChanges(
+      document,
+      [{ action: "complete", date: tomorrow, id: visible.id }],
+      now,
+    ).document.data.items[0].timing,
+    row.timing,
+  );
+});
+
+test("start-only moves retain elapsed duration through the fall-back hour", () => {
+  const zone = "America/Toronto";
+  const added = prepareChanges(
+    workspace([]),
+    [
+      {
+        ...add,
+        kind: "event",
+        timeZone: zone,
+        start: "00:30",
+        end: "02:30",
+      },
+    ],
+    now,
+  );
+  const old = added.document.data.items[0];
+  const moved = prepareChanges(
+    added.document,
+    [
+      {
+        ...edit,
+        id: plannerId(old),
+        toDate: "2028-11-05",
+      },
+    ],
+    now,
+  );
+  const target = moved.document.data.items[0];
+  assert.equal(target.end, 90);
+  assert.equal(target.timing?.endInstant, "2028-11-05T06:30:00.000Z");
+});
+
+test("an ambiguous time needs a confirmed interpretation before an agent can move it", () => {
+  const flagged = workspace([{ ...task, reviewZone: true }]);
+  assert.throws(
+    () => prepareChanges(flagged, [{ ...edit, start: "09:00" }], now),
+    /Confirm/,
+  );
+  const confirmed = prepareChanges(
+    flagged,
+    [{ ...edit, start: "09:00", timeMode: "floating" }],
+    now,
+  );
+  assert.equal(confirmed.document.data.items[0].reviewZone, undefined);
+  assert.ok(confirmed.reasons.length > 0);
 });
 
 test("conflicts include tied open starts, fixed blocks and custom protected time", () => {

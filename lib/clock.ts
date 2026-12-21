@@ -5,19 +5,24 @@ export const DEMO_CLOCK: DeskClock = { today: "2027-03-01", now: 16 * 60 + 20 };
 
 // Resolve the calendar date and minute from the same instant. The planner
 // stores wall times, so both occurrences of a fall-back hour share a slot.
+const formatters = new Map<string, Intl.DateTimeFormat>();
 export function clockAt(
   instant: Date,
   timeZone = DEFAULT_TIME_ZONE,
 ): DeskClock {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(instant);
+  const formatter =
+    formatters.get(timeZone) ??
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  formatters.set(timeZone, formatter);
+  const parts = formatter.formatToParts(instant);
   const part = (type: string) => parts.find((p) => p.type === type)!.value;
   return {
     today: [part("year"), part("month"), part("day")].join("-"),

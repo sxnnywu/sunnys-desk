@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { clockAt, DEFAULT_TIME_ZONE, localTimestamp } from "../lib/clock.ts";
-import { validDesk } from "../lib/deskFormat.ts";
+import { localTimestamp } from "../lib/clock.ts";
 import {
   occurrences,
   summarize,
@@ -13,6 +12,7 @@ import {
   hhmm,
   isPlannerDate,
   localSpan,
+  plannerContext,
   plannerId,
   publicNested,
 } from "../lib/plannerRead.ts";
@@ -265,10 +265,13 @@ export function readRoutines(
   }: z.infer<typeof routineQuery>,
   now = new Date(),
 ) {
-  if (!validDesk(document)) throw new Error("Planner unavailable.");
+  const {
+    clock,
+    currentTimeZone,
+    timeZone,
+    date: day,
+  } = plannerContext(document, date, now);
   const { data } = document as { data: RoutineData };
-  const clock = clockAt(now);
-  const day = date ?? clock.today;
   const start = addDays(day, -historyDays);
   const from = start < "1900-01-01" ? "1900-01-01" : start;
   const definitions = (data.routines ?? []).filter(
@@ -335,7 +338,8 @@ export function readRoutines(
   });
   return {
     version,
-    timeZone: DEFAULT_TIME_ZONE,
+    timeZone,
+    currentTimeZone,
     asOf: localTimestamp(clock),
     date: day,
     parents: protectedGroups(data, day, clock).map(publicNested),

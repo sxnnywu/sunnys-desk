@@ -1,4 +1,5 @@
 import { DEFAULT_TIME_ZONE } from "./clock.ts";
+import { zoneOn, type Schedule } from "./schedule.ts";
 import {
   type Block,
   type CalendarEntry,
@@ -133,23 +134,25 @@ export class CalendarClient {
       fields: "nextPageToken,items(id,summary,primary,accessRole,description)",
     });
   }
-  async pull(calendarId: string, range: { first: string; until: string }) {
+  async pull(
+    calendarId: string,
+    range: { first: string; until: string },
+    schedule?: Schedule,
+  ) {
     if (!this.imports) throw new CalendarError(403);
     // Use a complete bounded snapshot. Google expands series and supplies
     // exceptions. Replace the old window only after every page succeeds.
     return this.list<GoogleEvent>(calendarPath(calendarId), {
       singleEvents: "true",
       showDeleted: "false",
-      timeZone: DEFAULT_TIME_ZONE,
-      timeMin: instantAt(range.first, 0),
-      timeMax: instantAt(range.until, 0),
+      timeMin: instantAt(range.first, 0, zoneOn(schedule, range.first, 0)),
+      timeMax: instantAt(range.until, 0, zoneOn(schedule, range.until, 0)),
       maxResults: "1000",
       fields: "nextPageToken,items(" + fields + ")",
     });
   }
   async published(id: string) {
     return this.list<GoogleEvent>(calendarPath(id), {
-      timeZone: DEFAULT_TIME_ZONE,
       showDeleted: "false",
       maxResults: "1000",
       fields: "nextPageToken,items(" + fields + ")",
@@ -211,7 +214,7 @@ export class CalendarClient {
     if (
       event.id !== eventId ||
       event.extendedProperties?.private?.deskBlock !== eventId ||
-      !sameBlock(remoteBlock(event), data)
+      !sameBlock(remoteBlock(event, undefined, !!data.timing), data)
     )
       throw new RangeError(
         "Google already has a different version of this block. Check it in Google before trying again.",
@@ -250,7 +253,8 @@ export class CalendarClient {
       body: calendarPayload(data),
       etag: event.etag,
     });
-    if (!sameBlock(remoteBlock(updated), data)) throw new CalendarError(412);
+    if (!sameBlock(remoteBlock(updated, undefined, !!data.timing), data))
+      throw new CalendarError(412);
   }
 }
 

@@ -1,5 +1,11 @@
 import { addDays, monday, routines, type Item } from "./planner.ts";
-import { DEFAULT_TIME_ZONE } from "./clock.ts";
+import {
+  localAt,
+  profileFor,
+  toInstant,
+  zoneOn,
+  type Schedule,
+} from "./schedule.ts";
 
 export type Boundary = {
   date: string;
@@ -25,57 +31,45 @@ export function applies(rule: Boundary, date: string) {
 }
 
 const day = 1440;
-const display = new Intl.DateTimeFormat("en-CA", {
-  timeZone: DEFAULT_TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-// Convert an instant to local calendar minutes. The planner displays civil
-// times, while an overnight duration measures actual elapsed time.
-function localMinutes(utc: number) {
-  const fields = Object.fromEntries(
-    display
-      .formatToParts(utc * 60000)
-      .map(({ type, value }) => [type, Number(value)]),
-  );
-  return (
-    Date.UTC(
-      fields.year,
-      fields.month - 1,
-      fields.day,
-      fields.hour,
-      fields.minute,
-    ) / 60000
-  );
+// Sleep floats with local time. Keep a linked duration in the bedtime zone
+// so a travel change tomorrow doesn't shift the alarm. DST still applies.
+function bedtime(date: string, bed: number, schedule?: Schedule) {
+  const night = bed >= day ? addDays(date, 1) : date;
+  const zone = zoneOn(schedule, night, bed % day);
+  return { zone, start: Date.parse(toInstant(night, bed % day, zone)) };
 }
 
-function utcMinutes(local: number) {
-  // Resolve repeated times to the first occurrence. If a spring-forward
-  // time is skipped, use the first offset (e.g. 02:30 becomes 03:30).
-  const first = local + (local - localMinutes(local));
-  const diff = local - localMinutes(first);
-  return diff > 0 ? first + diff : first;
+export function sleepMinutes(
+  date: string,
+  bed: number,
+  wake: number,
+  schedule?: Schedule,
+) {
+  const { zone, start } = bedtime(date, bed, schedule);
+  return (Date.parse(toInstant(addDays(date, 1), wake, zone)) - start) / 60000;
 }
 
-export function sleepMinutes(date: string, bed: number, wake: number) {
-  const start = Date.parse(date) / 60000;
-  return utcMinutes(start + day + wake) - utcMinutes(start + bed);
-}
-
-function afterSleep(date: string, bed: number, minutes: number) {
-  const start = Date.parse(date) / 60000;
-  return localMinutes(utcMinutes(start + bed) + minutes) - start - day;
+function afterSleep(
+  date: string,
+  bed: number,
+  minutes: number,
+  schedule?: Schedule,
+) {
+  const { zone, start } = bedtime(date, bed, schedule);
+  const end = localAt(new Date(start + minutes * 60000).toISOString(), zone);
+  return (Date.parse(end.date) - Date.parse(date)) / 60000 + end.minute - day;
 }
 
 // Resolve mornings independently from nights. Later single-day edits beat
 // repeating defaults, including a morning already set on the following day.
-export function routineTimes(rules: Boundary[], date: string) {
+export function routineTimes(
+  rules: Boundary[],
+  date: string,
+  schedule?: Schedule,
+) {
   const prev = addDays(date, -1);
+  const morningProfile = profileFor(schedule, date);
+  const nightProfile = profileFor(schedule, date, true);
   let morning = -1,
     night = -1,
     overnight = -1;
@@ -86,11 +80,28 @@ export function routineTimes(rules: Boundary[], date: string) {
   }
   for (const [index, rule] of rules.entries()) {
     const today = applies(rule, date);
-    if (today && rule.wind !== undefined && takesPriority(night, index))
+    // A new profile replaces older repeating defaults. One-off edits and
+    // repeating changes made for the new period retain their own times.
+    const useMorning =
+      !rule.weekdays || !morningProfile || rule.date >= morningProfile.start;
+    const useNight =
+      !rule.weekdays || !nightProfile || rule.date >= nightProfile.start;
+    if (
+      useNight &&
+      today &&
+      rule.wind !== undefined &&
+      takesPriority(night, index)
+    )
       night = index;
-    if (today && rule.wake !== undefined && takesPriority(morning, index))
+    if (
+      useMorning &&
+      today &&
+      rule.wake !== undefined &&
+      takesPriority(morning, index)
+    )
       morning = index;
     if (
+      useMorning &&
       (rule.sleep !== undefined || rule.nextWake !== undefined) &&
       applies(rule, prev) &&
       takesPriority(overnight, index)
@@ -102,23 +113,28 @@ export function routineTimes(rules: Boundary[], date: string) {
   if (linked && linked.sleep !== null && takesPriority(morning, overnight)) {
     wake =
       linked.sleep !== undefined
-        ? afterSleep(prev, linked.bed ?? day, linked.sleep)
+        ? afterSleep(prev, linked.bed ?? day, linked.sleep, schedule)
         : linked.nextWake;
   }
   const times = {
-    wake: wake ?? 420,
-    wind: rules[night]?.wind ?? 1380,
-    bed: rules[night]?.bed ?? day,
+    wake: wake ?? morningProfile?.wake ?? 420,
+    morningMinutes: morningProfile?.morningMinutes ?? 60,
+    wind: rules[night]?.wind ?? nightProfile?.wind ?? 1380,
+    bed: (rules[night] ? rules[night].bed : nightProfile?.bed) ?? day,
   };
   if (!Object.values(times).every(Number.isInteger))
     throw Error("Planner unavailable.");
   return times;
 }
 
-export function boundariesFor(rules: Boundary[], date: string) {
+export function boundariesFor(
+  rules: Boundary[],
+  date: string,
+  schedule?: Schedule,
+) {
   const [sleep, morning, wind] = routines(date);
-  const current = routineTimes(rules, date);
-  const previous = routineTimes(rules, addDays(date, -1));
+  const current = routineTimes(rules, date, schedule);
+  const previous = routineTimes(rules, addDays(date, -1), schedule);
   const blocks: Item[] = [];
   // Split overnight blocks at the day boundary. Each calendar column and
   // each MCP date receives only the protected minutes that belong to it.
@@ -130,10 +146,14 @@ export function boundariesFor(rules: Boundary[], date: string) {
       end: previous.bed - day,
     });
   }
-  blocks.push(
-    { ...sleep, start: Math.max(0, previous.bed - day), end: current.wake },
-    { ...morning, start: current.wake, end: current.wake + 60 },
-  );
+  const sleepStart = Math.max(0, previous.bed - day);
+  if (current.wake > sleepStart)
+    blocks.push({ ...sleep, start: sleepStart, end: current.wake });
+  blocks.push({
+    ...morning,
+    start: current.wake,
+    end: current.wake + current.morningMinutes,
+  });
   if (current.wind < day)
     blocks.push({
       ...wind,
@@ -161,16 +181,32 @@ export function existingBoundaries(items: Item[]): Boundary[] {
   });
 }
 
-export function withRoutines(items: Item[], date: string, rules: Boundary[]) {
+export function withRoutines(
+  items: Item[],
+  date: string,
+  rules: Boundary[],
+  schedule?: Schedule,
+) {
   const week = monday(date);
-  const existing = new Set(
-    items.filter((i) => i.kind === "routine").map((i) => i.id),
-  );
-  const extra = Array.from({ length: 7 }, (_, i) =>
-    boundariesFor(rules, addDays(week, i)),
+  const last = addDays(week, 6);
+  const inWeek = (i: Item) =>
+    i.kind === "routine" && i.date >= week && i.date <= last;
+  const existing = new Map(items.filter(inWeek).map((i) => [i.id, i]));
+  const blocks = Array.from({ length: 7 }, (_, i) =>
+    boundariesFor(rules, addDays(week, i), schedule),
+  ).flat();
+  // Refresh cached boundaries when switching profiles or previewing a zone.
+  if (
+    schedule &&
+    existing.size &&
+    (existing.size !== blocks.length ||
+      blocks.some((b) => {
+        const i = existing.get(b.id);
+        return i?.start !== b.start || i?.end !== b.end;
+      }))
   )
-    .flat()
-    .filter((r) => !existing.has(r.id));
+    return items.filter((i) => !inWeek(i)).concat(blocks);
+  const extra = blocks.filter((r) => !existing.has(r.id));
   return extra.length ? [...items, ...extra] : items;
 }
 
@@ -208,6 +244,7 @@ export function applyBoundary(
   items: Item[],
   rules: Boundary[],
   rule: Boundary,
+  schedule?: Schedule,
 ) {
   const boundaries = editRules(rules, rule);
   const changed = new Set([rule.date]);
@@ -225,7 +262,9 @@ export function applyBoundary(
   return {
     boundaries,
     items: retained.concat(
-      ...Array.from(changed, (date) => boundariesFor(boundaries, date)),
+      ...Array.from(changed, (date) =>
+        boundariesFor(boundaries, date, schedule),
+      ),
     ),
   };
 }

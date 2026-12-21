@@ -232,12 +232,32 @@ test("dropping on a date keeps the original times even when the week is hidden",
   await expect(page.locator("form.ei")).toHaveCount(0);
 });
 
-test("fixed blocks stay locked and dropping outside after an overlap cancels", async ({
+test("fixed events move and resize directly, retaining their fixed status", async ({
+  page,
+}) => {
+  const fixed = button(page, "Open Oro call on Mon, Mar 1");
+  await drag(page, fixed, await slot(page, 1, 16.5));
+  await page.mouse.up();
+  const moved = button(page, "Open Oro call on Tue, Mar 2");
+  await expect(moved).toHaveAttribute("title", /4:00 PM – 5:00 PM/);
+  await drag(
+    page,
+    moved.locator(".calendar-resize"),
+    await slot(page, 1, 17.5),
+  );
+  await page.mouse.up();
+  await expect(moved).toHaveAttribute("title", /4:00 PM – 5:30 PM/);
+  await expect(moved).toHaveAttribute("aria-description", /Fixed time/);
+  await expect(page.locator("form.ei")).toHaveCount(0);
+  await page.reload();
+  await expect(moved).toHaveAttribute("title", /4:00 PM – 5:30 PM/);
+});
+test("routines stay protected and dropping outside after an overlap cancels", async ({
   page,
 }) => {
   const fixed = button(page, "Open Oro call on Mon, Mar 1");
   const routine = button(page, "Open Wind down on Mon, Mar 1");
-  for (const block of [fixed, routine]) {
+  for (const block of [routine]) {
     await expect(block.locator("i")).toHaveCount(0);
     await expect(block).not.toHaveAttribute("data-calendar-source");
   }
@@ -296,4 +316,108 @@ test.describe("phone", () => {
     ).toHaveAttribute("title", /3:00 PM – 4:00 PM/);
     await expect(page.locator("form.ei")).toHaveCount(0);
   });
+});
+
+test("resizing the arrival side of a fixed overnight event saves a single source row", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const key = "sunnys-desk:planner-v1",
+      desk = JSON.parse(localStorage.getItem(key)!);
+    desk.data.items.push({
+      id: "flight",
+      date: "2027-03-01",
+      title: "Late flight",
+      category: "Work",
+      kind: "event",
+      start: 1380,
+      end: 1560,
+    });
+    localStorage.setItem(key, JSON.stringify(desk));
+  });
+  await page.reload();
+  const arrival = button(page, "Open Late flight on Tue, Mar 2");
+  const edge = arrival.locator(".calendar-resize");
+  await edge.scrollIntoViewIfNeeded();
+  await drag(page, edge, await slot(page, 1, 3));
+  await page.mouse.up();
+  await expect(arrival).toHaveAttribute("title", /3:00 AM/);
+  await expect(button(page, "Open Late flight on Mon, Mar 1")).toHaveAttribute(
+    "title",
+    /11:00 PM – 3:00 AM/,
+  );
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(
+        localStorage.getItem("sunnys-desk:planner-v1")!,
+      ).data.items.filter((i: { id: string }) => i.id === "flight"),
+    ),
+  ).toMatchObject([{ start: 1380, end: 1620 }]);
+});
+
+test("moving a Pacific repeat in an Eastern calendar only updates the grabbed occurrence", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const key = "sunnys-desk:planner-v1",
+      desk = JSON.parse(localStorage.getItem(key)!);
+    const template = {
+      id: "test-team-pacific",
+      seriesId: "series-0",
+      occurrence: "2027-03-01",
+      date: "2027-03-01",
+      title: "Weekly team",
+      category: "Work",
+      kind: "event",
+      start: 720,
+      end: 780,
+      timing: { zone: "America/Los_Angeles" },
+    };
+    desk.data.series = [
+      {
+        id: template.seriesId,
+        template,
+        anchor: template.date,
+        skipped: [],
+        rule: { frequency: "weekly", interval: 1, days: [0], missed: "expire" },
+      },
+    ];
+    desk.data.schedule = {
+      mode: "manual",
+      zone: "America/Toronto",
+      profiles: [],
+      vacations: [],
+      travel: [],
+    };
+    localStorage.setItem(key, JSON.stringify(desk));
+  });
+  await page.reload();
+  const block = button(page, "Open Weekly team on Mon, Mar 1");
+  await expect(block).toHaveAttribute("title", /3:00 PM – 4:00 PM/);
+  await drag(page, block, await slot(page, 0, 17.5));
+  await page.mouse.up();
+  await expect(block).toHaveAttribute("title", /5:00 PM – 6:00 PM/);
+  const data = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("sunnys-desk:planner-v1")!).data,
+  );
+  expect(
+    data.items.find((i: { id: string }) => i.id === "test-team-pacific"),
+  ).toMatchObject({
+    exception: true,
+    start: 840,
+    end: 900,
+    timing: {
+      zone: "America/Los_Angeles",
+      instant: "2027-03-01T22:00:00.000Z",
+    },
+  });
+  expect(data.series[0].template.start).toEqual(720);
+  await page
+    .locator(".tl-dates")
+    .getByRole("button", { name: "Next week" })
+    .click();
+  await expect(button(page, "Open Weekly team on Mon, Mar 8")).toHaveAttribute(
+    "title",
+    /3:00 PM – 4:00 PM/,
+  );
 });

@@ -420,6 +420,18 @@ export function prepareRoutine<T extends RoutineData>(
         routineRecords: data.routineRecords?.filter((r) => !affected(r.id)),
       };
       since = addDays(until, 1);
+      // Editing creates a new definition. Keep vacation pauses attached
+      // across that split without changing pauses on historical dates.
+      if (c.action === "edit" && data.schedule?.vacations.length) {
+        const vacations = data.schedule.vacations.map((trip) => {
+          if (trip.end < since || !trip.paused.includes(old.id)) return trip;
+          const paused = trip.paused.filter(
+            (key) => key !== old.id || (!replace && trip.start < since),
+          );
+          return { ...trip, paused: [...paused, id] };
+        });
+        data = { ...data, schedule: { ...data.schedule, vacations } };
+      }
       summary =
         c.action === "pause"
           ? "Stop " + old.title + " after " + until
@@ -477,6 +489,7 @@ export function prepareRoutine<T extends RoutineData>(
           o.status !== "skipped" &&
           source &&
           !source.seriesId &&
+          !source.timing &&
           !source.routineKey &&
           !source.taskId &&
           !source.targetId &&
@@ -487,7 +500,7 @@ export function prepareRoutine<T extends RoutineData>(
           source.end > source.start &&
           source.date >= o.first &&
           (source.date <= o.last || o.routine.carry),
-        "Choose an unlinked, standalone block in this period with both times set.",
+        "Choose an unlinked, floating block in this period with both times set.",
       );
       const after: Item = { ...source, kind: "task", routineKey: o.id };
       summary = "Link existing block to " + o.title;

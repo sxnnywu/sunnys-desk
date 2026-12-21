@@ -19,6 +19,7 @@ import {
   type Item,
 } from "./planner.ts";
 import { afterRemoval, itemsOn, weekday } from "./recurrence.ts";
+import { isPausedOn } from "./schedule.ts";
 
 type Options = {
   routineId?: string;
@@ -367,7 +368,9 @@ function planPeriod(
       !o.completed &&
       !o.block?.completed &&
       !o.block?.inProgress &&
+      !o.block?.timing &&
       o.block?.google?.source !== "import" &&
+      !(o.block && isPausedOn(data.schedule, o.block.date, routine.id)) &&
       (o.status === "unscheduled" ||
         o.status === "missed" ||
         (rebalance &&
@@ -383,7 +386,9 @@ function planPeriod(
     data.items.filter((i) => !i.routineKey || !moving.has(i.routineKey)),
     data.series,
   );
-  const days = windows({ ...data, items }, first, last, clock, planning);
+  const days = windows({ ...data, items }, first, last, clock, planning).filter(
+    (day) => !isPausedOn(data.schedule, day.date, routine.id),
+  );
   // A carried session may belong to a much older period. Space these by
   // their actual completion or booking dates, never by their original due dates.
   const pad = Math.max(routine.spacing ?? 1, routine.recovery ?? 0);

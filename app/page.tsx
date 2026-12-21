@@ -1,13 +1,24 @@
 "use client";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
+import { ScheduleSettings, ZonePicker } from "./ScheduleSettings";
+import {
+  canonicalItems,
+  defaultSchedule,
+  sourceItem,
+  projectItem,
+  moveItem,
+  reviseSchedule,
+  validSchedule,
+  zoneAt,
+  type Schedule,
+} from "../lib/schedule";
 import { JumpDate } from "./WhenField";
 import {
   occurrences,
   occurrenceById,
   nestedGroups,
   summarize,
-  projectNeeds,
 } from "../lib/flexible";
 import {
   blockProblem,
@@ -44,6 +55,7 @@ import {
   Inbox,
 } from "lucide-react";
 import {
+  canMove,
   seed,
   categories as standardCategories,
   TODAY,
@@ -69,6 +81,8 @@ import {
   fillCatchUp,
   isExpired,
   itemsOn,
+  materialize,
+  resolveItems,
   pausedItems,
   saveRepeat,
   type Series,
@@ -214,6 +228,8 @@ const titles: Record<Panel, string> = {
   earlier: "Earlier tasks",
   assistant: "Desk assistant",
   brief: "Desk assistant",
+  schedule: "Schedule settings",
+  vacations: "Schedule settings",
   settings: "Desk settings",
   connections: "Connections",
   proposals: "Schedule changes",
@@ -231,6 +247,7 @@ type Popup = {
   fields?: EditorFields;
 };
 type Data = Collections & {
+  schedule?: Schedule;
   calendar?: CalendarState;
   items: Item[];
   logs: Activity[];
@@ -276,10 +293,42 @@ type Workspace = {
 };
 
 function withoutRoutines(data: Data) {
-  return { ...data, items: data.items.filter((i) => i.kind !== "routine") };
+  return {
+    ...data,
+    items: canonicalItems(data.items.filter((i) => i.kind !== "routine")),
+  };
+}
+
+// Navigation can cache new occurrences, but preview clocks, vacation filters
+// and profile times never replace a saved source row.
+function loadWeek(data: Data, date: string) {
+  return materialize(canonicalItems(data.items), data.series, date);
+}
+function storedRows(previous: Data, updated: Item[], series = previous.series) {
+  const rows = canonicalItems(updated);
+  if (!previous.schedule?.vacations.length) return rows;
+  const visible = new Set(
+    resolveItems(previous.items, previous.series, previous.schedule).map(
+      (i) => i.id,
+    ),
+  );
+  const saved = new Set(rows.map((i) => i.id));
+  const hidden = previous.items.filter(
+    (i) =>
+      !visible.has(i.id) &&
+      !saved.has(i.id) &&
+      series.some(
+        (s) =>
+          s.id === i.seriesId &&
+          (!s.before || i.date < s.before) &&
+          !s.skipped.includes(i.date),
+      ),
+  );
+  return hidden.length ? rows.concat(hidden) : rows;
 }
 
 function Header({
+  zonePicker,
   page,
   navigate,
   open,
@@ -291,6 +340,7 @@ function Header({
   pendingCount,
   attention,
 }: {
+  zonePicker?: React.ReactNode;
   attention?: string;
   pendingCount?: number;
   theme: ThemeId;
@@ -416,6 +466,7 @@ function Header({
               onClick={device}
             />
           </div>
+          {zonePicker}
           <IconBtn
             icon={Settings2}
             label="Desk settings"
@@ -454,7 +505,22 @@ export default function Home() {
 function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const live = !!connection;
   const zone = connection?.document.timeZone ?? DEFAULT_TIME_ZONE;
-  const clock = useDeskClock(live, zone);
+  const [data, setData] = useState<Data>(initial);
+  const [zonePreview, setZonePreview] = useState("");
+  const schedule = data.schedule ?? connection?.document.data.schedule;
+  const displaySchedule = useMemo(
+    () =>
+      zonePreview
+        ? {
+            ...(schedule ?? defaultSchedule()),
+            zone: zonePreview,
+            travel: [],
+            vacations: [],
+          }
+        : schedule,
+    [schedule, zonePreview],
+  );
+  const clock = useDeskClock(live, zone, schedule);
   const completedAt = localTimestamp(clock);
   const lastToday = useRef(clock.today);
   const [extras, setExtras] = useState(connection?.document.extras);
@@ -462,7 +528,6 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const [openShelfId, selectShelf] = useState<string>();
   const [imported, setImported] = useState(connection?.document.imported);
   const baseCategory = live ? "General" : "Personal";
-  const [data, setData] = useState<Data>(initial);
   const [prefs, setPrefs] = useState(defaults);
   const [ready, setReady] = useState(false);
   const [changedStyle, setChangedStyle] = useState("");
@@ -483,14 +548,19 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   } | null>(null);
   const past = useRef<Snapshot[]>([]);
   const future = useRef<Snapshot[]>([]);
-  const itemsFor = (date: string) => itemsOn(data, date, clock);
+  const itemsFor = (day: string) => {
+    const rows = itemsOn(data, day, clock);
+    return zonePreview
+      ? rows.map((i) => (i.timing ? projectItem(i, displaySchedule) : i))
+      : rows;
+  };
   const [reset, confirmReset] = useState(false);
   const lastScroll = useRef(0);
   const { look, favorites } = prefs;
   const { logs } = data;
   const items = useMemo(
-    () => projectNeeds(data, data.items, date, clock),
-    [data, date, clock],
+    () => itemsFor(date),
+    [data, date, clock, displaySchedule],
   );
   const routineProgress = useMemo(
     () => summarize(occurrences(data, date, date, clock)),
@@ -552,7 +622,12 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     future.current = [];
     const hydrated = {
       ...doc.data,
-      items: fillCatchUp(itemsOn(doc.data, date), doc.data.series),
+      items: fillCatchUp(
+        loadWeek(doc.data, date),
+        doc.data.series,
+        TODAY,
+        doc.data.schedule,
+      ),
     };
     setData(hydrated);
     setPrefs(doc.prefs);
@@ -585,7 +660,10 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     receive,
   );
   useLayoutEffect(() => {
-    const initialClock = initializeDeskClock(live, zone);
+    const initialClock = initializeDeskClock(
+      live,
+      schedule ? zoneAt(schedule, new Date()) : zone,
+    );
     lastToday.current = initialClock.today;
     setDate(initialClock.today);
     try {
@@ -600,7 +678,12 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         };
         setData({
           ...restored,
-          items: fillCatchUp(itemsOn(restored, TODAY), restored.series),
+          items: fillCatchUp(
+            loadWeek(restored, TODAY),
+            restored.series,
+            TODAY,
+            restored.schedule,
+          ),
         });
         setPrefs(stored.prefs);
       }
@@ -667,6 +750,32 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     setReady(true);
   }, []);
   useEffect(() => {
+    if (!live || !ready || data.schedule?.mode === "manual") return;
+    function detect() {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      setData((prev) =>
+        prev.schedule?.mode === "manual" ||
+        prev.schedule?.zone === detected ||
+        (!prev.schedule && detected === zone)
+          ? prev
+          : {
+              ...prev,
+              schedule: {
+                ...(prev.schedule ?? defaultSchedule()),
+                zone: detected,
+              },
+            },
+      );
+    }
+    detect();
+    window.addEventListener("focus", detect);
+    document.addEventListener("visibilitychange", detect);
+    return () => {
+      window.removeEventListener("focus", detect);
+      document.removeEventListener("visibilitychange", detect);
+    };
+  }, [live, ready, data.schedule, zone]);
+  useEffect(() => {
     if (ready && !live) {
       try {
         localStorage.setItem(key, JSON.stringify({ data, prefs }));
@@ -682,9 +791,10 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     setData((previous) => ({
       ...previous,
       items: fillCatchUp(
-        itemsOn(previous, clock.today),
+        loadWeek(previous, clock.today),
         previous.series,
         clock.today,
+        previous.schedule,
       ),
     }));
     if (follow) setDate(clock.today);
@@ -698,7 +808,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const focusDay = (d: string) => {
     document.querySelector(".workspace .day-list")?.scrollTo({ top: 0 });
     setData((s) => {
-      const next = itemsOn(s, d);
+      const next = loadWeek(s, d);
       return next === s.items ? s : { ...s, items: next };
     });
     setDate(d);
@@ -755,7 +865,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     if (past.current.length > 50) past.current.shift();
     future.current = [];
     notify({ text, history: true });
-    setData(next);
+    setData({ ...next, items: storedRows(data, next.items, next.series) });
   }
   function stepHistory(redo = false) {
     const from = redo ? future : past;
@@ -801,8 +911,8 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   function commitPlan(plan: Partial<Data>, text: string, visible = date) {
     const next = { ...data, ...plan };
     if (next.series !== data.series)
-      next.items = fillCatchUp(next.items, next.series);
-    change({ ...next, items: itemsOn(next, visible) }, text);
+      next.items = fillCatchUp(next.items, next.series, TODAY, next.schedule);
+    change({ ...next, items: loadWeek(next, visible) }, text);
     close();
   }
   function repeatAction(item: Item, action: RepeatAction) {
@@ -812,7 +922,12 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       resume: "Resumed",
       delete: "Stopped",
     };
-    const plan = changeRepeat(items, data.series, item, action);
+    const plan = changeRepeat(
+      data.items,
+      data.series,
+      sourceItem(item),
+      action,
+    );
     commitPlan(plan, message[action] + " · " + item.title);
   }
   function save(
@@ -877,18 +992,19 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     // Stay on the arrival day when editing a Sunday flight from Monday.
     const fromArrival =
       before && continuesOvernight(before) && addDays(before.date, 1) === date;
+    const shown = projectItem(item, displaySchedule);
     const changedDay =
-      item.date !== before?.date ||
+      shown.date !== before?.date ||
       (fromArrival
-        ? !continuesOvernight(item)
-        : monday(date) !== monday(item.date));
-    const plan = saveRepeat(items, data.series, item, rule, scope);
+        ? !continuesOvernight(shown)
+        : monday(date) !== monday(shown.date));
+    const plan = saveRepeat(data.items, data.series, item, rule, scope);
     const text = !before
       ? "Added " + item.title
-      : item.date !== before.date
-        ? "Moved to " + label(item.date)
-        : item.start !== before.start && item.start !== null
-          ? "Moved to " + time(item.start)
+      : shown.date !== before.date
+        ? "Moved to " + label(shown.date)
+        : shown.start !== before.start && shown.start !== null
+          ? "Moved to " + time(shown.start)
           : "Changes saved";
     plan.items = updateSessions(plan.items, item, options?.additional);
     let next = { ...data, ...plan, inbox, weekly: goals };
@@ -901,7 +1017,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         )
           next = storeAway(next, row.id, "trash", completedAt, false);
     }
-    commitPlan(next, text, changedDay ? item.date : date);
+    commitPlan(next, text, changedDay ? shown.date : date);
     if (split) {
       if (category && item.category !== category) setCategory(item.category);
       if (
@@ -910,7 +1026,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       )
         setFilter("All items");
     }
-    if (changedDay) setDate(item.date);
+    if (changedDay) setDate(shown.date);
     if (more) {
       const next: Item = {
         id: crypto.randomUUID(),
@@ -926,16 +1042,24 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   }
   function move(item: Item) {
     const origin = items.find((other) => other.id === item.id);
-    if (!origin || origin.kind === "routine" || origin.kind === "event") return;
-    if (origin.routineKey && origin.completed) return;
+    if (!origin || !canMove(origin)) return;
     if (popup?.fields) {
       notify({
         text: "Save or cancel your current edit before moving a task.",
       });
       return;
     }
-    if (conflicts(itemsFor(item.date), item).length) open("edit", { item });
-    else save(item);
+    const draft = moveItem(origin, item, displaySchedule);
+    if (
+      draft.timing?.endInstant &&
+      Date.parse(draft.timing.endInstant) <= Date.parse(draft.timing.instant!)
+    ) {
+      notify({ text: "Choose a time after departure." });
+      return;
+    }
+    if (item.kind !== "event" && conflicts(itemsFor(item.date), item).length)
+      open("edit", { item: draft, date: item.date });
+    else save(draft);
   }
   function toggle(item: Item) {
     if (item.routineKey) {
@@ -1108,6 +1232,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     editing && split ? (editor === "quick" ? "quick" : "panel") : undefined;
   const itemEditor = editing && (
     <EditItem
+      schedule={displaySchedule}
       routineProblem={(candidate) => {
         if (!candidate.routineKey) return "";
         const row = occurrenceById(data, candidate.routineKey, clock);
@@ -1138,7 +1263,13 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       series={data.series}
       onAction={(action) => repeatAction(editing, action)}
       focusTime={popup.focusTime}
-      item={editing}
+      item={
+        editing.timing
+          ? sourceItem(editing)
+          : editing.originalTime
+            ? { ...editing, originalTime: undefined }
+            : editing
+      }
       fields={popup.fields}
       setFields={(fields) => show({ ...popup, fields })}
       close={() => {
@@ -1245,7 +1376,11 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   ) {
     past.current = [];
     future.current = [];
-    setData((prev) => ({ ...prev, items: updated, calendar }));
+    setData((prev) => ({
+      ...prev,
+      items: storedRows(prev, updated),
+      calendar,
+    }));
     notify({ text: message });
   }
   const attention = useMemo(() => {
@@ -1279,6 +1414,17 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         {...attrs(theme)}
       >
         <Header
+          zonePicker={
+            !preview && (
+              <ZonePicker
+                schedule={schedule ?? defaultSchedule(zone)}
+                preview={zonePreview}
+                date={date}
+                onPreview={setZonePreview}
+                open={() => open("schedule")}
+              />
+            )
+          }
           pendingCount={live && !preview ? pendingCount : undefined}
           attention={!preview && seenHint !== hintKey ? attention : undefined}
           theme={theme.theme}
@@ -1297,20 +1443,26 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         <main className="shell">
           {!preview && live && data.calendar?.syncAll && (
             <GoogleCalendarSync
-              items={items}
+              schedule={schedule}
+              items={data.items}
               calendar={data.calendar}
               series={data.series}
               date={clock.today}
-              active={!popup && sync === "saved"}
+              active={!popup && !zonePreview && sync === "saved"}
               open={() => open("gcal")}
               save={(updated, calendar) =>
-                setData((prev) => ({ ...prev, items: updated, calendar }))
+                setData((prev) => ({
+                  ...prev,
+                  items: storedRows(prev, updated),
+                  calendar,
+                }))
               }
             />
           )}
 
           {preview || page === "Planner" ? (
             <Planner
+              schedule={schedule}
               {...view}
               due={due}
               inboxCount={activeInbox.length}
@@ -1549,8 +1701,9 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               )}
               {pnl === "gcal" && (
                 <GoogleCalendar
+                  schedule={schedule}
                   date={date}
-                  items={items}
+                  items={data.items}
                   series={data.series}
                   calendar={data.calendar}
                   live={live}
@@ -1616,6 +1769,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                     <ChevronRight size={15} />
                   </button>
                   <Routines
+                    schedule={schedule}
                     toggleNested={toggleNested}
                     nestedFor={(rules, day) =>
                       nestedGroups({ ...data, boundaries: rules }, day, clock)
@@ -1626,7 +1780,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                     itemsFor={itemsFor}
                     save={(rule) =>
                       commitPlan(
-                        applyBoundary(items, data.boundaries, rule),
+                        applyBoundary(items, data.boundaries, rule, schedule),
                         rule.weekdays
                           ? "Updated repeating routines"
                           : "Routines updated for " + label(rule.date),
@@ -1788,8 +1942,45 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                   connections={() => open("connections")}
                 />
               )}
+              {(pnl === "schedule" || pnl === "vacations") && (
+                <ScheduleSettings
+                  section={pnl === "vacations" ? "vacations" : "zone"}
+                  schedule={schedule ?? defaultSchedule(zone)}
+                  items={items}
+                  date={param.date}
+                  series={data.series}
+                  routines={data.routines}
+                  preview={zonePreview}
+                  onPreview={setZonePreview}
+                  editItem={(item) => open("edit", { item })}
+                  onChange={(next) => {
+                    const revised = reviseSchedule(
+                      schedule ?? defaultSchedule(zone),
+                      next,
+                      clock.today,
+                    );
+                    if (!validSchedule(revised)) {
+                      notify({ text: "Check your schedule dates and hours." });
+                      return;
+                    }
+                    change(
+                      {
+                        ...data,
+                        schedule: revised,
+                        items: data.items.filter((i) => i.kind !== "routine"),
+                      },
+                      "Schedule saved",
+                    );
+                  }}
+                />
+              )}
               {pnl === "settings" && (
                 <>
+                  <button className="choice" onClick={() => open("schedule")}>
+                    <CalendarClock size={18} />
+                    Time zones, profiles &amp; vacations
+                    <ChevronRight size={15} />
+                  </button>
                   <button className="choice" onClick={() => open("library")}>
                     <Inbox size={18} />
                     Task inbox

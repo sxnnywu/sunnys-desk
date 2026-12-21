@@ -1,9 +1,11 @@
 import type { DeskClock } from "./clock.ts";
 import type { Boundary } from "./boundaries.ts";
 import type { Series } from "./recurrence.ts";
+import { isPausedOn, type Schedule } from "./schedule.ts";
 import { addDays, monday, type Item } from "./planner.ts";
 import {
   assignNested,
+  baseDay,
   type Placement,
   type NestedSlot,
   type NestedGroup,
@@ -44,6 +46,7 @@ export type RoutineRecord = {
   returnedToParent?: boolean;
 };
 export type RoutineData = {
+  schedule?: Schedule;
   items: Item[];
   series: Series[];
   boundaries: Boundary[];
@@ -218,7 +221,7 @@ function rawOccurrences(
         const block = blocks.get(id),
           record = records.get(id);
         const status = state(routine, last, block, record, clock);
-        result.push({
+        const row: Occurrence = {
           id,
           routine,
           first,
@@ -229,7 +232,20 @@ function rawOccurrences(
           block,
           record,
           completed: record?.completed ?? block?.completed,
-        });
+        };
+        // Keep the original index and subtype even when only part of a
+        // weekly quota falls on vacation. Explicit bookings and logged
+        // actions survive. A paused session creates no debt or history.
+        if (
+          !block &&
+          !record?.completed &&
+          !record?.skipped &&
+          !record?.misses?.length &&
+          data.schedule?.vacations.length &&
+          isPausedOn(data.schedule, baseDay(row), routine.id)
+        )
+          continue;
+        result.push(row);
       }
       day = addDays(period.last, 1);
     }
@@ -259,7 +275,7 @@ function project(
     first === from && last === to
       ? rows
       : rawOccurrences(data, first, last, clock);
-  const groups = assignNested(all, data.boundaries, clock);
+  const groups = assignNested(all, data.boundaries, clock, data.schedule);
   return {
     rows:
       all === rows ? rows : all.filter((o) => o.first <= to && o.last >= from),
@@ -418,6 +434,7 @@ export function projectNeeds(
     if (
       o.last < clock.today ||
       o.last > week.last ||
+      isPausedOn(data.schedule, o.last, o.routine.id) ||
       (o.status !== "unscheduled" && o.status !== "missed")
     )
       continue;

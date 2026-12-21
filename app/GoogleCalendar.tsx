@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, conflicts, label, time, type Item } from "../lib/planner";
-import { clockAt } from "../lib/clock";
+import { scheduleClock, type Schedule } from "../lib/schedule";
 import type { Series } from "../lib/recurrence";
 import {
   calendarItems,
@@ -36,6 +36,7 @@ import "./googleCalendar.css";
 
 type Props = {
   items: Item[];
+  schedule?: Schedule;
   calendar?: CalendarState;
   series?: Series[];
   live: boolean;
@@ -74,6 +75,7 @@ type SyncProps = Omit<Props, "live" | "save"> & {
 // reload. Wait for the desk to be idle and saved before following edits.
 export function GoogleCalendarSync({
   items,
+  schedule,
   series = noSeries,
   calendar,
   date,
@@ -116,8 +118,20 @@ export function GoogleCalendarSync({
       if (!api || !calendar?.destination || !current() || running) return;
       running = true;
       try {
-        const scheduled = calendarItems(items, series, date, calendar);
-        const { fresh, edits } = candidates(scheduled, calendar, date, items);
+        const scheduled = calendarItems(
+          items,
+          series,
+          date,
+          calendar,
+          schedule,
+        );
+        const { fresh, edits } = candidates(
+          scheduled,
+          calendar,
+          date,
+          items,
+          schedule,
+        );
         if (!fresh.length && !edits.length) {
           const placed = new Set(
             scheduled.filter((i) => i.start !== null).map((i) => i.id),
@@ -138,7 +152,14 @@ export function GoogleCalendarSync({
           return;
         const events = await api.published(calendar.destination);
         if (!current()) return;
-        const plan = mirrorPlan(scheduled, calendar, date, items, events);
+        const plan = mirrorPlan(
+          scheduled,
+          calendar,
+          date,
+          items,
+          events,
+          schedule,
+        );
         backgroundNote = plan.review.length
           ? plan.review.length + " calendar changes need review."
           : "";
@@ -175,7 +196,7 @@ export function GoogleCalendarSync({
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", focus);
     };
-  }, [active, calendar, items, date, series]);
+  }, [active, calendar, items, date, series, schedule]);
   // Pausing sync during an edit or save must not move the calendar beneath it.
   return notice ? (
     <div className="gc-reconnect" inert={!active}>
@@ -188,6 +209,7 @@ export function GoogleCalendarSync({
 
 export function GoogleCalendar({
   items,
+  schedule,
   calendar = empty,
   series = noSeries,
   live,
@@ -215,30 +237,37 @@ export function GoogleCalendar({
   const pending = useRef(false);
   const range = windowFor(date);
   const links = calendar.links ?? [];
-  const today = clockAt(new Date()).today;
+  const today = scheduleClock(schedule).today;
   const scheduled = useMemo(
-    () => calendarItems(items, series, today, calendar),
-    [items, series, today, calendar],
+    () => calendarItems(items, series, today, calendar, schedule),
+    [items, series, today, calendar, schedule],
   );
   const plan = useMemo(
     () =>
       !links.length || remote
-        ? mirrorPlan(scheduled, previewSettings, today, items, remote ?? [])
+        ? mirrorPlan(
+            scheduled,
+            previewSettings,
+            today,
+            items,
+            remote ?? [],
+            schedule,
+          )
         : undefined,
-    [scheduled, previewSettings, today, items, remote, links.length],
+    [scheduled, previewSettings, today, items, remote, links.length, schedule],
   );
   const existing = items.filter(imported);
-  const publishable = items
+  const publishable = scheduled
     .filter(
       (i) =>
         !i.google &&
         !links.some((l) => l.itemId === i.id) &&
         i.date >= today &&
-        block(i, items),
+        block(i, scheduled, false, schedule),
     )
     .sort((a, b) => a.date.localeCompare(b.date) || a.start! - b.start!);
   const pick = publishable.find((i) => i.id === choice);
-  const chosen = block(pick, items);
+  const chosen = block(pick, scheduled, false, schedule);
   const stale = calendar.selected?.some(
     (id) => !catalog.some((c) => c.id === id),
   );
@@ -307,11 +336,14 @@ export function GoogleCalendar({
       );
     const sources = [];
     for (const id of selected) {
-      sources.push({ calendarId: id, events: await api.pull(id, range) });
+      sources.push({
+        calendarId: id,
+        events: await api.pull(id, range, schedule),
+      });
       if (!alive.current || key !== lastKey.current) return;
     }
     if (selected.length || existing.length)
-      setPreview(importPreview(items, sources, range, series));
+      setPreview(importPreview(items, sources, range, series, schedule));
     else setNote("Choose a calendar to preview its events.");
   }
   function connect(
@@ -522,7 +554,15 @@ export function GoogleCalendar({
   }
   function linked(link: Link) {
     const row =
-      remote && compareLink(link, scheduled, remote, calendar.openAsFree);
+      remote &&
+      compareLink(
+        link,
+        scheduled,
+        remote,
+        calendar.openAsFree,
+        schedule,
+        today,
+      );
     const canEdit = row && row.status !== "Protected in Google";
     const conflict =
       row?.item &&
@@ -823,7 +863,7 @@ export function GoogleCalendar({
                 <option value="">Choose a timed block…</option>
                 {publishable.map((i) => (
                   <option key={i.id} value={i.id}>
-                    {i.title} · {when(block(i, items)!)}
+                    {i.title} · {when(block(i, scheduled, false, schedule)!)}
                   </option>
                 ))}
               </select>
@@ -880,8 +920,8 @@ export function GoogleCalendar({
           <section>
             <h3>Google → Desk</h3>
             <p>
-              {label(range.first)} – {label(addDays(range.until, -1))} · Toronto
-              time
+              {label(range.first)} – {label(addDays(range.until, -1))} · Local
+              time for each date
             </p>
             <small>
               Google grants read access to your calendars. Desk requests events

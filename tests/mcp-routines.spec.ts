@@ -2,9 +2,11 @@ import { expect, test } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { POST } from "../app/mcp/route";
+import { GET as readApi } from "../app/api/desk/route";
 import { clockAt } from "../lib/clock";
 import type { Proposal } from "../lib/changeTypes";
 import { addDays } from "../lib/planner";
+import { defaultSchedule } from "../lib/schedule";
 import { localFolder } from "../server/access";
 import { digest, type Grant } from "../server/mcpAuth";
 import { decideChange } from "../server/scheduleChanges";
@@ -149,6 +151,262 @@ const changeNight = (start: string, end = "24:00") => ({
   date: tomorrow,
   start,
   end,
+});
+const proposeSettings = (
+  requestId: string,
+  version: string,
+  command: object,
+  invalid = false,
+): Promise<Receipt> =>
+  call("propose_schedule_settings", { requestId, version, command }, invalid);
+
+test("settings require scope and approval, show resolved dates and undo cleanly", async () => {
+  await synthetic(async () => {
+    const date = "2099-01-12";
+    const readSettings = () => call("get_schedule_settings", { date });
+    const initial = await readSettings();
+    expect(initial.version).toBe("initial");
+    const invalid = {
+      action: "set_timezone",
+      mode: "manual",
+      timeZone: "UTC-08:00",
+    };
+    await proposeSettings("invalid", initial.version, invalid, true);
+    const change = {
+      action: "set_timezone",
+      mode: "manual",
+      timeZone: "Europe/Paris",
+    };
+    const suggestion = await proposeSettings("zone", initial.version, change);
+    expect(suggestion).toMatchObject({ status: "pending", direct: false });
+    expect(await proposeSettings("zone", initial.version, change)).toEqual(
+      suggestion,
+    );
+    expect(await readSettings()).toEqual(initial);
+    await expect(
+      decideChange(
+        { id: suggestion.id, version: suggestion.version, action: "approve" },
+        [],
+      ),
+    ).rejects.toThrow(/permission/);
+    await decide(suggestion);
+    const updated = await readSettings();
+    expect(updated.preferences).toEqual({
+      mode: "manual",
+      timeZone: "Europe/Paris",
+    });
+    const undo = await decideChange(
+      { id: suggestion.id, version: updated.version, action: "undo" },
+      [grant],
+    );
+    expect(undo.document).toEqual(document);
+    const vacation = {
+      destination: "Test trip",
+      start: date,
+      end: "2099-01-13",
+      timeZone: "Pacific/Honolulu",
+      paused: ["workouts"],
+    };
+    const trip = await proposeSettings("trip", undo.version, {
+      action: "create_vacation",
+      vacation,
+    });
+    await decide(trip);
+    const settings = await readSettings();
+    const created = settings.vacations.find(
+      (v: { destination: string }) => v.destination === vacation.destination,
+    );
+    expect(created).toMatchObject(vacation);
+    expect(settings.vacationId).toBe(created.id);
+    for (const name of [
+      "get_day",
+      "find_open_windows",
+      "suggest_day_plan",
+      "get_flexible_routines",
+    ])
+      expect((await call(name, { date })).timeZone).toBe(settings.timeZone);
+    const week = await call("get_week_brief", { date });
+    expect(
+      week.days.find((d: { date: string }) => d.date === date).timeZone,
+    ).toBe(settings.timeZone);
+    const revised = await proposeSettings("edit-trip", settings.version, {
+      action: "edit_vacation",
+      id: created.id,
+      vacation: { ...vacation, paused: [] },
+    });
+    await decide(revised);
+    expect((await readSettings()).vacations).toContainEqual({
+      ...created,
+      paused: [],
+    });
+    const deletion = await proposeSettings(
+      "delete-trip",
+      (await readSettings()).version,
+      { action: "delete_vacation", id: created.id },
+    );
+    await decide(deletion);
+    expect((await readSettings()).vacations).toEqual(initial.vacations);
+    writeFileSync(
+      join(test.info().outputPath(), "connections.json"),
+      JSON.stringify({
+        version: "readonly",
+        document: [{ ...grant, changes: false, mode: "read" }],
+      }),
+    );
+    const refused = await rpc("tools/call", {
+      name: "propose_schedule_settings",
+      arguments: {
+        requestId: "unauthorized",
+        version: (await readSettings()).version,
+        command: change,
+      },
+    });
+    expect(refused.status).toBe(403);
+  });
+});
+
+test("a return leg changes the local clock mid-vacation and keeps notes private", async () => {
+  await synthetic(async () => {
+    const date = "2099-01-14";
+    const schedule = defaultSchedule();
+    schedule.vacations.push({
+      id: "PRIVATE_ID",
+      start: "2099-01-10",
+      end: date,
+      zone: "Pacific/Honolulu",
+      destination: "Trip",
+      paused: [],
+      notes: "PRIVATE_NOTE",
+    });
+    await updateDesk(
+      { ...document, data: { ...document.data, schedule } },
+      "initial",
+    );
+    const read = (time?: string) =>
+      call("get_schedule_settings", { date, time });
+    const change = async (action: string, fields: object) =>
+      decide(
+        await proposeSettings(action, (await read()).version, {
+          action,
+          ...fields,
+        }),
+      );
+    const travel = { start: date, time: "11:00", timeZone: "America/Toronto" };
+    await change("create_travel", { travel });
+    expect((await read("10:59")).timeZone).toBe("Pacific/Honolulu");
+    const returned = await read("11:00");
+    expect(returned.timeZone).toBe(travel.timeZone);
+    expect(returned.vacationId).toBe(returned.vacations[0].id);
+    const id = returned.travel[0].id;
+    await change("edit_travel", { id, travel: { ...travel, time: "16:00" } });
+    expect((await read("12:00")).timeZone).toBe("Pacific/Honolulu");
+    await change("delete_travel", { id });
+    expect((await read()).travel).toEqual([]);
+    const { id: vacationId, ...vacation } = returned.vacations[0];
+    const updated = await change("edit_vacation", {
+      id: vacationId,
+      vacation: { ...vacation, destination: "New destination" },
+    });
+    expect(updated.document).toMatchObject({
+      data: {
+        schedule: {
+          vacations: [
+            { notes: "PRIVATE_NOTE", destination: "New destination" },
+          ],
+        },
+      },
+    });
+  });
+});
+
+test("profile and anchored event previews resolve against the same schedule as day reads", async () => {
+  await synthetic(async () => {
+    const date = "2099-02-02";
+    const settings = () => call("get_schedule_settings", { date });
+    const profile = {
+      name: "Later wake",
+      start: date,
+      wake: "09:00",
+      morningMinutes: 30,
+      wind: "22:00",
+      bed: "23:00",
+      activities: [{ seriesId: "workouts", start: "09:30", end: "10:30" }],
+      weekdays: [{ days: [1], wake: "07:00" }],
+    };
+    const proposeProfile = async <T extends { action: string }>(command: T) =>
+      proposeSettings(command.action, (await settings()).version, command);
+    const add = await proposeProfile({ action: "create_profile", profile });
+    await decide(add);
+    const result = await settings();
+    const id = result.profileId;
+    expect(result.profiles).toContainEqual(
+      expect.objectContaining({ ...profile, id }),
+    );
+    expect((await call("get_day", { date })).items).toContainEqual(
+      expect.objectContaining({
+        title: "Screen-free morning",
+        start: "09:00",
+        end: "09:30",
+      }),
+    );
+    const edit = await proposeProfile({
+      action: "edit_profile",
+      id,
+      profile: { ...profile, name: "New name" },
+    });
+    await decide(edit);
+    expect((await settings()).profiles).toContainEqual(
+      expect.objectContaining({ id, name: "New name" }),
+    );
+    const remove = await proposeProfile({ action: "delete_profile", id });
+    await decide(remove);
+    expect((await settings()).profileId).not.toBe(id);
+    const suggestion = await call("apply_schedule_change", {
+      version: (await settings()).version,
+      requestId: "event",
+      change: {
+        action: "add",
+        date,
+        title: "Call",
+        kind: "event",
+        start: "10:00",
+        end: "11:00",
+        timeMode: "anchored",
+        timeZone: "America/Los_Angeles",
+      },
+    });
+    expect(suggestion).toMatchObject({ direct: false, status: "pending" });
+    await decide(suggestion);
+    const day = await call("get_day", { date });
+    const event = day.items.find(
+      (row: { title: string }) => row.title === "Call",
+    );
+    expect(event).toMatchObject({
+      timeMode: "anchored",
+      timeZone: "America/Los_Angeles",
+      start: "13:00",
+      end: "14:00",
+      original: { start: "10:00", end: "11:00" },
+    });
+    expect(suggestion.preview[0].after.start).toBe(event.start);
+    const api = (date: string, signed = true) =>
+      readApi(
+        new Request(new URL("/api/desk?date=" + date, grant.resource), {
+          headers: {
+            Host: new URL(grant.resource).host,
+            "x-current-version": day.version,
+            ...(signed && { "x-desk": "1" }),
+          },
+        }),
+      );
+    expect((await api(date, false)).status).toBe(403);
+    expect((await api("2099-02-30")).status).toBe(400);
+    const response = await api(date);
+    expect(response.status).toBe(200);
+    const { asOf, ...resolved } = await response.json();
+    expect({ ...resolved, asOf: day.asOf }).toEqual(day);
+    expect(asOf).toBeTruthy();
+  });
 });
 
 test("routine tools are discoverable with existing scopes and reject read-only writes", async () => {

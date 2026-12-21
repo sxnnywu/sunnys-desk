@@ -127,7 +127,11 @@ For shelf and log writes, use a unique request ID per action. Retry the same act
 
 Read `get_day` for the affected dates and supply its current `version`. For a move, identify the original `date` and set `toDate`. Changing only the start preserves duration or an automatic end. Use a new request ID for a new action and reuse the exact arguments on a retry. A group of up to 12 changes belongs in one proposal. The server retains up to 24 current proposals and roughly 50 recent decisions privately outside the exported desk. The planner and each decision are saved in one conditional write. A stale client must read the day again.
 
-Dates are optional and use the desk's local day in America/Toronto. A date is `YYYY-MM-DD` in 1900–2100. Times are local, with `24:00` for midnight at the end of a day. Minimum duration is an integer from 1 to 1440 minutes. A blank end follows the next later item that day. A final open start has unknown duration. When `uncertain` is true, treat openings as provisional. Unplaced reservations reduce total unclaimed time without blocking a particular gap. Elapsed time and task completion are distinct.
+Dates default to the current local day. Use `get_schedule_settings` with a date and optional local time for location changes. Use `propose_schedule_settings` to request changes to time zones, travel, profiles and vacations. The owner reviews them in Schedule changes. Vacation notes stay private.
+
+Floating items follow local time. Anchored items have a source `timeZone` and may have a separate `endTimeZone`. Use the original times when editing anchored items. The authenticated `GET /api/desk?date=YYYY-MM-DD` and `get_day` share one calendar projection.
+
+A date is `YYYY-MM-DD` in 1900–2100. Times are local, with `24:00` for midnight at the end of a day. Minimum duration is an integer from 1 to 1440 minutes. A blank end follows the next later item that day. A final open start has unknown duration. When `uncertain` is true, treat openings as provisional. Unplaced reservations reduce total unclaimed time without blocking a particular gap. Elapsed time and task completion are distinct.
 
 ## Try a fictional workspace
 

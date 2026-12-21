@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { clockAt, DEFAULT_TIME_ZONE, localTimestamp } from "./clock.ts";
+import { clockAt, localTimestamp } from "./clock.ts";
 import { validDesk } from "./deskFormat.ts";
-import { occurrences, summarize } from "./flexible.ts";
+import { occurrences, summarize, validDay } from "./flexible.ts";
 import {
   addDays,
   capacity,
@@ -13,20 +13,12 @@ import {
   type Item,
 } from "./planner.ts";
 import { isExpired, itemsOn } from "./recurrence.ts";
+import { sourceItem, zoneAt, zoneOn } from "./schedule.ts";
 import { deadlines, type Collections } from "./taskPlan.ts";
 import { plannerWeek } from "./weeklyInsights.ts";
 import type { NestedGroup } from "./nested.ts";
 
-export function isPlannerDate(value: string) {
-  return (
-    typeof value === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    value >= "1900-01-01" &&
-    value <= "2100-12-31" &&
-    Number.isFinite(Date.parse(value)) &&
-    addDays(value, 0) === value
-  );
-}
+export const isPlannerDate = validDay;
 
 // Use 24:00 exclusively for the end of this calendar day.
 export function hhmm(minutes: number) {
@@ -71,6 +63,27 @@ export function publicItemTimes(
   };
 }
 
+// Event times above always match the daybook. Make the original wall clock
+// explicit for edits, even when crossing midnight shifted the visible date.
+function publicTiming(item: Item) {
+  if (
+    (item.kind !== "event" && item.kind !== "task") ||
+    item.google?.source === "import"
+  )
+    return;
+  const raw = sourceItem(item.continuationOf ?? item);
+  const { timing } = raw;
+  return {
+    timeMode: timing ? "anchored" : "floating",
+    ...(raw.reviewZone && { reviewZone: true }),
+    ...(timing && {
+      timeZone: timing.zone,
+      endTimeZone: timing.endZone ?? timing.zone,
+      original: localSpan(raw.date, raw.start, raw.end),
+    }),
+  };
+}
+
 export function publicNested(group: NestedGroup) {
   return {
     parent: group.parent,
@@ -90,20 +103,34 @@ export function publicNested(group: NestedGroup) {
   };
 }
 
+export function plannerContext(
+  document: unknown,
+  requested: string | undefined,
+  instant: Date,
+) {
+  if (!validDesk(document)) throw new Error("Planner unavailable.");
+  const desk = document as { data: Parameters<typeof itemsOn>[0] };
+  const currentTimeZone = zoneAt(desk.data.schedule, instant);
+  const clock = clockAt(instant, currentTimeZone);
+  const date = requested === undefined ? clock.today : requested;
+  if (!isPlannerDate(date)) throw new RangeError("Invalid planner date.");
+  const timeZone =
+    date === clock.today ? currentTimeZone : zoneOn(desk.data.schedule, date);
+  return { clock, date, currentTimeZone, timeZone };
+}
+
 export function readDay(
   document: unknown,
   requested: string | undefined,
   instant: Date,
 ) {
-  const clock = clockAt(instant, DEFAULT_TIME_ZONE);
-  const date = requested === undefined ? clock.today : requested;
-  if (!isPlannerDate(date)) throw new RangeError("Invalid planner date.");
-  if (!validDesk(document)) throw new Error("Planner unavailable.");
+  const context = plannerContext(document, requested, instant);
+  const { clock, date } = context;
   const desk = document as { data: Parameters<typeof itemsOn>[0] };
   const items = dayItems(itemsOn(desk.data, date, clock), date);
   // Repeat templates and routine rules can add rows absent from the stored
   // item list. Validate the source of any display-only continuation.
-  const sources = items.map((item) => item.continuationOf ?? item);
+  const sources = items.map((item) => sourceItem(item.continuationOf ?? item));
   if (
     !validDesk({ ...desk, data: { ...desk.data, items: sources } }) ||
     items.some(
@@ -128,13 +155,12 @@ export function readDay(
           }
         : item,
     ),
-    date,
-    clock,
+    ...context,
   };
 }
 
 function availability(
-  { items, date, clock }: ReturnType<typeof readDay>,
+  { items, date, clock, timeZone, currentTimeZone }: ReturnType<typeof readDay>,
   minMinutes: number,
 ) {
   const open = capacity(items, date, clock);
@@ -145,7 +171,8 @@ function availability(
   }));
   return {
     date,
-    timeZone: DEFAULT_TIME_ZONE,
+    timeZone,
+    currentTimeZone,
     asOf: localTimestamp(clock),
     committedMinutes: open.committed,
     openMinutes: open.total,
@@ -239,6 +266,18 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
         (item.routineKey && routineStates.get(item.routineKey)) ||
         status(item, clock.today),
       ...publicItemTimes(item, end),
+      ...publicTiming(item),
+      ...(desk.schedule &&
+        item.start !== null && {
+          displayTimeZone: zoneOn(desk.schedule, day.date, item.start),
+          ...(end !== null && {
+            displayEndTimeZone: zoneOn(
+              desk.schedule,
+              addDays(day.date, Math.floor(end / 1440)),
+              end % 1440,
+            ),
+          }),
+        }),
       endInferred: item.end === null && end !== null,
       due: item.due && isPlannerDate(item.due) ? item.due : null,
       ...(item.kind === "flex" && {
@@ -251,10 +290,7 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
   const data = (document as { data: Collections & { items: Item[] } }).data;
   const due = deadlines({
     ...data,
-    items: itemsOn(
-      (document as { data: Parameters<typeof itemsOn>[0] }).data,
-      day.date,
-    ),
+    items: itemsOn(desk, day.date, clock),
   }).get(day.date);
   return {
     ...availability(day, 1),
@@ -291,7 +327,8 @@ export function plannerSummary(
   const last = plannerWeek(blocks(previous), previous);
   const obligations = occurrences(data, week.first, week.last, day.clock);
   return {
-    timeZone: DEFAULT_TIME_ZONE,
+    timeZone: day.timeZone,
+    currentTimeZone: day.currentTimeZone,
     first: week.first,
     last: week.last,
     plannedMinutes: week.minutes,
@@ -310,6 +347,13 @@ export function plannerSummary(
       category,
       minutes,
     })),
-    days: week.days.map(({ date, minutes }) => ({ date, minutes })),
+    days: week.days.map(({ date, minutes }) => ({
+      date,
+      minutes,
+      timeZone:
+        date === day.clock.today
+          ? day.currentTimeZone
+          : zoneOn(data.schedule, date),
+    })),
   };
 }

@@ -75,9 +75,14 @@ const minute = (value: string) => {
 const clock = (value: string) =>
   value === "24:00" ? "midnight" : time(minute(value));
 
+const isRule = (item: ChangeSnapshot) =>
+  ["routine definition", "time zone", "schedule profile", "vacation"].includes(
+    item.kind,
+  );
+
 function shift({ before, after }: ChangePreview) {
   if (!before || !after) return "";
-  if (after.kind === "routine definition") return "";
+  if (isRule(after)) return "";
   if (before.date !== after.date) return "New day";
   if (!before.start && after.start) return "Scheduled";
   if (before.start && !after.start) return "Unscheduled";
@@ -120,11 +125,11 @@ function Snapshot({
       )}
       {!sharedDate && (
         <span>
-          {item.kind === "routine definition" && "From "}
+          {isRule(item) && "From "}
           {day(item.date)}
         </span>
       )}
-      {item.kind !== "routine definition" && (
+      {!isRule(item) && (
         <span className="sc-time">
           {item.start ? clock(item.start) : "Unscheduled"}
           {item.end && " – " + clock(item.end)}

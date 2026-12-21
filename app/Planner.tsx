@@ -1,3 +1,4 @@
+import { VacationMarker } from "./VacationMarker";
 import {
   useEffect,
   useLayoutEffect,
@@ -36,6 +37,7 @@ import {
 } from "lucide-react";
 import {
   type Item,
+  canMove,
   addDays,
   monday,
   dayItems,
@@ -77,6 +79,8 @@ export type Panel =
   | "log"
   | "earlier"
   | "assistant"
+  | "schedule"
+  | "vacations"
   | "settings"
   | "gallery";
 export type Filter = "All items" | "Remaining" | "Tasks" | "Events";
@@ -89,6 +93,7 @@ export type View = {
   weekTab: boolean;
 };
 type Props = View & {
+  schedule?: import("../lib/schedule").Schedule;
   due?: Map<string, (Item | import("../lib/taskPlan").InboxTask)[]>;
   inboxCount?: number;
   weeklyStrip?: ReactNode;
@@ -401,6 +406,7 @@ function Day({ date, p }: { date: string; p: Props }) {
             })}
           </span>
         </button>
+        <VacationMarker p={p} date={date} />
         <div className="ml-auto flex items-center gap-1">
           <IconBtn
             icon={Sunrise}
@@ -828,6 +834,14 @@ export function Calendar({ p }: { p: Props }) {
                 <b>{Number(date.slice(-2))}</b>
               </button>
             ))}
+            {week.map((date, index) => (
+              <VacationMarker
+                key={"trip-" + date}
+                p={p}
+                date={date}
+                column={index + 2}
+              />
+            ))}
           </div>
           <div
             className="calendar-body"
@@ -888,8 +902,7 @@ export function Calendar({ p }: { p: Props }) {
                     block;
                   const range = timeRange(item, days[n]);
                   const flexible = item.kind === "task" || item.kind === "flex";
-                  const movable =
-                    flexible && !(item.routineKey && item.completed);
+                  const movable = canMove(item);
                   const style = {
                     ...blockPosition(first * 60, start, end, open),
                     width: `calc(${width}% - 3px)`,
@@ -1020,7 +1033,7 @@ export function Calendar({ p }: { p: Props }) {
                       {p.theme !== "timeline" && full && end - start >= 60 && (
                         <small>{range}</small>
                       )}
-                      {movable && (
+                      {movable && (item.end ?? 0) <= 1440 && (
                         <i className="calendar-resize" title="Drag to resize" />
                       )}
                     </button>

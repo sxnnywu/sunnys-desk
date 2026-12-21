@@ -33,6 +33,15 @@ export const categories: Category[] = [
 ];
 
 export type Item = {
+  // Floating items have no timing metadata. Recurring templates omit instants.
+  timing?: {
+    zone: string;
+    endZone?: string;
+    instant?: string;
+    endInstant?: string;
+  };
+  reviewZone?: boolean;
+  originalTime?: { date: string; start: number | null; end: number | null };
   // Display only. Edits on the arrival day belong to the original event.
   continuationOf?: Item;
   // Display-only children, never separate calendar items.
@@ -118,8 +127,20 @@ export function duration(min: number): string {
   return (min < 0 ? "-" : "") + parts.join(" ");
 }
 
+export function canMove(item: Item) {
+  return (
+    item.kind !== "routine" &&
+    item.google?.source !== "import" &&
+    !(item.routineKey && item.completed)
+  );
+}
+
 export function continuesOvernight(item: Item) {
-  return item.kind === "event" && item.start !== null && (item.end ?? 0) > 1440;
+  return (
+    (item.kind === "event" || !!item.timing) &&
+    item.start !== null &&
+    (item.end ?? 0) > 1440
+  );
 }
 
 // Keep a single stored item. Only day views need a slice after midnight.

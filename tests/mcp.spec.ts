@@ -283,12 +283,14 @@ test("two independently approved clients read the same planner and can be revoke
         "get_day",
         "get_flexible_routines",
         "get_schedule_change",
+        "get_schedule_settings",
         "get_time_summary",
         "get_week_brief",
         "log_meal",
         "log_transaction",
         "propose_routine_change",
         "propose_schedule_change",
+        "propose_schedule_settings",
         "save_learning_item",
         "suggest_day_plan",
         "update_learning_item",
@@ -296,6 +298,7 @@ test("two independently approved clients read the same planner and can be revoke
       for (const tool of tools) {
         const advanced =
           tool.name.endsWith("_schedule_change") ||
+          tool.name === "propose_schedule_settings" ||
           tool.name === "propose_routine_change";
         const feature =
           tool.name.endsWith("_learning_item") ||

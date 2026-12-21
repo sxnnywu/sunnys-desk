@@ -7,6 +7,7 @@ import {
   DEMO_CLOCK,
   untilNextMinute,
 } from "../lib/clock";
+import { zoneAt, type Schedule } from "../lib/schedule";
 import { CLOCK_ZONE, LIVE_CLOCK, setPlannerClock } from "../lib/planner";
 
 // A single workspace owns the clock. Publish to planner utilities and React
@@ -42,13 +43,20 @@ export function initializeDeskClock(
   return snapshot;
 }
 
-export function useDeskClock(live: boolean, timeZone = DEFAULT_TIME_ZONE) {
+export function useDeskClock(
+  live: boolean,
+  timeZone = DEFAULT_TIME_ZONE,
+  schedule?: Schedule,
+) {
   const clock = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   useLayoutEffect(() => {
     let timer: number;
     function refresh() {
       window.clearTimeout(timer);
-      initializeDeskClock(live, timeZone);
+      initializeDeskClock(
+        live,
+        schedule ? zoneAt(schedule, new Date()) : timeZone,
+      );
       if (live && !document.hidden)
         timer = window.setTimeout(refresh, untilNextMinute(Date.now()));
     }
@@ -63,6 +71,6 @@ export function useDeskClock(live: boolean, timeZone = DEFAULT_TIME_ZONE) {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
     };
-  }, [live, timeZone]);
+  }, [live, timeZone, schedule]);
   return clock;
 }

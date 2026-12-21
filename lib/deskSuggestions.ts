@@ -87,6 +87,8 @@ export function suggestDay(
     }
     if (
       (item.kind === "event" ||
+        item.timing ||
+        item.reviewZone ||
         item.routineKey ||
         item.kind === "routine" ||
         item.google?.source === "import") &&
@@ -134,6 +136,8 @@ export function suggestDay(
   for (const item of day) {
     if (
       item.completed ||
+      item.timing ||
+      item.reviewZone ||
       item.routineKey ||
       item.kind === "routine" ||
       item.kind === "event" ||

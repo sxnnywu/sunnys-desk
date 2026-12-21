@@ -128,6 +128,8 @@ export function moveDay(
     if (!move) return row;
     if (
       row.completed ||
+      row.timing ||
+      row.reviewZone ||
       row.seriesId ||
       row.routineKey ||
       row.inProgress ||

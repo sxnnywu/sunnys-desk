@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import type { DeskClock } from "../lib/clock";
+import { isPausedOn } from "../lib/schedule";
 import {
   addDays,
   duration,
@@ -977,6 +978,7 @@ function Session({
               !i.targetId &&
               !i.seriesId &&
               !i.routineKey &&
+              !i.timing &&
               i.google?.source !== "import" &&
               i.start !== null &&
               i.end !== null &&
@@ -1237,7 +1239,12 @@ function DailyProgress({
   edit: (routine: Routine) => void;
 }) {
   const { parent, date, issue, remaining } = rows[0].nested!;
-  const { start, end } = parentWindow(data.boundaries, date, parent);
+  const { start, end } = parentWindow(
+    data.boundaries,
+    date,
+    parent,
+    data.schedule,
+  );
   return (
     <section className="rf-progress">
       <div className="rf-bar">
@@ -1320,7 +1327,7 @@ function Progress({
                 " " +
                 rows.filter((o) => o.subtype === t.name && o.completed).length +
                 "/" +
-                t.count,
+                rows.filter((o) => o.subtype === t.name).length,
             )
             .join(" · ")}
         </p>
@@ -1691,6 +1698,13 @@ export default function FlexibleRoutines({
     () => occurrences(data, date, date, clock),
     [data, date, clock],
   );
+  const paused = routines.filter(
+    (r) =>
+      r.since <= date &&
+      (!r.until || date <= r.until) &&
+      isPausedOn(data.schedule, date, r.id) &&
+      !active.some((o) => o.routine.id === r.id),
+  );
   const pending = useMemo(() => {
     if (!data.routines?.some((r) => r.carry)) return 0;
     return occurrences(
@@ -1886,7 +1900,13 @@ export default function FlexibleRoutines({
                   </button>
                 )}
             </div>
-            {!active.length && <p>No active routines on {label(date)}.</p>}
+            {paused.length > 0 ? (
+              <p>
+                {paused.map((r) => r.title).join(", ")} · Paused for vacation
+              </p>
+            ) : (
+              !active.length && <p>No active routines on {label(date)}.</p>
+            )}
             {(["screen-free-morning", "wind-down"] as const).map((parent) => {
               const rows = active
                 .filter((o) => dailyParent(o) === parent)

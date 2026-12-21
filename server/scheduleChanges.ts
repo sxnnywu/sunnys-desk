@@ -8,15 +8,21 @@ import type { Series } from "../lib/recurrence";
 import { digest, type Grant } from "./mcpAuth";
 import { prepareRoutineRequest } from "./routineProposals";
 import type { RoutineCommand } from "./routineTools";
+import {
+  prepareScheduleSettings,
+  type ScheduleCommand,
+} from "./scheduleSettings";
 import { mutateDesk, readDesk, type Stored } from "./storage";
 
+type Command =
+  RoutineCommand | { action: "settings"; settings: ScheduleCommand };
 type Submission = {
   requestId: string;
   version: string;
   summary?: string;
 } & (
   | { changes: PlannerChange[]; direct: boolean; command?: never }
-  | { command: RoutineCommand; direct: false; changes?: never }
+  | { command: Command; direct: false; changes?: never }
 );
 type Entry = Omit<Proposal, "canUndo"> & {
   grantId: string;
@@ -24,7 +30,7 @@ type Entry = Omit<Proposal, "canUndo"> & {
   fingerprint: string;
   base: string;
   changes?: PlannerChange[];
-  command?: RoutineCommand;
+  command?: Command;
 };
 type Planner = {
   data: RoutineData & { removed?: { id: string }[] };
@@ -37,6 +43,7 @@ export type ChangeHistory = {
     items: Patches<Item>;
     series: Patches<Series>;
     boundaries?: RoutineData["boundaries"];
+    schedule?: RoutineData["schedule"] | null;
     routines?: Patches<Routine> | null;
     routineRecords?: Patches<RoutineRecord> | null;
   };
@@ -159,6 +166,9 @@ function saveEntry(record: Stored, entry: Entry, document?: unknown): Stored {
           ...(before.boundaries !== after.boundaries && {
             boundaries: before.boundaries,
           }),
+          ...(before.schedule !== after.schedule && {
+            schedule: before.schedule ?? null,
+          }),
           ...((before.routines !== after.routines ||
             before.routineRecords !== after.routineRecords) && {
             routines: before.routines
@@ -199,6 +209,17 @@ export async function changeStatus(grant: Grant, requestId: string) {
   return receipt((await readDesk()).record, grant, requestId);
 }
 
+function prepareCommand(
+  document: unknown,
+  command: Command,
+  now: Date,
+  id: string,
+) {
+  return command.action === "settings"
+    ? prepareScheduleSettings(document, command.settings, now, id)
+    : prepareRoutineRequest(document, command, now, id);
+}
+
 export async function submitChange(grant: Grant, input: Submission) {
   if (!canSubmit(grant)) throw new RangeError(noAccess);
   const { requestId, version, changes, command, summary } = input;
@@ -216,7 +237,7 @@ export async function submitChange(grant: Grant, input: Submission) {
     if (version !== record.version) throw new RangeError(stale);
     const now = new Date();
     const plan = command
-      ? prepareRoutineRequest(record.document, command, now, id)
+      ? prepareCommand(record.document, command, now, id)
       : prepareChanges(record.document, changes, now, id);
     const reasons = [...plan.reasons];
     if (input.direct && grant.mode !== "direct")
@@ -313,6 +334,9 @@ export async function decideChange(
             items,
             series,
             ...(undo.boundaries && { boundaries: undo.boundaries }),
+            ...(undo.schedule !== undefined && {
+              schedule: undo.schedule ?? undefined,
+            }),
             ...(undo.routines !== undefined && {
               routines: undo.routines
                 ? revert(doc.data.routines ?? [], undo.routines)
@@ -341,7 +365,7 @@ export async function decideChange(
         "This app no longer has permission to suggest changes.",
       );
     const plan = entry.command
-      ? prepareRoutineRequest(record.document, entry.command, now, id)
+      ? prepareCommand(record.document, entry.command, now, id)
       : prepareChanges(record.document, entry.changes!, now, id);
     if (
       JSON.stringify(entry.preview) !== JSON.stringify(plan.preview) ||

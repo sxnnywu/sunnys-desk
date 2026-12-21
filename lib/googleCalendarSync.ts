@@ -1,9 +1,11 @@
 import { addDays, monday, type Item } from "./planner.ts";
-import { materialize, type Series } from "./recurrence.ts";
+import { materialize, resolveItems, type Series } from "./recurrence.ts";
+import type { Schedule } from "./schedule.ts";
 import {
   block,
   compareLink,
   imported,
+  linkSchedule,
   sameBlock,
   type Block,
   type CalendarState,
@@ -23,8 +25,9 @@ export function calendarItems(
   series: Series[],
   today: string,
   state: CalendarState,
+  schedule?: Schedule,
 ) {
-  if (!series.length) return items;
+  if (!series.length) return resolveItems(items, series, schedule);
   const weeks = new Set(
     Array.from({ length: 9 }, (_, i) => monday(addDays(today, 7 * i))),
   );
@@ -38,13 +41,14 @@ export function calendarItems(
   }
   let result = items;
   for (const week of weeks) result = materialize(result, series, week);
-  return result;
+  return resolveItems(result, series, schedule);
 }
 export function candidates(
   items: Item[],
   state: CalendarState,
   today: string,
   explicit: Item[],
+  schedule?: Schedule,
 ) {
   const linked = new Map(state.links?.map((l) => [l.itemId, l]));
   const excluded = new Set(state.excluded);
@@ -67,7 +71,12 @@ export function candidates(
       (item.date < today || (item.date >= horizon && !saved.has(item.id)))
     )
       continue;
-    const data = block(item, items, state.openAsFree);
+    const data = block(
+      item,
+      items,
+      state.openAsFree,
+      linkSchedule(schedule, item, link, today),
+    );
     if (!data) missing.push(item);
     else if (!link) fresh.push({ itemId: item.id, data });
     else if (!sameBlock(data, link.base)) edits.push({ itemId: item.id, data });
@@ -85,13 +94,27 @@ export function mirrorPlan(
   today: string,
   explicit: Item[],
   events: GoogleEvent[],
+  schedule?: Schedule,
 ) {
-  const { fresh, missing } = candidates(items, state, today, explicit);
+  const { fresh, missing } = candidates(
+    items,
+    state,
+    today,
+    explicit,
+    schedule,
+  );
   const outgoing: Outbound[] = [...fresh];
   const matched: Link[] = [];
   const review: ReturnType<typeof compareLink>[] = [];
   for (const link of state.links ?? []) {
-    const row = compareLink(link, items, events, state.openAsFree);
+    const row = compareLink(
+      link,
+      items,
+      events,
+      state.openAsFree,
+      schedule,
+      today,
+    );
     if (row.status === "Changed in Desk" && row.event && row.desk) {
       outgoing.push({
         itemId: link.itemId,

@@ -26,12 +26,21 @@ export function protectedGroups(
   return parents.map((parent) => {
     const group = groups.find((g) => g.parent === parent);
     if (group) return group;
-    const { start, end } = parentWindow(data.boundaries, date, parent);
+    const { start, end } = parentWindow(
+      data.boundaries,
+      date,
+      parent,
+      data.schedule,
+    );
     return { parent, date, start, end, remaining: end - start, children: [] };
   });
 }
 
-function snapshot(group: NestedGroup, wake?: number): ChangeSnapshot {
+function snapshot(
+  group: NestedGroup,
+  wake?: number,
+  schedule?: RoutineData["schedule"],
+): ChangeSnapshot {
   const { parent, date, start, end, remaining, issue, children } = group;
   const span = localSpan(date, start, end);
   const details = children.map((child) => {
@@ -49,7 +58,7 @@ function snapshot(group: NestedGroup, wake?: number): ChangeSnapshot {
   details.push(duration(remaining) + " unstructured");
   if (wake !== undefined)
     details.push(
-      duration(sleepMinutes(date, end, wake)) +
+      duration(sleepMinutes(date, end, wake, schedule)) +
         " sleep · Wake at " +
         time(wake),
     );
@@ -85,8 +94,8 @@ export function previewParents(
     if (JSON.stringify(prior) === JSON.stringify(group)) continue;
     if (group.issue) reasons.push(group.issue);
     preview.push({
-      before: snapshot(prior, wake),
-      after: snapshot(group, wake),
+      before: snapshot(prior, wake, before.schedule),
+      after: snapshot(group, wake, after.schedule),
       indirect: wake === undefined,
     });
   }
@@ -103,8 +112,12 @@ export function changeWindDown<T extends { data: RoutineData }>(
   if (date < clock.today || !isPlannerDate(tomorrow))
     throw new RangeError("Choose a current or future night in the planner.");
   const original = desk.data;
-  const current = routineTimes(original.boundaries, date);
-  const following = routineTimes(original.boundaries, tomorrow);
+  const current = routineTimes(original.boundaries, date, original.schedule);
+  const following = routineTimes(
+    original.boundaries,
+    tomorrow,
+    original.schedule,
+  );
   const minutes = (t: string) =>
     Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   const end = minutes(command.end);
@@ -115,20 +128,25 @@ export function changeWindDown<T extends { data: RoutineData }>(
     throw new RangeError("This is already the wind-down period.");
   if (
     wind >= bed ||
-    wind < current.wake + 60 ||
+    wind < current.wake + current.morningMinutes ||
     (date === clock.today && (wind < clock.now || current.bed <= clock.now))
   )
     throw new RangeError(
       "Choose a wind-down that starts after the morning and before bedtime, without changing the past.",
     );
   const wake = following.wake;
-  const sleep = sleepMinutes(date, bed, wake);
-  const previousSleep = sleepMinutes(date, current.bed, wake);
+  const sleep = sleepMinutes(date, bed, wake, original.schedule);
+  const previousSleep = sleepMinutes(
+    date,
+    current.bed,
+    wake,
+    original.schedule,
+  );
   if (
     sleep <= 0 ||
     bed >= 1440 + wake ||
     wake <= 0 ||
-    wake + 60 > Math.min(following.wind, 1440)
+    wake + following.morningMinutes > Math.min(following.wind, 1440)
   )
     throw new RangeError("Leave room for sleep and the next morning.");
   if (sleep < previousSleep && !command.allowLessSleep)

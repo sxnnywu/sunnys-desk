@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { clockAt } from "../lib/clock";
+
 import { validDesk } from "../lib/deskFormat";
 import { defaultMoney, type Reading } from "../lib/extrasData";
 import { meals } from "../lib/logs";
@@ -37,7 +37,9 @@ const note = z.string().trim().min(1).max(2000);
 const date = z
   .string()
   .refine(isPlannerDate, "Choose a valid YYYY-MM-DD date.")
-  .describe("Local date YYYY-MM-DD. Defaults to today in Toronto.")
+  .describe(
+    "Local date YYYY-MM-DD. Defaults to today in the current schedule time zone.",
+  )
   .optional();
 const kind = z.enum([
   "Book",
@@ -62,7 +64,6 @@ const context = line(80).describe(
   "A situation such as on a walk or at my desk.",
 );
 const grams = z.number().min(0).max(10000).multipleOf(0.1);
-const today = () => clockAt(new Date()).today;
 
 function metadata(tool: string) {
   return {
@@ -199,7 +200,7 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
           extraScopes.save_learning_item,
           requestId,
           { tool: "save_learning_item", ...input },
-          ({ extras }) => {
+          ({ extras, today }) => {
             const entry: Reading = {
               ...input,
               id: randomUUID(),
@@ -209,7 +210,7 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
                 input.kind ??
                 (link ? "Link" : title.endsWith("?") ? "Question" : "Note"),
               status: input.status ?? "Saved",
-              finishedOn: input.status === "Finished" ? today() : undefined,
+              finishedOn: input.status === "Finished" ? today : undefined,
             };
             extras.shelf.unshift(entry);
             return { item: project(entry) };
@@ -251,14 +252,14 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
           extraScopes.update_learning_item,
           requestId,
           { tool: "update_learning_item", id, version: expected, ...patch },
-          ({ extras }) => {
+          ({ extras, today }) => {
             const entry = extras.shelf.find((item) => reference(item) === id);
             if (!entry || version(entry) !== expected)
               throw new RangeError(
                 "This item changed. Find it again before updating.",
               );
             if (patch.status && patch.status !== entry.status) {
-              if (patch.status === "Finished") entry.finishedOn = today();
+              if (patch.status === "Finished") entry.finishedOn = today;
               else delete entry.finishedOn;
             }
             // Earlier desks stored a web address in the title itself. Keep the
@@ -321,7 +322,7 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
           extraScopes.log_transaction,
           requestId,
           { tool: "log_transaction", ...input },
-          ({ extras }) => {
+          ({ extras, today }) => {
             const { type, label, amount, note } = input;
             const labels = extras.money.labels[type];
             if (!labels.length) labels.push(...defaultMoney.labels[type]);
@@ -330,7 +331,7 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
             );
             if (!existing) labels.push(label);
             const details = {
-              date: input.date ?? today(),
+              date: input.date ?? today,
               type,
               cents: Math.round(amount * 100),
               label: existing ?? label,
@@ -373,11 +374,11 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
           extraScopes.log_meal,
           requestId,
           { tool: "log_meal", ...input },
-          ({ logs }) => {
+          ({ logs, today }) => {
             const { note, ...fields } = input;
             const details = {
               ...fields,
-              date: input.date ?? today(),
+              date: input.date ?? today,
               meal: input.meal ?? "Meal",
             };
             logs.unshift({ id: randomUUID(), ...details, note });

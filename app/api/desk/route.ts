@@ -8,6 +8,7 @@ import {
 } from "../../../server/access";
 import { readDesk, updateDesk } from "../../../server/storage";
 import { validDesk } from "../../../lib/deskFormat";
+import { getDay, isPlannerDate } from "../../../lib/plannerRead";
 import { pendingCount } from "../../../server/scheduleChanges";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,8 +17,21 @@ export async function GET(req: Request) {
   if (!sameOrigin(req)) return json({}, 403);
   if (!localFolder() && !configured()) return json({ setup: true }, 503);
   if (!(await authorized())) return challenge();
+  const dates = new URL(req.url).searchParams.getAll("date");
+  if (dates.length > 1 || (dates.length && !isPlannerDate(dates[0])))
+    return json(
+      { error: "Choose one calendar date in YYYY-MM-DD format." },
+      400,
+    );
   try {
     const { record } = await readDesk();
+    // Capacity and active items change with the clock even when the
+    // underlying document version is unchanged.
+    if (dates.length)
+      return json({
+        ...getDay(record.document, dates[0]),
+        version: record.version,
+      });
     const inbox =
       req.headers.get("x-include-pending") === "1"
         ? { pendingCount: pendingCount(record) }

@@ -10,54 +10,28 @@ A personal planner for scheduling tasks and routines through a web dashboard or 
 
 ## Architecture
 
-The dashboard and MCP server share the same scheduling rules and versioned planner data.
+```mermaid
+flowchart TD
+    UI[Dashboard] --> API[Desk API]
+    Agent[Assistant] --> MCP[MCP tools]
+    UI & MCP & API --> Engine[Shared scheduling engine]
+    API & MCP --> Store[(Versioned private workspace)]
+    Store --> Config[Source events, time zones, profiles and vacations]
+    Config --> Engine
+```
+
+## Scheduling engine
+
+Fixed events stay put during automatic planning. Manual edits can override a single occurrence. Nested routines share their parent’s time.
 
 ```mermaid
 flowchart TD
-    UI[React dashboard] --> API["Desk API · /api/desk"]
-    Agent[AI assistant] --> MCP["MCP server · /mcp"]
-    UI --> Rules[Shared scheduling engine]
-    MCP --> Rules
-    API --> Store[("Vercel Blob · versioned JSON")]
-    MCP --> Store
-```
-
-## Scheduling model
-
-A task can span several blocks with one deadline. Each routine occurrence has its own history and can use a standalone block or share protected time without counting it twice.
-
-```mermaid
-classDiagram
-    direction TB
-    class Routine {
-        period
-        quota
-        duration
-    }
-    class Task {
-        deadline
-        status
-    }
-    class Occurrence {
-        periodStart
-        status
-    }
-    class CalendarBlock {
-        start
-        end
-    }
-    class ProtectedWindow {
-        start
-        end
-    }
-    class RoutineRecord {
-        moves
-        misses
-        completedAt
-    }
-    Routine "1" --> "0..*" Occurrence : generates
-    Task --> "0..*" CalendarBlock : spans
-    Occurrence --> "0..1" CalendarBlock : occupies
-    Occurrence --> "0..1" ProtectedWindow : nests in
-    Occurrence --> "0..1" RoutineRecord : tracks
+    Date[Requested dates] --> Series[Expand recurrence]
+    Series --> Profile[Apply effective profile and weekday rules]
+    Profile --> Vacation[Exclude paused activities]
+    Vacation --> Override[Honor individual overrides and history]
+    Zone[Location, travel or preview zone] --> Resolve
+    Override --> Resolve[Resolve floating times and anchored instants]
+    Resolve --> Calendar[Calendar and routine tracking]
+    Resolve --> Gaps[Availability, conflicts and suggestions]
 ```

@@ -1,4 +1,4 @@
-import { clockAt, DEFAULT_TIME_ZONE, localTimestamp } from "../lib/clock.ts";
+import { localTimestamp } from "../lib/clock.ts";
 import type { Intent } from "../lib/deskSuggestions.ts";
 import { suggestAroundRoutines } from "../lib/routinePlan.ts";
 import {
@@ -12,6 +12,7 @@ import {
   getDay,
   hhmm,
   isPlannerDate,
+  plannerContext,
   plannerId,
   publicItemTimes,
   readDay,
@@ -53,7 +54,11 @@ function summarize(day: ReturnType<typeof getDay>) {
       const b = byId.get(id);
       if (!b || a.id >= id || !a.start || !b.start) continue;
       conflictCount++;
-      const fixed = a.kind === "event" || b.kind === "event";
+      const fixed =
+        a.kind === "event" ||
+        b.kind === "event" ||
+        a.timeMode === "anchored" ||
+        b.timeMode === "anchored";
       const protectedTime = a.kind === "routine" || b.kind === "routine";
       const aStart = a.startDate && a.startDate < day.date ? "00:00" : a.start;
       const bStart = b.startDate && b.startDate < day.date ? "00:00" : b.start;
@@ -78,6 +83,7 @@ function summarize(day: ReturnType<typeof getDay>) {
       );
   return {
     date: day.date,
+    timeZone: day.timeZone,
     committedMinutes: day.committedMinutes,
     openMinutes: day.openMinutes,
     reservedMinutes: day.reservedMinutes,
@@ -109,8 +115,9 @@ export function weekBrief(
   date?: string,
   instant = new Date(),
 ) {
-  const clock = clockAt(instant);
-  const first = monday(date ?? clock.today);
+  const context = plannerContext(document, date, instant);
+  const { clock, currentTimeZone, timeZone } = context;
+  const first = monday(context.date);
   const last = addDays(first, 6);
   if (!isPlannerDate(first) || !isPlannerDate(last))
     throw new RangeError(
@@ -129,7 +136,8 @@ export function weekBrief(
     version,
     first,
     last,
-    timeZone: DEFAULT_TIME_ZONE,
+    timeZone,
+    currentTimeZone,
     asOf: localTimestamp(clock),
     days,
     ...(commitments.length && {
@@ -148,7 +156,11 @@ export function dayPlan(
   input: { date?: string; intent?: Intent; minutes?: number },
   instant = new Date(),
 ) {
-  const { items, date, clock } = readDay(document, input.date, instant);
+  const { items, date, clock, timeZone, currentTimeZone } = readDay(
+    document,
+    input.date,
+    instant,
+  );
   if (date < clock.today)
     throw new RangeError("Choose today or a future planner day.");
   const intent = input.intent ?? "plan";
@@ -200,7 +212,8 @@ export function dayPlan(
   return {
     version,
     date,
-    timeZone: DEFAULT_TIME_ZONE,
+    timeZone,
+    currentTimeZone,
     asOf: localTimestamp(clock),
     intent,
     minutes,

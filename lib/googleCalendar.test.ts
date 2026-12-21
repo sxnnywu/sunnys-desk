@@ -7,6 +7,7 @@ import {
 import type { Series } from "./recurrence.ts";
 import assert from "node:assert/strict";
 import { addDays, capacity, type Item } from "./planner.ts";
+import { anchorItem, defaultSchedule, projectItem } from "./schedule.ts";
 import {
   block,
   calendarPayload,
@@ -57,6 +58,150 @@ const incoming = {
 const range = windowFor(item.date);
 const snapshot = (items: Item[], events: GoogleEvent[]) =>
   importPreview(items, [{ calendarId: "studio", events }], range);
+
+test("timed imports preserve one source event across a viewing date change while all-day dates stay local", () => {
+  const eastern = defaultSchedule("America/Toronto");
+  const pacific = defaultSchedule("America/Los_Angeles");
+  const events = [
+    {
+      id: "midnight",
+      start: { dateTime: "2027-03-01T23:30:00", timeZone: pacific.zone },
+      end: { dateTime: "2027-03-02T01:00:00", timeZone: pacific.zone },
+    },
+    { id: "day", start: { date: item.date }, end: { date: "2027-03-02" } },
+  ];
+  const feeds = [{ calendarId: "work", events }];
+  const first = importPreview([], feeds, range, [], pacific);
+  const [late, day] = first.items;
+  assert.equal(first.items.length, 2);
+  assert.equal(late.timing?.instant, "2027-03-02T07:30:00.000Z");
+  assert.equal(late.timing?.zone, pacific.zone);
+  assert.deepEqual([late.date, late.start, late.end], [item.date, 1410, 1500]);
+  assert.equal(day.timing, undefined);
+  const shown = projectItem(late, eastern);
+  assert.deepEqual(
+    [shown.date, shown.start, shown.end],
+    ["2027-03-02", 150, 240],
+  );
+  const next = importPreview(first.items, feeds, range, [], eastern);
+  assert.deepEqual(next.items, first.items);
+  assert.equal(
+    next.added.length + next.changed.length + next.removed.length,
+    0,
+  );
+});
+
+test("an imported 25-hour fall-back day keeps all elapsed minutes without oversized records", () => {
+  const zone = "America/Toronto";
+  const events = [
+    {
+      id: "fall",
+      start: { dateTime: "2027-11-07T00:00:00", timeZone: zone },
+      end: { dateTime: "2027-11-08T00:00:00", timeZone: zone },
+    },
+  ];
+  const imports = importPreview(
+    [],
+    [{ calendarId: "work", events }],
+    windowFor("2027-11-07"),
+    [],
+    defaultSchedule(zone),
+  );
+  const lengths = imports.items.map(
+    (i) =>
+      (Date.parse(i.timing!.endInstant!) - Date.parse(i.timing!.instant!)) /
+      60000,
+  );
+  assert.ok(lengths.every((n) => n > 0 && n <= 1440));
+  assert.equal(
+    lengths.reduce((sum, n) => sum + n, 0),
+    1500,
+  );
+});
+
+test("travel shifts floating Google copies while anchored events and true flight instants stay linked", () => {
+  const pacific = defaultSchedule("America/Los_Angeles");
+  const eastern = defaultSchedule("America/Toronto");
+  const shifted = mirrorPlan(
+    [item],
+    { ...state, links: [link] },
+    item.date,
+    [item],
+    [event],
+    pacific,
+  );
+  assert.equal(shifted.outgoing.length, 1);
+  const historical = mirrorPlan(
+    [item],
+    { ...state, links: [link] },
+    "2027-03-02",
+    [item],
+    [event],
+    pacific,
+  );
+  assert.equal(historical.outgoing.length, 0);
+  assert.equal(historical.review.length, 0);
+  const published = calendarPayload(shifted.outgoing[0].data);
+  assert.deepEqual(published.start, {
+    dateTime: "2027-03-01T18:00:00.000Z",
+    timeZone: pacific.zone,
+  });
+  const flight = anchorItem({
+    ...item,
+    kind: "event",
+    start: 1380,
+    end: 1740,
+    timing: { zone: pacific.zone, endZone: eastern.zone },
+  });
+  const visible = projectItem(flight, eastern);
+  const copy = block(visible, [visible], false, eastern)!;
+  const payload = calendarPayload(copy);
+  assert.deepEqual(payload.start, {
+    dateTime: "2027-03-02T07:00:00.000Z",
+    timeZone: pacific.zone,
+  });
+  assert.deepEqual(payload.end, {
+    dateTime: "2027-03-02T10:00:00.000Z",
+    timeZone: eastern.zone,
+  });
+  const saved = { ...link, base: copy };
+  const synced = compareLink(
+    saved,
+    [flight],
+    [{ ...event, ...payload }],
+    false,
+    pacific,
+  );
+  assert.equal(synced.status, "In sync");
+  const revised = compareLink(
+    saved,
+    [visible],
+    [{ ...event, ...payload, end: { dateTime: "2027-03-02T10:30:00Z" } }],
+    false,
+    eastern,
+  );
+  assert.equal(revised.status, "Changed in Google");
+  const [updated] = setLink(
+    [flight],
+    state,
+    item.id,
+    saved,
+    revised.google!,
+  ).items;
+  assert.equal(updated.timing?.endInstant, "2027-03-02T10:30:00.000Z");
+  assert.deepEqual(
+    [updated.date, updated.start, updated.end],
+    [item.date, 1380, 1770],
+  );
+  assert.throws(
+    () => instantAt("2027-11-07", 90, pacific.zone),
+    /clock change/,
+  );
+  assert.equal(
+    instantAt("2027-11-07", 90, "Pacific/Honolulu"),
+    "2027-11-07T11:30:00.000Z",
+  );
+});
 
 test("busy Google events use Toronto time and duplicate invitations count once", () => {
   const calendars = [

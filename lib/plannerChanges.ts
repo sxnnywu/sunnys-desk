@@ -4,9 +4,10 @@ import type {
   ChangeSnapshot,
   PlannerChange,
 } from "./changeTypes.ts";
-import { clockAt, localTimestamp } from "./clock.ts";
-import { validDesk } from "./deskFormat.ts";
+import { localTimestamp, type DeskClock } from "./clock.ts";
+import type { RoutineData } from "./flexible.ts";
 import {
+  addDays,
   capacity,
   conflicts,
   continuesOvernight,
@@ -17,20 +18,26 @@ import { roomFor } from "./deskSuggestions.ts";
 import {
   hhmm,
   isPlannerDate,
+  localSpan,
+  plannerContext,
   plannerId,
   publicItemTimes,
   readDay,
 } from "./plannerRead.ts";
+import { preservedEnds, changeRepeat, saveRepeat } from "./recurrence.ts";
 import {
-  preservedEnds,
-  changeRepeat,
-  saveRepeat,
-  type Series,
-} from "./recurrence.ts";
+  localSpanAt,
+  moveItem,
+  projectItem,
+  sourceItem,
+  toInstant,
+  validZone,
+  zoneOn,
+} from "./schedule.ts";
 
 import { sharedFields, storeAway, type Collections } from "./taskPlan.ts";
 type Desk = {
-  data: Collections & { items: Item[]; series: Series[] };
+  data: Collections & RoutineData;
   prefs: { categories: { name: string }[] };
 };
 
@@ -58,6 +65,7 @@ function validate(change: PlannerChange) {
     !change ||
     !isPlannerDate(change.date) ||
     (change.toDate !== undefined && !isPlannerDate(change.toDate)) ||
+    (change.endDate !== undefined && !isPlannerDate(change.endDate)) ||
     (change.due != null && !isPlannerDate(change.due))
   )
     throw new RangeError("Choose a valid date in YYYY-MM-DD format.");
@@ -81,16 +89,138 @@ function validate(change: PlannerChange) {
     if (action === "edit") fields.push("toDate");
   }
   if (action === "edit" || action === "add")
-    fields.push("title", "category", "start", "end", "minutes", "due");
+    fields.push(
+      "title",
+      "category",
+      "start",
+      "end",
+      "minutes",
+      "due",
+      "timeMode",
+      "timeZone",
+      "endTimeZone",
+      "endDate",
+    );
   if (Object.keys(change).some((key) => !fields.includes(key)))
     throw new RangeError("Unexpected fields for this action.");
+  if (
+    change.timeMode !== undefined &&
+    !["floating", "anchored"].includes(change.timeMode)
+  )
+    throw new RangeError("Choose floating or anchored time.");
+  for (const zone of [change.timeZone, change.endTimeZone]) {
+    if (zone !== undefined && !validZone(zone))
+      throw new RangeError("Use an IANA time zone.");
+  }
+}
+
+function endMinute(startDate: string, endDate: string, minute: number) {
+  return minute + (Date.parse(endDate) - Date.parse(startDate)) / 60_000;
+}
+
+// A caller identifies the occurrence on its displayed day. Once identified,
+// anchored edits use the source and arrival clocks shown in get_day.original.
+function applyTiming(next: Item, previous: Item, change: PlannerChange): Item {
+  const { timeMode, timeZone, endTimeZone, endDate } = change;
+  if (endDate !== undefined) {
+    if (change.end == null || next.end === null)
+      throw new RangeError("Include the end time with the arrival date.");
+    next.end = endMinute(next.date, endDate, next.end);
+  }
+  if (next.reviewZone && timeMode === undefined && !timeZone)
+    throw new RangeError(
+      "Confirm the time zone or choose floating time before moving this item.",
+    );
+  if (timeMode !== undefined || timeZone !== undefined) delete next.reviewZone;
+  if (
+    next.kind !== "event" &&
+    (endTimeZone !== undefined || endDate !== undefined)
+  )
+    throw new RangeError("Only events support arrival dates and time zones.");
+  if (
+    (next.taskId || next.kind === "flex") &&
+    (timeMode !== undefined || timeZone !== undefined)
+  )
+    throw new RangeError(
+      "Only events and individual tasks support a time zone.",
+    );
+  if (timeMode === "floating" || (!timeZone && !previous.timing)) {
+    if (timeZone || endTimeZone)
+      throw new RangeError("Only anchored items have time zones.");
+    if (timeMode === "anchored")
+      throw new RangeError("Include a source time zone for an anchored item.");
+    delete next.timing;
+    if (
+      next.end !== null &&
+      (next.start === null ||
+        next.end <= next.start ||
+        (next.end > 1440 &&
+          (next.kind !== "event" || next.end - next.start >= 1440)))
+    )
+      throw new RangeError(
+        "Choose an end after the start. Only events can continue past midnight.",
+      );
+    return next;
+  }
+  const zone = timeZone ?? previous.timing!.zone;
+  if (
+    next.start === null ||
+    (zone !== previous.timing?.zone && change.start == null)
+  )
+    throw new RangeError(
+      "Include the start time in the item’s source time zone.",
+    );
+  if (endTimeZone && change.end == null)
+    throw new RangeError("Include the arrival time in the end time zone.");
+  const endZone = endTimeZone ?? previous.timing?.endZone ?? zone;
+  const old = previous.timing;
+  const timing = {
+    zone,
+    ...(endZone !== zone && next.end !== null && { endZone }),
+  };
+  // Keep exact instants during the repeated fall-back hour. Recreating an
+  // unchanged start from wall time could silently choose the earlier hour.
+  const instant =
+    old?.instant &&
+    old.zone === zone &&
+    previous.start === next.start &&
+    previous.date === next.date
+      ? old.instant
+      : toInstant(next.date, next.start, zone);
+  const endInstant =
+    next.end === null
+      ? undefined
+      : change.end === undefined && old?.instant && old.endInstant
+        ? new Date(
+            Date.parse(instant) +
+              Date.parse(old.endInstant) -
+              Date.parse(old.instant),
+          ).toISOString()
+        : toInstant(next.date, next.end, endZone);
+  const anchor = { ...timing, instant, endInstant };
+  const local = localSpanAt(anchor);
+  if (next.kind !== "event" && local.end !== null && local.end > 1440)
+    throw new RangeError("Only events can continue past midnight.");
+  if (
+    endInstant &&
+    (Date.parse(endInstant) <= Date.parse(instant) ||
+      Date.parse(endInstant) - Date.parse(instant) >= 86_400_000)
+  )
+    throw new RangeError(
+      "Choose an arrival after departure, less than a day later.",
+    );
+  if (local.end !== null && local.end < 0)
+    throw new RangeError(
+      "The arrival date is before the supported event range.",
+    );
+  return { ...next, ...local, timing: anchor };
 }
 
 function revise(
   item: Item,
   change: PlannerChange,
   categories: string[],
-  instant: Date,
+  clock: DeskClock,
 ): Item | null {
   if (item.routineKey)
     throw new RangeError(
@@ -104,6 +234,10 @@ function revise(
     throw new RangeError("Use the start date to change an overnight event.");
   if (item.kind === "routine")
     throw new RangeError("Edit protected routines in Sunny’s Desk.");
+  // A floating occurrence edited under a profile becomes a one-off exception
+  // at its visible time. Anchors keep their original wall clock.
+  const raw =
+    item.originalTime && !item.timing ? moveItem(item, item) : sourceItem(item);
   const { action, due, title, category } = change;
   if (action === "delete") return null;
   if (action === "complete" || action === "reopen") {
@@ -112,14 +246,19 @@ function revise(
     if ((action === "complete") === !!item.completed)
       throw new RangeError("The task already has that completion status.");
     return {
-      ...item,
-      completed:
-        action === "complete" ? localTimestamp(clockAt(instant)) : undefined,
+      ...raw,
+      completed: action === "complete" ? localTimestamp(clock) : undefined,
       inProgress: undefined,
     };
   }
 
-  const next = { ...item, date: change.toDate ?? item.date };
+  const base = change.timeMode === "floating" ? item : raw;
+  let next = {
+    ...raw,
+    start: base.start,
+    end: base.end,
+    date: change.toDate ?? base.date,
+  };
   if (title !== undefined) {
     next.title = label(title, 240);
     if (next.title !== item.title) delete next.short;
@@ -158,32 +297,35 @@ function revise(
   if (change.start !== undefined) {
     next.start = minutes(change.start);
     next.end =
-      next.start !== null && item.start !== null && item.end !== null
-        ? next.start + (item.end - item.start)
+      next.start !== null && base.start !== null && base.end !== null
+        ? next.start + (base.end - base.start)
         : null;
   }
   if (change.end !== undefined) next.end = minutes(change.end, true);
-  const sameOvernightSlot =
-    continuesOvernight(item) &&
-    item.start === next.start &&
-    item.date === next.date &&
-    item.end === next.end;
   if (
-    next.end !== null &&
-    (next.start === null ||
-      next.end <= next.start ||
-      (next.end > 1440 && !sameOvernightSlot))
+    [
+      change.start,
+      change.end,
+      change.toDate,
+      change.timeMode,
+      change.timeZone,
+      change.endTimeZone,
+      change.endDate,
+    ].some((v) => v !== undefined)
   )
-    throw new RangeError("Choose an end after the start, up to midnight.");
+    next = applyTiming(next, raw, change);
   if (
     action === "edit" &&
     next.title === item.title &&
     next.category === item.category &&
-    next.date === item.date &&
+    next.date === raw.date &&
     next.due === item.due &&
     next.minutes === item.minutes &&
-    next.start === item.start &&
-    next.end === item.end
+    next.start === raw.start &&
+    next.end === raw.end &&
+    next.reviewZone === raw.reviewZone &&
+    next.timing?.zone === raw.timing?.zone &&
+    next.timing?.endZone === raw.timing?.endZone
   )
     throw new RangeError("This item already matches the requested changes.");
   return next;
@@ -191,6 +333,24 @@ function revise(
 
 function snapshot(item: Item, day: Item[]): ChangeSnapshot {
   const times = publicItemTimes(item, effectiveEnd(item, day));
+  const details = times.endDate ? ["Ends on " + times.endDate] : [];
+  if (item.reviewZone) details.push("Time zone needs confirmation");
+  if (item.timing) {
+    const raw = sourceItem(item);
+    const span = localSpan(raw.date, raw.start, raw.end);
+    details.push(
+      "Anchored · " + raw.date + " " + span.start + " " + item.timing.zone,
+    );
+    if (span.end)
+      details.push(
+        "Ends · " +
+          span.endDate +
+          " " +
+          span.end +
+          " " +
+          (item.timing.endZone ?? item.timing.zone),
+      );
+  }
   return {
     id: plannerId(item),
     date: item.date,
@@ -200,7 +360,7 @@ function snapshot(item: Item, day: Item[]): ChangeSnapshot {
     completed: !!item.completed,
     start: times.start,
     end: times.end,
-    ...(times.endDate && { details: ["Ends on " + times.endDate] }),
+    ...(details.length && { details }),
     automaticEnd: item.start !== null && item.end === null,
     ...(item.kind === "flex" &&
       item.minutes !== undefined && { minutes: item.minutes }),
@@ -227,7 +387,7 @@ export function prepareChanges(
   instant = new Date(),
   seed: string = randomUUID(),
 ) {
-  if (!validDesk(document)) throw new Error("Planner unavailable.");
+  const { clock } = plannerContext(document, undefined, instant);
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 12)
     throw new RangeError("Submit 1 to 12 changes at once.");
   const desk = document as Desk;
@@ -245,6 +405,11 @@ export function prepareChanges(
   }
 
   const original = daysFor(desk);
+  function include(date: string) {
+    if (original.has(date)) return;
+    dates.add(date);
+    original.set(date, readDay(desk, date, instant).items);
+  }
   // A task edit may update sessions outside the dates explicitly requested.
   const removed: Item[] = [];
   const reasons = new Set<string>();
@@ -279,10 +444,30 @@ export function prepareChanges(
       );
     if (targets.has(item.id))
       throw new RangeError("Include each item just once.");
-    const draft = revise(item, change, categories, instant);
+    const input =
+      action === "add" &&
+      item.kind === "event" &&
+      desk.data.schedule &&
+      change.start &&
+      !change.timeMode &&
+      !change.timeZone
+        ? {
+            ...change,
+            timeZone: zoneOn(desk.data.schedule, date, minutes(change.start)!),
+          }
+        : change;
+    const draft = revise(item, input, categories, clock);
+    const displayed = draft && projectItem(draft, desk.data.schedule);
+    // Source and viewer dates can differ. Check all affected local days,
+    // including the arrival slice of an overnight event.
+    for (const row of [item, displayed]) {
+      if (!row) continue;
+      include(row.date);
+      if (continuesOvernight(row)) include(addDays(row.date, 1));
+    }
     targets.set(item.id, {
       before: action === "add" ? null : item,
-      after: draft,
+      after: displayed,
     });
     if (
       item.taskId &&
@@ -301,13 +486,7 @@ export function prepareChanges(
           throw new RangeError(
             "Update the linked task once, independently from any session moves.",
           );
-        if (!original.has(sibling.date)) {
-          dates.add(sibling.date);
-          original.set(
-            sibling.date,
-            readDay(desk, sibling.date, instant).items,
-          );
-        }
+        include(sibling.date);
         const next = sharedFields(sibling, draft);
         targets.set(sibling.id, { before: sibling, after: next });
         items = items.map((i) => (i.id === sibling.id ? next : i));
@@ -315,6 +494,11 @@ export function prepareChanges(
       }
     }
     if (item.kind === "event") reasons.add("This affects a fixed event.");
+    else if (
+      (item.timing || draft?.timing || item.reviewZone) &&
+      action !== "complete"
+    )
+      reasons.add("This affects a time zone anchor.");
     if (action === "reopen") reasons.add("This reopens a completed task.");
     if (item.kind === "flex")
       reasons.add("This affects a flexible reservation.");
@@ -327,7 +511,13 @@ export function prepareChanges(
       // Keep skipped occurrences from reappearing, without persisting the
       // whole generated week returned for the interactive calendar.
       if (item.seriesId)
-        series = changeRepeat(items, series, item, "skip", date).series;
+        series = changeRepeat(
+          items,
+          series,
+          sourceItem(item),
+          "skip",
+          date,
+        ).series;
       if (!item.seriesId) removed.push(item);
       items = items.filter((i) => i.id !== item.id);
     }
@@ -338,7 +528,7 @@ export function prepareChanges(
       nextData,
       item.id,
       "trash",
-      localTimestamp(clockAt(instant)),
+      localTimestamp(clock),
       false,
     );
   const updated = { ...desk, data: { ...nextData, items, series } };
@@ -358,7 +548,11 @@ export function prepareChanges(
           indirect: true,
         });
       reasons.add("A previous block keeps its displayed end time.");
-      updated.data.items = saveRepeat(updated.data.items, series, row).items;
+      const saved =
+        row.timing || row.originalTime
+          ? moveItem(row, row, desk.data.schedule)
+          : row;
+      updated.data.items = saveRepeat(updated.data.items, series, saved).items;
     }
     if (kept.size)
       for (const [date, day] of final)
@@ -381,7 +575,6 @@ export function prepareChanges(
       i.kind === "routine" ? (i.routineNeeds ?? []) : [],
     );
     if (needs.length) {
-      const clock = clockAt(instant);
       const now = capacity(day, date, clock);
       const before = capacity(previous, date, clock);
       if (
@@ -416,7 +609,7 @@ export function prepareChanges(
       if (item.start === null) continue;
       checked.add(item.id);
       for (const other of conflicts(slots, slots[index])) {
-        if (other.nesting) {
+        if (other.nesting && item.kind !== "event") {
           const prior = previous.find((i) => i.id === item.id);
           if (
             !prior ||

@@ -6,6 +6,8 @@ import {
   effectiveEnd,
   label,
   time,
+  canMove,
+  addDays,
   type Item,
 } from "../lib/planner";
 import { displayEnd } from "../lib/calendarBlocks";
@@ -16,6 +18,7 @@ type Point = { x: number; y: number };
 type Drag = {
   item: Item;
   resize: boolean;
+  arrival: boolean;
   initial: number | null;
   offset: number;
   origin: HTMLElement | null;
@@ -57,11 +60,15 @@ function destination(
   point: Point,
 ): Target | null {
   const { item, resize, initial, offset, origin } = drag;
+  const dateFor = (day: string) => (drag.arrival ? addDays(day, -1) : day);
   const hit = document.elementFromPoint(point.x, point.y);
   if (!hit || !root.contains(hit)) return null;
   const day = hit.closest<HTMLElement>("[data-calendar-date]");
   if (!resize && day)
-    return { element: day, item: { ...item, date: day.dataset.calendarDate! } };
+    return {
+      element: day,
+      item: { ...item, date: dateFor(day.dataset.calendarDate!) },
+    };
 
   const lane = hit.closest<HTMLElement>("[data-calendar-lane]");
   if (!lane) return null;
@@ -72,11 +79,14 @@ function destination(
     if (resize && origin) return { element: origin, item };
     return {
       element: lane,
-      item: { ...item, date: lane.dataset.calendarLane! },
+      item: { ...item, date: dateFor(lane.dataset.calendarLane!) },
     };
   }
   if (resize && origin) {
-    const end = Math.min(1440, Math.max(item.start! + 15, snap(minute)));
+    const end = Math.min(
+      drag.arrival ? item.start! + 1439 : 1440,
+      Math.max(item.start! + 15, snap(minute) + (drag.arrival ? 1440 : 0)),
+    );
     return { element: origin, item: { ...item, end } };
   }
   const first = firstMinute(lane);
@@ -91,6 +101,23 @@ function destination(
     return {
       element: lane,
       item: { ...item, date: lane.dataset.calendarLane!, start, end: null },
+    };
+  }
+  if (item.kind === "event") {
+    const slot = Math.max(
+      drag.arrival ? -length + 15 : first,
+      Math.min(1425, snap(minute)),
+    );
+    const start = slot < 0 ? slot + 1440 : slot;
+    const day = lane.dataset.calendarLane!;
+    return {
+      element: lane,
+      item: {
+        ...item,
+        date: slot < 0 ? addDays(day, -1) : day,
+        start,
+        end: start + length,
+      },
     };
   }
   if (length > 1440 - first) return null;
@@ -133,6 +160,7 @@ function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
   const overlap = target && conflicts(items, item).length > 0;
   const lane = target?.element.dataset.calendarLane ? target.element : null;
   const first = lane ? firstMinute(lane) : 0;
+  const carry = lane && lane.dataset.calendarLane !== item.date ? 1440 : 0;
   const status = !target
     ? drag.resize
       ? "Release to cancel"
@@ -153,8 +181,8 @@ function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
               className={"calendar-ghost" + (timed ? "" : " calendar-point")}
               style={blockPosition(
                 first,
-                item.start!,
-                end ?? displayEnd(item, items),
+                Math.max(first, item.start! - carry),
+                Math.min(1440, (end ?? displayEnd(item, items)) - carry),
                 !timed,
               )}
             >
@@ -213,18 +241,27 @@ export default function CalendarGestures({
       const item = planner().items.find(
         (i) => i.id === source.dataset.calendarSource,
       );
-      if (!item || (item.kind !== "task" && item.kind !== "flex")) return;
+      if (!item || !canMove(item)) return;
+      const arrival =
+        !!origin &&
+        (item.end ?? 0) > 1440 &&
+        origin.dataset.calendarLane !== item.date;
       cleanup?.();
       const resize = !!e.target.closest(".calendar-resize");
       const initial = !origin
         ? null
         : resize
-          ? displayEnd(item, planner().items)
-          : item.start;
+          ? arrival
+            ? item.end! - 1440
+            : displayEnd(item, planner().items)
+          : arrival
+            ? item.start! - 1440
+            : item.start;
       const drag: Drag = {
         item,
         origin,
         resize,
+        arrival,
         initial,
         // Keep the grabbed point under the pointer in every calendar layout.
         offset:

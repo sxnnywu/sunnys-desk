@@ -1,12 +1,22 @@
 "use client";
 
 import WhenField from "./WhenField";
+import { ZoneSelect } from "./ScheduleSettings";
+import {
+  anchorItem,
+  localAt,
+  projectItem,
+  toInstant,
+  zoneOn,
+  type Schedule,
+} from "../lib/schedule";
 import { clockText as clock, endMinute } from "../lib/picker";
 import { useId, useState, useLayoutEffect, useRef } from "react";
 import {
   ChevronDown,
   CircleCheck,
   Clock3,
+  Earth,
   LockKeyhole,
   Trash2,
   TriangleAlert,
@@ -53,6 +63,7 @@ export type PlanOptions = {
   release: boolean;
 };
 type Props = {
+  schedule?: Schedule;
   shelf: Reading[];
   targets: WeeklyTarget[];
   routineProblem?: (candidate: Item) => string;
@@ -86,6 +97,10 @@ const kinds = [
 function minutes(value: string) {
   const [h, m] = value.split(":").map(Number);
   return value ? h * 60 + m : null;
+}
+
+function dayOffset(date: string, other: string) {
+  return (Date.parse(other) - Date.parse(date)) / 86_400_000;
 }
 
 function Adjust({
@@ -142,6 +157,13 @@ function fieldsFor(item: Item, series: Series[]) {
     date: item.date,
     from: clock(item.start),
     to: clock(item.end),
+    zone: item.timing?.zone as string | undefined,
+    arrivalZone: item.timing?.endZone ?? "",
+    arrivalOffset:
+      item.timing?.endZone && item.end !== null
+        ? Math.floor(item.end / 1440)
+        : undefined,
+    reviewZone: item.reviewZone,
     due: item.due ?? "",
     done: !!item.completed,
     inProgress: !!item.inProgress,
@@ -153,6 +175,7 @@ function fieldsFor(item: Item, series: Series[]) {
 }
 
 export default function EditItem({
+  schedule,
   shelf,
   targets,
   routineProblem,
@@ -182,7 +205,10 @@ export default function EditItem({
     update({ kind, inbox: false, weeklyCount: undefined });
   const endHint = useId();
   const [bookQuery, setBookQuery] = useState("");
-  const [details, setDetails] = useState(!quick);
+  const [details, setDetails] = useState(!quick || !!item.reviewZone);
+  const [zonesOpen, setZonesOpen] = useState(
+    !!item.reviewZone || !!item.timing?.endZone,
+  );
   const [more, setMore] = useState(
     !inline || !!due || !!item.source || !!inProgress,
   );
@@ -222,11 +248,37 @@ export default function EditItem({
       : null;
 
   const start = minutes(from);
+  const dateValid =
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
   const allowOvernight = kind === "event";
+  const canSetZone = !item.routineKey && (kind === "task" || kind === "event");
+  const zone = canSetZone
+    ? (fields.zone ??
+      (schedule && fresh && allowOvernight && dateValid
+        ? zoneOn(schedule, date, start ?? undefined)
+        : ""))
+    : "";
+  const arrivalZone =
+    zone && allowOvernight && fields.arrivalZone !== zone
+      ? fields.arrivalZone
+      : "";
   const clockEnd = minutes(to);
+  // An arrival clock can be earlier than departure on the same date.
+  const arrivalOffset =
+    fields.arrivalOffset ??
+    (arrivalZone &&
+    dateValid &&
+    start !== null &&
+    clockEnd !== null &&
+    toInstant(date, clockEnd, arrivalZone) <= toInstant(date, start, zone)
+      ? 1
+      : 0);
   const end =
-    clockEnd === null ? null : endMinute(start, clockEnd, allowOvernight);
-  const length = start !== null && end !== null ? end - start : 0;
+    clockEnd === null
+      ? null
+      : arrivalZone
+        ? clockEnd + arrivalOffset * 1440
+        : endMinute(start, clockEnd, allowOvernight);
   const automatic = start !== null && end === null;
   const flex = kind === "flex";
   const book = shelf.find((r) => r.id === fields.shelfId);
@@ -253,7 +305,7 @@ export default function EditItem({
     fields.weeklyCount === undefined &&
     !fields.additional.length;
   const inbox = canInbox && fields.inbox;
-  const draft: Item = {
+  const source: Item = {
     ...item,
     title: title.trim(),
     missed: item.targetId && !fields.targetId ? undefined : item.missed,
@@ -272,6 +324,11 @@ export default function EditItem({
     date,
     start,
     end,
+    timing:
+      zone && start !== null && !inbox
+        ? { zone, endZone: arrivalZone || undefined }
+        : undefined,
+    reviewZone: fields.reviewZone,
     short: title.trim() === item.title ? item.short : undefined,
     due: kind === "task" && due ? due : undefined,
     inProgress: kind === "task" && !done && inProgress ? true : undefined,
@@ -281,6 +338,158 @@ export default function EditItem({
         : undefined,
     minutes: flex ? Number(reserved) : undefined,
   };
+  // Preserve the original instant on title-only edits, including the second
+  // occurrence of a repeated hour when daylight saving time ends.
+  const keepInstant =
+    item.timing?.instant &&
+    source.timing?.zone === item.timing.zone &&
+    source.timing.endZone === item.timing.endZone &&
+    date === item.date &&
+    start === item.start &&
+    end === item.end;
+  const draft = keepInstant
+    ? { ...source, timing: item.timing }
+    : dateValid && source.timing
+      ? anchorItem(source)
+      : source;
+  const shown =
+    dateValid && draft.timing ? projectItem(draft, schedule) : draft;
+  const length =
+    draft.timing?.instant && draft.timing.endInstant
+      ? (Date.parse(draft.timing.endInstant) -
+          Date.parse(draft.timing.instant)) /
+        60000
+      : start !== null && end !== null
+        ? end - start
+        : 0;
+
+  // Keep the entered wall clock untouched until this particular meeting
+  // has been identified as Pacific, or already adjusted for Eastern time.
+  const pacific = "America/Los_Angeles";
+  const asPacific = (minute: number) =>
+    localAt(toInstant(date, minute, "America/Toronto"), pacific);
+  const fromEastern =
+    fields.reviewZone && start !== null && dateValid
+      ? asPacific(start)
+      : undefined;
+  const zoneEditor = canSetZone &&
+    !inbox &&
+    (start !== null || allowOvernight) && (
+      <details
+        className="ss-event"
+        open={zonesOpen}
+        onToggle={(e) => setZonesOpen(e.currentTarget.open)}
+      >
+        <summary title="Time zone">
+          <Earth size={14} aria-hidden />
+          {fields.reviewZone
+            ? "Review Pacific time"
+            : zone
+              ? zone + (arrivalZone ? " → " + arrivalZone : "")
+              : "Floating · Local time"}
+          <ChevronDown size={14} aria-hidden />
+        </summary>
+        {zonesOpen && (
+          <div>
+            {fromEastern && start !== null && (
+              <div className="ss-review">
+                <p className="ss-help">
+                  Which clock did you use when entering this meeting? Both
+                  options save it in Pacific time.
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    update({ zone: pacific, reviewZone: undefined })
+                  }
+                >
+                  {time(start)} Pacific
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    update({
+                      zone: pacific,
+                      reviewZone: undefined,
+                      date: fromEastern.date,
+                      from: clock(fromEastern.minute),
+                      to: end === null ? "" : clock(asPacific(end).minute),
+                    })
+                  }
+                >
+                  {time(start)} Eastern · {time(fromEastern.minute)} Pacific
+                </button>
+              </div>
+            )}
+            <ZoneSelect
+              title="Start time zone"
+              value={zone}
+              change={(zone) =>
+                update({
+                  zone,
+                  reviewZone: undefined,
+                  arrivalZone: zone ? fields.arrivalZone : "",
+                  arrivalOffset: undefined,
+                })
+              }
+            >
+              <option value="">Floating · Local time</option>
+            </ZoneSelect>
+            {zone && allowOvernight && (
+              <ZoneSelect
+                title="Arrival time zone"
+                value={arrivalZone}
+                change={(arrivalZone) =>
+                  update({ arrivalZone, arrivalOffset: undefined })
+                }
+              >
+                <option value="">Same as start</option>
+              </ZoneSelect>
+            )}
+            {arrivalZone && dateValid && (
+              <label>
+                Arrival date
+                <WhenField
+                  title="Arrival date"
+                  kind="date"
+                  value={addDays(date, arrivalOffset)}
+                  required
+                  min={addDays(date, -1)}
+                  max={addDays(date, 2)}
+                  change={(next) =>
+                    update({
+                      arrivalOffset: next ? dayOffset(date, next) : undefined,
+                    })
+                  }
+                />
+              </label>
+            )}
+            <p className="ss-help">
+              {zone
+                ? arrivalZone
+                  ? "Enter departure and arrival in each airport’s local time."
+                  : "Enter times in the selected zone. The calendar converts them when you travel."
+                : "This stays at the same local time wherever you are."}
+            </p>
+          </div>
+        )}
+      </details>
+    );
+
+  function afterMinutes(at: number, span: number) {
+    if (zone && dateValid && allowOvernight) {
+      const instant = Date.parse(toInstant(date, at, zone)) + span * 60000;
+      const arrival = localAt(
+        new Date(instant).toISOString(),
+        arrivalZone || zone,
+      );
+      return {
+        to: clock(arrival.minute),
+        arrivalOffset: arrivalZone ? dayOffset(date, arrival.date) : undefined,
+      };
+    }
+    return { to: !allowOvernight && at + span > 1440 ? "" : clock(at + span) };
+  }
 
   // Carry a chosen duration when moving a block. A blank end stays automatic.
   function changeStart(value: string, span = length) {
@@ -288,18 +497,18 @@ export default function EditItem({
     // Keep an explicit end when the end is entered first.
     if (next === null) return update({ from: "", to: "" });
     if (span <= 0) return update({ from: value });
-    update({
-      from: value,
-      to: !allowOvernight && next + span > 1440 ? "" : clock(next + span),
-    });
+    update({ from: value, ...afterMinutes(next, span) });
   }
 
-  const dateValid =
-    /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
-  const nextDay = allowOvernight && end !== null && end >= 1440 && dateValid;
+  const nextDay =
+    allowOvernight &&
+    end !== null &&
+    (end >= 1440 || !!arrivalZone) &&
+    dateValid;
   const nextDayHint = nextDay && (
-    <small id={endHint} role="status">
-      Ends next day · {label(addDays(date, 1))} at {time(end)} ·{" "}
+    <small id={endHint} className="ss-help" role="status">
+      {arrivalZone ? "Arrives" : "Ends next day"} ·{" "}
+      {label(addDays(date, Math.floor(end / 1440)))} at {time(clockEnd!)} ·{" "}
       {duration(length)}
     </small>
   );
@@ -321,20 +530,24 @@ export default function EditItem({
               ? "Choose a date."
               : start === null && end !== null
                 ? "Add a start time or clear the end."
-                : allowOvernight && end !== null && length === 0
-                  ? "Choose a different end time. Events must be under 24 hours."
-                  : end !== null && length <= 0
-                    ? "Choose an end after the start, up to midnight."
-                    : flex &&
-                        (!Number.isInteger(Number(reserved)) ||
-                          Number(reserved) <= 0 ||
-                          Number(reserved) > 1440)
-                      ? "Reserve between 1 and 1,440 minutes."
-                      : "";
-  const items = dateValid ? itemsFor(date) : [];
-  function conflictItems(day: string, current = itemsFor(day)) {
-    if (end === null || end <= 1440) return current;
-    const following = addDays(day, 1);
+                : arrivalZone && end !== null && (length <= 0 || length >= 1440)
+                  ? "Check the arrival date and time. The flight must arrive within 24 hours after departure."
+                  : allowOvernight &&
+                      end !== null &&
+                      (length === 0 || length >= 1440)
+                    ? "Choose a different end time. Events must be under 24 hours."
+                    : end !== null && length <= 0
+                      ? "Choose an end after the start, up to midnight."
+                      : flex &&
+                          (!Number.isInteger(Number(reserved)) ||
+                            Number(reserved) <= 0 ||
+                            Number(reserved) > 1440)
+                        ? "Reserve between 1 and 1,440 minutes."
+                        : "";
+  const items = dateValid ? itemsFor(shown.date) : [];
+  function conflictItems(candidate: Item, current = itemsFor(candidate.date)) {
+    if (candidate.end === null || candidate.end <= 1440) return current;
+    const following = addDays(candidate.date, 1);
     // itemsFor can already contain the next day. Replace it to include
     // that day's routine and recurrence projections once across week edges.
     return [
@@ -351,22 +564,22 @@ export default function EditItem({
   const scopeError = seriesProblem(series, draft, scope, items);
   const recurrenceError =
     scopeError || (appliesRule ? repeatProblem(rule, date) : "");
-  const schedule = !problem && !inbox ? conflictItems(date, items) : items;
-  const overlaps = problem || inbox ? [] : conflicts(schedule, draft);
+  const agenda = !problem && !inbox ? conflictItems(shown, items) : items;
+  const overlaps = problem || inbox ? [] : conflicts(agenda, shown);
   const sessionClashes = problem
     ? []
     : fields.additional.flatMap((row) =>
         conflicts(
           [
             ...itemsFor(row.date).filter((i) => i.id !== item.id),
-            draft,
+            shown,
             ...fields.additional,
           ],
           row,
         ),
       );
   const proposed = overlaps.length
-    ? [...schedule.filter((i) => i.id !== item.id), draft]
+    ? [...agenda.filter((i) => i.id !== item.id), shown]
     : [];
   const upcoming =
     !problem &&
@@ -381,15 +594,19 @@ export default function EditItem({
           3,
           series.find((s) => s.id === item.seriesId),
           item.occurrence,
-        ).flatMap((day) =>
-          conflicts(conflictItems(day), { ...draft, date: day }).filter(
+        ).flatMap((day) => {
+          const row = { ...source, date: day };
+          const candidate = row.timing
+            ? projectItem(anchorItem(row), schedule)
+            : row;
+          return conflicts(conflictItems(candidate), candidate).filter(
             (other) =>
               !item.seriesId ||
               other.seriesId !== item.seriesId ||
               !!other.completed ||
               other.exception,
-          ),
-        )
+          );
+        })
       : [];
   // A manually scheduled fixed event may overlap a protected routine.
   // Keep the conflict visible without moving the routine or its activities.
@@ -399,9 +616,9 @@ export default function EditItem({
     fresh ||
     !original ||
     kind !== original.kind ||
-    date !== original.date ||
-    start !== original.start ||
-    end !== original.end;
+    shown.date !== original.date ||
+    shown.start !== original.start ||
+    shown.end !== original.end;
   const protectedConflict =
     kind !== "event" &&
     [...(rescheduled ? overlaps : []), ...sessionClashes, ...upcoming].find(
@@ -411,7 +628,13 @@ export default function EditItem({
     draft.title && !problem && !protectedConflict && !recurrenceError;
   const span = length > 0 ? length : flex ? Number(reserved) : 30;
   const gaps =
-    panel && dateValid && !automatic && span > 0
+    panel &&
+    dateValid &&
+    !automatic &&
+    span > 0 &&
+    !arrivalZone &&
+    shown.start === start &&
+    shown.date === date
       ? capacity(
           items.filter((i) => i.id !== item.id),
           date,
@@ -590,7 +813,9 @@ export default function EditItem({
               {flex
                 ? "Set aside minutes for this day. Pick a slot whenever you like."
                 : kind === "event"
-                  ? "An end time earlier than the start means the next day."
+                  ? arrivalZone
+                    ? "Use the local clock at each airport."
+                    : "An end time earlier than the start means the next day."
                   : start === null
                     ? "Leave times blank for a to-do, or pick a slot to schedule it."
                     : "A time block you can check off. Its deadline is separate."}
@@ -678,7 +903,7 @@ export default function EditItem({
                       kind="time"
                       title="End"
                       value={to}
-                      after={start}
+                      after={arrivalZone ? undefined : start}
                       allowOvernight={allowOvernight}
                       anchor={date}
                       placeholder={
@@ -705,13 +930,22 @@ export default function EditItem({
                   {end !== null && (
                     <Adjust
                       field="End"
-                      canGoEarlier={end - 15 > (start ?? -1)}
+                      canGoEarlier={
+                        arrivalZone ? length > 15 : end - 15 > (start ?? -1)
+                      }
                       canGoLater={
                         allowOvernight && start !== null
                           ? length + 15 < 1440
                           : end + 15 <= (start ? 1440 : 1439)
                       }
-                      move={(delta) => update({ to: clock(end + delta) })}
+                      move={(delta) =>
+                        update({
+                          to: clock(end + delta),
+                          arrivalOffset: arrivalZone
+                            ? Math.floor((end + delta) / 1440)
+                            : undefined,
+                        })
+                      }
                     />
                   )}
                 </div>
@@ -740,7 +974,7 @@ export default function EditItem({
                           type="button"
                           key={n}
                           aria-pressed={length === n}
-                          onClick={() => update({ to: clock(start + n) })}
+                          onClick={() => update(afterMinutes(start, n))}
                           disabled={!allowOvernight && start + n > 1440}
                         >
                           {duration(n)}
@@ -756,6 +990,7 @@ export default function EditItem({
                   </div>
                 )}
               </div>
+              {zoneEditor}
               {panel && !problem && gaps.length > 0 && (
                 <div className="ei-gaps">
                   <span>
@@ -863,7 +1098,8 @@ export default function EditItem({
                     </summary>
                     <small>
                       One task, one deadline and one checkmark. Drag a block to
-                      move just that session.
+                      move just that session.{" "}
+                      {zone && "New sessions use local time."}
                     </small>
                     {others.map((i) => (
                       <p key={i.id}>
@@ -1107,7 +1343,7 @@ export default function EditItem({
       {problem && (
         <p className="ei-notice" role="alert">
           {problem}
-          {length < 0 && switchToEvent && (
+          {!allowOvernight && length < 0 && switchToEvent && (
             <> For an overnight plan, {switchToEvent}.</>
           )}
         </p>
@@ -1129,7 +1365,7 @@ export default function EditItem({
           </strong>
           {overlaps.map((i) => (
             <p key={i.date + i.id}>
-              {i.date !== date && label(i.date) + " · "}
+              {i.date !== shown.date && label(i.date) + " · "}
               {i.title} · {timeRange(i, proposed)}
             </p>
           ))}

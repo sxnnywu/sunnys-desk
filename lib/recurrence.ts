@@ -6,6 +6,15 @@ import {
   TODAY,
   type Item,
 } from "./planner.ts";
+import {
+  anchorItem,
+  canonicalItems,
+  sourceItem,
+  profileFor,
+  isPausedOn,
+  projectItem,
+  type Schedule,
+} from "./schedule.ts";
 import { withRoutines } from "./boundaries.ts";
 import type { DeskClock } from "./clock.ts";
 import { projectNeeds, type RoutineData } from "./flexible.ts";
@@ -162,19 +171,24 @@ function allowed(s: Series, date: string) {
 
 function occurrence(s: Series, date: string): Item {
   const t = s.template;
-  return {
+  return anchorItem({
     ...t,
     id: date === t.date ? t.id : s.id + "/" + date,
     date,
     occurrence: date,
     due: t.due ? addDays(t.due, distance(t.date, date)) : undefined,
-  };
+  });
 }
 
 // A missed checklist can need attention before its calendar week is opened.
 // Only fill the opted-in series, and use original dates to avoid resurrecting
 // a skipped, moved or completed item.
-export function fillCatchUp(items: Item[], series: Series[], today = TODAY) {
+export function fillCatchUp(
+  items: Item[],
+  series: Series[],
+  today = TODAY,
+  schedule?: Schedule,
+) {
   const added: Item[] = [];
   for (const s of series) {
     if (
@@ -194,7 +208,8 @@ export function fillCatchUp(items: Item[], series: Series[], today = TODAY) {
       (!s.rule.until || day <= s.rule.until);
       day = addDays(day, 1)
     ) {
-      if (!existing.has(day) && allowed(s, day)) added.push(occurrence(s, day));
+      if (!existing.has(day) && allowed(s, day) && !paused(schedule, s, day))
+        added.push(occurrence(s, day));
     }
   }
   return added.length ? items.concat(added) : items;
@@ -203,6 +218,7 @@ export function fillCatchUp(items: Item[], series: Series[], today = TODAY) {
 // Calendar drops, flex placement, and other direct planner edits may bypass
 // the item editor. Treat them like explicit one-off exceptions, too.
 function protectedItem(item: Item, series: Series) {
+  item = sourceItem(item);
   if (
     item.completed ||
     item.inProgress ||
@@ -274,7 +290,19 @@ export function materialize(
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   const added = missingOccurrences(items, series, days);
   // Monday can start with the end of an unvisited Sunday's occurrence.
-  const overnight = series.filter((s) => continuesOvernight(s.template));
+  const overnight = series.filter(
+    (s) => !s.template.timing && continuesOvernight(s.template),
+  );
+  // A source date in a neighboring week can enter this one after conversion.
+  const anchored = series.filter((s) => s.template.timing);
+  if (anchored.length)
+    added.push(
+      ...missingOccurrences(
+        items,
+        anchored,
+        [-2, -1, 7, 8].map((n) => addDays(first, n)),
+      ),
+    );
   if (overnight.length)
     added.push(...missingOccurrences(items, overnight, [addDays(first, -1)]));
   return added.length ? [...items, ...added] : items;
@@ -345,11 +373,8 @@ export function preservedEnds(
         (effectiveEnd(row, day.after) ?? Infinity) <= end
       )
         continue;
-      pinned.set(row.id, {
-        ...row,
-        end,
-        ...(row.seriesId && { exception: true }),
-      });
+      const saved = { ...row, end, ...(row.seriesId && { exception: true }) };
+      pinned.set(row.id, row.timing ? anchorItem(saved) : saved);
     }
   }
   return pinned;
@@ -366,13 +391,65 @@ export function afterRemoval(before: Item[], after: Item[], series?: Series[]) {
   return result.concat([...pinned.values()]);
 }
 
-// Use the same week, individual exceptions and protected routines when a
-// date is opened in the browser or requested through a planner read.
+function workout(series: Series) {
+  return /^workouts?\b/i.test(series.template.title);
+}
+function paused(schedule: Schedule | undefined, series: Series, date: string) {
+  if (series.template.timing) return false;
+  return (
+    isPausedOn(schedule, date, series.id) ||
+    (workout(series) && isPausedOn(schedule, date, "workouts"))
+  );
+}
+
+// Project from source wall clocks every time. Stored occurrences can have
+// already been opened in another zone, week, or profile.
+export function resolveItems(
+  items: Item[],
+  series: Series[],
+  schedule?: Schedule,
+) {
+  if (!schedule && !items.some((i) => i.timing || i.originalTime)) return items;
+  const byId = new Map(series.map((s) => [s.id, s]));
+  const visible: Item[] = [];
+  for (const raw of canonicalItems(items)) {
+    let item = raw;
+    const definition = item.seriesId && byId.get(item.seriesId);
+    if (definition && !item.timing && !protectedItem(item, definition)) {
+      if (paused(schedule, definition, item.date)) continue;
+      const overrides = profileFor(schedule, item.date)?.activities;
+      const active = overrides?.filter(
+        (a) => !a.days || a.days.includes(weekday(item.date)),
+      );
+      const rule =
+        active?.findLast((a) => a.seriesId === definition.id) ??
+        (workout(definition) &&
+          active?.findLast((a) => a.seriesId === "workouts"));
+      if (rule) {
+        const { date, start, end } = item;
+        item = {
+          ...item,
+          start: rule.start,
+          end: rule.end,
+          originalTime: { date, start, end },
+        };
+      }
+    }
+    visible.push(projectItem(item, schedule));
+  }
+  return visible;
+}
+
 export function itemsOn(data: RoutineData, date: string, clock?: DeskClock) {
   const blocks = withRoutines(
-    materialize(data.items, data.series, date),
+    resolveItems(
+      materialize(data.items, data.series, date),
+      data.series,
+      data.schedule,
+    ),
     date,
     data.boundaries,
+    data.schedule,
   );
   return clock ? projectNeeds(data, blocks, date, clock) : blocks;
 }
@@ -451,6 +528,9 @@ export function saveRepeat(
         // A new checklist is independent of the source page and its status.
         template: {
           ...current,
+          timing: current.timing
+            ? { zone: current.timing.zone, endZone: current.timing.endZone }
+            : undefined,
           source: undefined,
           inProgress: undefined,
           completed: undefined,

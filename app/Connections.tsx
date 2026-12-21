@@ -148,8 +148,8 @@ function Scope({ reviewing }: { reviewing: boolean }) {
         <LockKeyhole size={15} /> Planner access{reviewing && " · 30 days"}
       </h3>
       <p>
-        Share planner titles, categories, times, status, deadlines, routines and
-        free time on any date.
+        Share planner titles, categories, times, status, deadlines, routines,
+        time zones, schedule profiles, vacations and free time on any date.
       </p>
       <p>Planner notes, past logs, goals and follower counts stay private.</p>
     </section>
