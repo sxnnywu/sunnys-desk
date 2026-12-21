@@ -1,0 +1,25 @@
+app/motion.css
+  s_1ca5bca6081975::t_56e37b5ce5096f 115
+app/EditItem.tsx
+  s_1ca5bca6081975::t_56e37b5ce5096f 947-951
+  s_1ca5bca6081975::t_7c1d74ad19c693 952
+tests/point-markers.spec.ts
+  s_1ca5bca6081975::t_56e37b5ce5096f 65-66
+  s_1ca5bca6081975::t_2101942e71f488 47,78-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8789f12738331674dcbdc1d261d9cf1236f6d97",
+  "prompts": {},
+  "sessions": {
+    "s_1ca5bca6081975": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a296b7-f831-70d1-9123-eb482de0dff3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Sunny Wu <163035570+sxnnywu@users.noreply.github.com>"
+    }
+  }
+}
