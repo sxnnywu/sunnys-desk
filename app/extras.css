@@ -197,6 +197,60 @@
 .ex-capture {
   width: min(100%, 410px);
 }
+.ex-shelf-entry {
+  width: min(100%, 460px);
+}
+.ex-shelf-entry .ex-capture {
+  width: 100%;
+}
+.ex-shelf-entry .ex-ghost {
+  width: 42px;
+  padding: 0;
+  color: var(--muted);
+}
+.ex-page p[role="alert"] {
+  font-size: 13px;
+  color: color-mix(in srgb, var(--ink) 42%, var(--alert));
+}
+.ex-page .ex-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ex-page .ex-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ex-url {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.ex-url label {
+  flex: 1;
+}
+.ex-url .ex-link {
+  min-height: 42px;
+}
+.ex-find {
+  padding-inline: 10px;
+  color: var(--ink);
+  background: var(--soft);
+}
+.ex-discover .ex-form {
+  padding: 15px;
+  background: color-mix(in srgb, var(--soft) 65%, var(--paper));
+  border-radius: var(--radius);
+  margin-top: 14px;
+}
 .ex-text,
 .ex-book .ex-between button {
   color: var(--muted);
@@ -262,11 +316,47 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+.ex-page .ex-form .ex-metadata,
+.ex-page .ex-discover .ex-metadata {
+  grid-template-columns: minmax(92px, 0.45fr) minmax(0, 1fr);
+}
+.ex-page .ex-discover .ex-metadata {
+  grid-template-columns: minmax(96px, 125px) minmax(0, 350px);
+}
+.ex-page .ex-dialog .ex-form {
+  gap: 12px;
+}
+.ex-nutrition {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.ex-nutrition > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  font-size: 13px;
+  min-height: 34px;
+  color: var(--muted);
+}
+.ex-nutrition > button[aria-expanded="true"] {
+  color: var(--ink);
+}
+.ex-nutrition > button[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+.ex-page .ex-nutrition .ex-grid {
+  margin: 6px 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .ex-columns,
 .ex-breakdown,
 .ex-shelf {
   display: grid;
   gap: 20px;
+}
+.ex-shelf > p {
+  grid-column: 1 / -1;
 }
 .ex-columns {
   grid-template-columns: minmax(310px, 0.7fr) minmax(0, 1.3fr);
@@ -382,6 +472,8 @@
 .ex-book .ex-between {
   border-top: 1px solid var(--line);
   padding-top: 10px;
+  gap: 2px;
+  flex-wrap: wrap;
 }
 .ex-book-open {
   gap: 17px;
@@ -498,6 +590,24 @@
   .ex-capture {
     width: 100%;
   }
+  .ex-page .ex-discover .ex-metadata {
+    gap: 9px;
+    grid-template-columns: 90px minmax(0, 1fr);
+    padding-inline: 12px;
+  }
+  .ex-dialog .ex-form > .ex-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ex-shelf-entry .ex-ghost {
+    width: 38px;
+  }
+  .ex-shelf-entry .ex-btn {
+    padding-inline: 10px;
+  }
+  .ex-find,
+  .ex-page .ex-link {
+    min-height: 38px;
+  }
   .ex-columns,
   .ex-breakdown,
   .ex-shelf {
@@ -570,6 +680,9 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .ex-nutrition > button svg {
+    transition: rotate var(--motion-enter) var(--motion-ease);
+  }
   .ex-switch::before {
     transition: translate 180ms var(--motion-ease, ease-out);
   }

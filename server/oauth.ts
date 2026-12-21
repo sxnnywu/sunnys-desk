@@ -2,10 +2,12 @@ import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js
 import { cookies } from "next/headers";
 import { z } from "zod";
 import type { ChangeMode } from "../lib/changeTypes";
+import { extraPermissions } from "../lib/extraPermissions";
 import { localFolder } from "./access";
 import {
   digest,
   grants,
+  grantScopes,
   issuer,
   matches,
   nonce,
@@ -69,12 +71,14 @@ function callback(value: string) {
 
 // The change capability includes read access (a current planner version is
 // required on every edit). An omitted scope defaults to read only.
-const changeScope = scopes.join(" ");
-const requestedScope = z.enum([
-  scope,
-  changeScope,
-  [...scopes].reverse().join(" "),
-]);
+const requestedScope = z.string().refine((value) => {
+  const names = value.split(" ");
+  return (
+    names.includes(scope) &&
+    names.every((name) => scopes.includes(name)) &&
+    new Set(names).size === names.length
+  );
+});
 const registration = z.object({
   client_name: z
     .string()
@@ -114,7 +118,7 @@ export async function register(req: Request) {
       client_id,
       client_id_issued_at: Math.floor(Date.now() / 1000),
       ...(secret && { client_secret: secret, client_secret_expires_at: 0 }),
-      scope: client.scope ?? changeScope,
+      scope: client.scope ?? scopes.join(" "),
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
     },
@@ -136,6 +140,7 @@ function consentCookie() {
 const consent = z.object({
   name: z.string(),
   changes: z.boolean().default(false),
+  available: z.array(z.enum(extraPermissions)).default([]),
   redirectUri: z.string().refine(callback),
   state: z.string().optional(),
   challenge: z.string(),
@@ -169,8 +174,12 @@ export async function authorize(req: Request) {
   );
   if (!client.success || !client.data.redirect_uris.includes(p.redirect_uri))
     return invalid();
-  const changes = !!p.scope && p.scope !== scope;
-  if (changes && client.data.scope === scope) return invalid("invalid_scope");
+  const requested = (p.scope ?? scope).split(" ");
+  const registered = client.data.scope?.split(" ") ?? scopes;
+  if (requested.some((name) => !registered.includes(name)))
+    return invalid("invalid_scope");
+  const changes = requested.includes("planner:changes");
+  const available = extraPermissions.filter((name) => requested.includes(name));
   const id = nonce();
   const token = await sign(
     origin,
@@ -179,6 +188,7 @@ export async function authorize(req: Request) {
       jti: id,
       name: client.data.client_name,
       changes,
+      available,
       redirectUri: p.redirect_uri,
       state: p.state,
       challenge: p.code_challenge,
@@ -204,6 +214,7 @@ export async function decide(
   request: string,
   allow: boolean,
   mode: ChangeMode = "read",
+  permissions: string[] = [],
 ) {
   const consent = await review(origin, request);
   if (!consent) return invalid();
@@ -213,6 +224,8 @@ export async function decide(
   redirect.searchParams.set("iss", origin);
   if (allow) {
     if (mode !== "read" && !consent.changes) return invalid("invalid_scope");
+    if (permissions.some((name) => !consent.available.some((p) => p === name)))
+      return invalid("invalid_scope");
     const now = Date.now();
     const list = await grants(origin);
     const id = digest(consent.jti);
@@ -222,6 +235,8 @@ export async function decide(
       id,
       name: consent.name,
       changes: consent.changes,
+      available: consent.available,
+      permissions,
       mode,
       redirectUri: consent.redirectUri,
       resource: origin + "/mcp",
@@ -335,11 +350,18 @@ export async function exchange(req: Request) {
     }
   } else return invalid("unsupported_grant_type");
   // A refresh or code exchange can narrow access but never add a capability.
-  if (p.scope !== undefined && p.scope !== scope && !grant.changes)
-    return invalid("invalid_scope");
-  if (p.scope === scope) {
-    grant.changes = false;
-    grant.mode = "read";
+  if (p.scope !== undefined) {
+    const names = p.scope.split(" ");
+    if (names.some((name) => !grantScopes(grant).includes(name)))
+      return invalid("invalid_scope");
+    grant.changes = names.includes("planner:changes");
+    if (!grant.changes) grant.mode = "read";
+    grant.available = (grant.available ?? []).filter((name) =>
+      names.includes(name),
+    );
+    grant.permissions = (grant.permissions ?? []).filter((name) =>
+      names.includes(name),
+    );
   }
   const now = Date.now();
   const seconds = Math.min(
@@ -365,7 +387,7 @@ export async function exchange(req: Request) {
     access_token,
     token_type: "Bearer",
     expires_in: seconds,
-    scope: grant.changes ? changeScope : scope,
+    scope: grantScopes(grant).join(" "),
     refresh_token,
   });
 }

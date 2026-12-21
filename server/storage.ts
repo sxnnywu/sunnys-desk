@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { localFolder } from "./access";
 import type { ChangeHistory } from "./scheduleChanges";
+import type { ExtraReceipt } from "./extraStorage";
 import type { Item } from "../lib/planner";
 
 type Store = "desk" | "connections";
@@ -19,6 +20,7 @@ export type Stored = {
   document: unknown;
   version: string;
   history?: ChangeHistory;
+  receipts?: ExtraReceipt[];
 };
 function localRead(dir: string, name: Store): Stored {
   const path = join(dir, name + ".json");
@@ -114,6 +116,8 @@ export const readDesk = () => readStore("desk");
 // requests reviewable after a style change, a log entry or a different day's
 // edit. Approval still recomputes the exact diff against the current document.
 function carryForward(previous: Stored, next: Stored) {
+  if (!next.receipts && previous.receipts)
+    next = { ...next, receipts: previous.receipts };
   if (previous.version === next.version || !next.history) return next;
   type Desk = {
     data: { items: Item[]; series: unknown; boundaries: unknown };

@@ -46,7 +46,9 @@ Vercel builds each push to `main` on GitHub and publishes successful builds to p
 
 ## Connect an assistant to the planner
 
-Open **Desk settings → Connections** to grant read-only access, allow suggestions or enable direct edits to individual tasks. Use **Schedule changes** to review before-and-after details, approve or dismiss proposals and undo the last applied change. Fixed events, conflicts, repeated items, deletions and group changes always need review. Logs, money, notes and the learning shelf stay private. See the [setup and testing guide](docs/mcp.md) for Codex, ChatGPT, Dot and a fictional sample desk.
+Open **Desk settings → Connections** to grant read-only planner access, allow suggestions or enable direct edits to individual tasks. Use **Schedule changes** to review before-and-after details, approve or dismiss proposals and undo the last applied change. Fixed events, conflicts, repeated items, deletions and group changes always need review.
+
+Each connection has separate options for the learning shelf, adding expenses or income, and adding meals. The shelf option includes reading and updating shelf notes. Logging only adds entries. Assistants cannot retrieve past logs, access accounts or make payments. See the [setup and testing guide](docs/mcp.md) for Codex, ChatGPT, Dot and a fictional sample desk.
 
 ## Explore Timeline
 
@@ -96,11 +98,15 @@ Use **[** and **]** on the planner to cycle within a collection. Heart two desig
 - **Change a series.** Edit just this occurrence or this and following, skip once, pause or resume. Find paused series under **Desk settings → Paused repeats**. A pause keeps the selected day. Completed history and individual edits are preserved. Upcoming conflict hints check the next three repeat dates.
 - **Routines.** Set wake time and wind-down for one day, the same weekday each week, weekdays, weekends or all days. Later single-day exceptions stay in place. The preview checks the next week and known plans for conflicts.
 
-## Logs and Insights
+## Shelf, Logs and Insights
 
-Press **L** to open Quick log. Choose **Money** for expenses or income, **Meals** for food notes, or **Activity** for a short journal entry. Open **Logs** to edit or delete entries. Older activity times remain visible on their original entries.
+Save a title, link or question on the **Shelf**. Add a duration, context or place to resume. Search for something that fits a break or mark an item finished. Suggestions leave the calendar unchanged.
 
-**Insights → Time allocation** shows today's plan or the Monday–Sunday week by category. It counts the same time as the calendar, including automatic ends. Open items with no later start, untimed tasks and protected routines are excluded. Overlapping minutes count once, with explicit end times taking priority over automatic ends. Categories with equal priority share those minutes evenly. Logging a meal or activity never changes the totals.
+Press **L** to open Quick log. Choose **Money** for expenses or income, **Meals** for food notes, or **Activity** for a short journal entry. Calories and grams of protein, carbs and fat are optional. Open **Logs** to edit or delete entries. Older activity times remain visible on their original entries.
+
+**Insights → Time allocation** compares the current Monday–Sunday plan with the previous week. Pick a day in the chart to inspect its categories. Time comes from the calendar, including automatic ends. Open items with no later start, untimed tasks and protected routines are excluded. Overlapping minutes count once, with explicit end times taking priority over automatic ends. Categories with equal priority share those minutes evenly. Logging a meal or activity never changes the totals.
+
+Check spending by category for the week or month to date, compare income and review the nutrition fields you entered. Set optional weekly goals for planned time, spending or shelf finishes. X follower goals use a target date and manually recorded counts.
 
 ## Shortcuts
 

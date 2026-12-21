@@ -10,14 +10,27 @@ import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { configured, localFolder } from "./access";
 import { readConnections, updateConnections } from "./storage";
 import type { ChangeMode } from "../lib/changeTypes";
+import { extraPermissions } from "../lib/extraPermissions";
 
 export const scope = "planner:read";
-export const scopes = [scope, "planner:changes"];
-export function insufficientScope(grant: Grant, id: string | number) {
+export const scopes = [scope, "planner:changes", ...extraPermissions];
+export function grantScopes(grant: Connection) {
+  return [
+    scope,
+    ...(grant.changes ? ["planner:changes"] : []),
+    ...(grant.available ?? []),
+  ];
+}
+export function insufficientScope(
+  grant: Grant,
+  id: string | number,
+  required = "planner:changes",
+) {
   const resource = new URL(grant.resource);
   const text =
-    "Reconnect to request schedule changes. Choose your access level in Sunny's Desk.";
-  const challenge = `Bearer error="insufficient_scope", error_description="${text}", scope="${scopes.join(" ")}", resource_metadata="${resource.origin}/.well-known/oauth-protected-resource/mcp"`;
+    "Reconnect to request additional access. Choose your permissions in Sunny's Desk.";
+  const requested = [...new Set([...grantScopes(grant), required])];
+  const challenge = `Bearer error="insufficient_scope", error_description="${text}", scope="${requested.join(" ")}", resource_metadata="${resource.origin}/.well-known/oauth-protected-resource/mcp"`;
   // ChatGPT triggers a reconnect from the tool result. Native clients use
   // the HTTP step-up challenge instead. Neither path executes the tool.
   if (new URL(grant.redirectUri).origin === "https://chatgpt.com") {
@@ -131,6 +144,9 @@ export type Connection = {
   // An absent capability on pre-existing credentials always means read only.
   changes?: boolean;
   mode?: ChangeMode;
+  // OAuth places an upper bound on the permissions the owner can select.
+  available?: string[];
+  permissions?: string[];
 };
 export type Grant = Connection & {
   resource: string;
@@ -172,8 +188,20 @@ export function publicConnection({
   expiresAt,
   changes = false,
   mode = "read",
+  available = [],
+  permissions = [],
 }: Connection) {
-  return { id, name, redirectUri, createdAt, expiresAt, changes, mode };
+  return {
+    id,
+    name,
+    redirectUri,
+    createdAt,
+    expiresAt,
+    changes,
+    mode,
+    available,
+    permissions,
+  };
 }
 
 export async function authenticateMcp(req: Request): Promise<Response | Grant> {

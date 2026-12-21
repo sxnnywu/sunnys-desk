@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import {
   seed,
+  categories as standardCategories,
   TODAY,
   NOW,
   dayItems,
@@ -406,11 +407,12 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const lastScroll = useRef(0);
   const { look, favorites } = prefs;
   const { items, logs } = data;
-  // Include this week's repeats even after browsing a different planner week.
-  const insightItems = useMemo(
-    () => (page === "Insights" ? itemsOn(data, clock.today) : items),
-    [page, data, items, clock.today],
-  );
+  // Include both weeks of repeats for comparisons, without saving a browsed week.
+  const insightItems = useMemo(() => {
+    if (page !== "Insights") return items;
+    const week = itemsOn(data, clock.today);
+    return itemsOn({ ...data, items: week }, addDays(clock.today, -7));
+  }, [page, data, items, clock.today]);
   const split =
     page === "Planner" && look.theme === "timeline" && look.mode === "split";
   const editor = look.editor ?? "inline";
@@ -467,7 +469,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     connection,
     current,
     ready,
-    popup ? popup.name !== "proposals" : page !== "Planner",
+    !!popup && popup.name !== "proposals",
     !!popup?.fields,
     receive,
   );
@@ -969,6 +971,16 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               saveExtras={setExtras}
               page={page}
               items={insightItems}
+              categories={[
+                ...new Set([
+                  baseCategory,
+                  ...(live ? [] : standardCategories),
+                  ...(prefs.categories ?? []).map((c) => c.name),
+                  ...insightItems
+                    .filter((i) => i.kind !== "routine")
+                    .map((i) => i.category),
+                ]),
+              ]}
               logs={logs}
               log={upsertLog}
               removeLog={(id) =>
@@ -1313,9 +1325,13 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                         try {
                           for (const k of [
                             key,
-                            ...["shelf", "logs-view", "snapshots", "money"].map(
-                              (s) => "sunnys-desk:" + s,
-                            ),
+                            ...[
+                              "shelf",
+                              "logs-view",
+                              "snapshots",
+                              "money",
+                              "goals",
+                            ].map((s) => "sunnys-desk:" + s),
                           ])
                             localStorage.removeItem(k);
                         } catch {}

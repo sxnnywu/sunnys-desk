@@ -3,15 +3,26 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, LockKeyhole, Radio } from "lucide-react";
 import type { ChangeMode } from "../lib/changeTypes";
+import {
+  extraPermissions,
+  permissionLabels,
+  type ExtraPermission,
+} from "../lib/extraPermissions";
 import { RowMotion } from "./RowMotion";
 import "./connections.css";
 
-type Client = { name: string; redirectUri: string; changes: boolean };
+type Client = {
+  name: string;
+  redirectUri: string;
+  changes: boolean;
+  available?: ExtraPermission[];
+};
 type Grant = Client & {
   id: string;
   createdAt: string;
   expiresAt: string;
   mode: ChangeMode;
+  permissions?: ExtraPermission[];
 };
 type Access = { connections: Grant[]; request?: Client };
 type Action = "allow" | "deny" | "test" | "revoke" | "access";
@@ -84,6 +95,52 @@ function ModePicker({
   );
 }
 
+const permissionHelp: Record<ExtraPermission, string> = {
+  "shelf:manage":
+    "Find, save and update items, including links and reading notes.",
+  "money:log": "Add expenses or income. No history access or payments.",
+  "meals:log": "Add meal entries. No access to past meals.",
+};
+function AdditionalAccess({
+  client,
+  selected,
+  choose,
+  disabled,
+}: {
+  client: Client;
+  selected: ExtraPermission[];
+  choose: (next: ExtraPermission[]) => void;
+  disabled: boolean;
+}) {
+  if (!client.available?.length) return null;
+  return (
+    <fieldset className="mc-extra" disabled={disabled}>
+      <legend>Optional permissions</legend>
+      {extraPermissions
+        .filter((p) => client.available?.includes(p))
+        .map((key) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              aria-label={permissionLabels[key]}
+              checked={selected.includes(key)}
+              onChange={(e) =>
+                choose(
+                  e.target.checked
+                    ? [...selected, key]
+                    : selected.filter((p) => p !== key),
+                )
+              }
+            />
+            <span>
+              {permissionLabels[key]}
+              <small>{permissionHelp[key]}</small>
+            </span>
+          </label>
+        ))}
+    </fieldset>
+  );
+}
 function Scope({ reviewing }: { reviewing: boolean }) {
   return (
     <section className="mc-scope">
@@ -94,7 +151,7 @@ function Scope({ reviewing }: { reviewing: boolean }) {
         Share planner titles, categories, times, status, deadlines, routines and
         free time on any date.
       </p>
-      <p>Notes, logs, money and your shelf stay private.</p>
+      <p>Planner notes, past logs, goals and follower counts stay private.</p>
     </section>
   );
 }
@@ -147,7 +204,12 @@ export default function Connections({ request }: { request?: string }) {
   const [data, setData] = useState<Access>();
   const [busy, setBusy] = useState<Action>();
   const [mode, setMode] = useState<ChangeMode>("read");
-  const [draft, setDraft] = useState<{ id: string; mode: ChangeMode }>();
+  const [permissions, setPermissions] = useState<ExtraPermission[]>([]);
+  const [draft, setDraft] = useState<{
+    id: string;
+    mode: ChangeMode;
+    permissions: ExtraPermission[];
+  }>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -187,7 +249,12 @@ export default function Connections({ request }: { request?: string }) {
     return () => controller.abort();
   }, [request, reviewing, retry]);
 
-  async function act(action: Action, id?: string, mode?: ChangeMode) {
+  async function act(
+    action: Action,
+    id?: string,
+    mode?: ChangeMode,
+    permissions?: ExtraPermission[],
+  ) {
     if (!data || busy) return;
     // A grant list fetched before revocation must not replace the new list.
     loading.current?.abort();
@@ -198,7 +265,7 @@ export default function Connections({ request }: { request?: string }) {
       const res = await fetch("/api/connections", {
         method: "POST",
         headers,
-        body: JSON.stringify({ action, request, id, mode }),
+        body: JSON.stringify({ action, request, id, mode, permissions }),
       });
       if (reviewing && [400, 409, 410].includes(res.status)) {
         setData(undefined);
@@ -225,7 +292,7 @@ export default function Connections({ request }: { request?: string }) {
       if (action === "access" && mode) {
         setData({
           connections: data.connections.map((item) =>
-            item.id === id ? { ...item, mode } : item,
+            item.id === id ? { ...item, mode, permissions } : item,
           ),
         });
         setDraft(undefined);
@@ -293,6 +360,12 @@ export default function Connections({ request }: { request?: string }) {
           choose={setMode}
           disabled={!!busy}
         />
+        <AdditionalAccess
+          client={data.request}
+          selected={permissions}
+          choose={setPermissions}
+          disabled={!!busy}
+        />
         <p>You can revoke access in Desk settings → Connections.</p>
         {error && <p role="alert">{error}</p>}
         <div className="mc-actions">
@@ -302,9 +375,9 @@ export default function Connections({ request }: { request?: string }) {
           <button
             className="btn primary"
             disabled={!!busy}
-            onClick={() => act("allow", undefined, mode)}
+            onClick={() => act("allow", undefined, mode, permissions)}
           >
-            {permission[mode]}
+            {permissions.length ? "Allow selected access" : permission[mode]}
           </button>
         </div>
       </div>
@@ -322,38 +395,66 @@ export default function Connections({ request }: { request?: string }) {
         <h3>Connected apps</h3>
         {!data.connections.length && <p>No apps have access.</p>}
         <ul>
-          {data.connections.map((grant) => (
-            <li key={grant.id}>
-              <div>
-                <strong>
-                  <bdi>{grant.name}</bdi>
-                </strong>
-                <small>
-                  <bdi dir="ltr">{new URL(grant.redirectUri).host}</bdi>
-                </small>
-                <small>
-                  Connected {stamp(grant.createdAt, true)} · Expires{" "}
-                  {stamp(grant.expiresAt)}
-                </small>
-              </div>
-              <button
-                className="btn small"
-                disabled={!!busy}
-                onClick={() => act("revoke", grant.id)}
-              >
-                Revoke
-              </button>
-              <div className="mc-grant">
-                <ModePicker
-                  client={grant}
-                  editing
-                  mode={draft?.id === grant.id ? draft.mode : grant.mode}
-                  choose={(mode) => setDraft({ id: grant.id, mode })}
+          {data.connections.map((grant) => {
+            const selected =
+              draft?.id === grant.id
+                ? draft
+                : {
+                    id: grant.id,
+                    mode: grant.mode,
+                    permissions: grant.permissions ?? [],
+                  };
+            const changed =
+              selected.mode !== grant.mode ||
+              extraPermissions.some(
+                (p) =>
+                  selected.permissions.includes(p) !==
+                  !!grant.permissions?.includes(p),
+              );
+            return (
+              <li key={grant.id}>
+                <div>
+                  <strong>
+                    <bdi>{grant.name}</bdi>
+                  </strong>
+                  <small>
+                    <bdi dir="ltr">{new URL(grant.redirectUri).host}</bdi>
+                  </small>
+                  <small>
+                    Connected {stamp(grant.createdAt, true)} · Expires{" "}
+                    {stamp(grant.expiresAt)}
+                  </small>
+                </div>
+                <button
+                  className="btn small"
                   disabled={!!busy}
-                />
-                {grant.changes &&
-                  draft?.id === grant.id &&
-                  draft.mode !== grant.mode && (
+                  onClick={() => act("revoke", grant.id)}
+                >
+                  Revoke
+                </button>
+                <div className="mc-grant">
+                  <ModePicker
+                    client={grant}
+                    editing
+                    mode={selected.mode}
+                    choose={(mode) => setDraft({ ...selected, mode })}
+                    disabled={!!busy}
+                  />
+                  <AdditionalAccess
+                    client={grant}
+                    selected={selected.permissions}
+                    choose={(permissions) =>
+                      setDraft({ ...selected, permissions })
+                    }
+                    disabled={!!busy}
+                  />
+                  {!grant.available?.length && grant.changes && (
+                    <p>
+                      Reconnect from the app to add shelf or logging
+                      permissions.
+                    </p>
+                  )}
+                  {changed && (
                     <div className="mc-actions">
                       <button
                         className="btn small"
@@ -365,15 +466,23 @@ export default function Connections({ request }: { request?: string }) {
                       <button
                         className="btn small primary"
                         disabled={!!busy}
-                        onClick={() => act("access", grant.id, draft.mode)}
+                        onClick={() =>
+                          act(
+                            "access",
+                            grant.id,
+                            selected.mode,
+                            selected.permissions,
+                          )
+                        }
                       >
                         Save access
                       </button>
                     </div>
                   )}
-              </div>
-            </li>
-          ))}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </section>
       {error && <p role="alert">{error}</p>}

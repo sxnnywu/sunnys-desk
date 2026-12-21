@@ -11,6 +11,7 @@ import {
   type Item,
 } from "./planner.ts";
 import { isExpired, itemsOn } from "./recurrence.ts";
+import { plannerWeek } from "./weeklyInsights.ts";
 
 export function isPlannerDate(value: string) {
   return (
@@ -150,4 +151,32 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
     };
   });
   return { ...availability(day, 1), currentIds, nextIds, items: rows };
+}
+
+// Use the same projected calendar weeks as Insights. The aggregate does not
+// read meal notes, transactions, the shelf, personal goals or private IDs.
+export function plannerSummary(
+  document: unknown,
+  requested?: string,
+  instant = new Date(),
+) {
+  const day = readDay(document, requested, instant);
+  const { data } = document as { data: Parameters<typeof itemsOn>[0] };
+  const previous = addDays(day.date, -7);
+  const week = plannerWeek(itemsOn(data, day.date), day.date);
+  const last = plannerWeek(itemsOn(data, previous), previous);
+  return {
+    timeZone: DEFAULT_TIME_ZONE,
+    first: week.first,
+    last: week.last,
+    plannedMinutes: week.minutes,
+    previousWeekMinutes: last.minutes,
+    inferredMinutes: week.inferred,
+    overlaps: week.overlaps,
+    categories: week.categories.map(({ category, minutes }) => ({
+      category,
+      minutes,
+    })),
+    days: week.days.map(({ date, minutes }) => ({ date, minutes })),
+  };
 }

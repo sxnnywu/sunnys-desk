@@ -13,6 +13,12 @@ import {
 import { join } from "node:path";
 import type { ChangeMode, Proposal } from "../lib/changeTypes";
 import type { getDay } from "../lib/plannerRead";
+import { emptyExtras } from "../lib/extrasData";
+import {
+  extraPermissions,
+  permissionLabels,
+  type ExtraPermission,
+} from "../lib/extraPermissions";
 
 test.skip(
   process.env.DESK_STORAGE_TESTS !== "1" || process.env.DESK_MCP_TESTS !== "1",
@@ -134,7 +140,7 @@ async function isolatedDesk(page: Page, origin: string) {
       // The web API must preserve private request history. Restore the original
       // test envelope separately to keep later storage tests independent.
       const saved = read(file);
-      if (saved.history) {
+      if (saved.history || saved.receipts) {
         expect(saved.version).toBe(version);
         const temp = join(folder, randomUUID() + ".tmp");
         writeFileSync(temp, JSON.stringify({ ...initial, version }), {
@@ -153,10 +159,14 @@ async function connect(
   name: string,
   port: number,
   mode: ChangeMode = "read",
+  features: ExtraPermission[] = [],
+  selected: ExtraPermission[] = features,
 ) {
   const redirect_uri = "http://127.0.0.1:" + port + "/callback";
   const resource = origin + "/mcp";
-  const requested = mode === "read" ? scope : editScope;
+  const requested = [mode === "read" ? scope : editScope, ...features].join(
+    " ",
+  );
   const registration = await page.request.post("/oauth/register", {
     data: {
       client_name: name,
@@ -194,6 +204,14 @@ async function connect(
   await page.goto(location.href);
   await expect(page.getByText(name, { exact: true })).toBeVisible();
   await expect(page.getByText(redirect_uri, { exact: true })).toBeVisible();
+  for (const feature of features) {
+    const box = page.getByRole("checkbox", {
+      name: permissionLabels[feature],
+      exact: true,
+    });
+    await expect(box).not.toBeChecked();
+    if (selected.includes(feature)) await box.check();
+  }
   if (mode !== "read") {
     const access = page.getByLabel("Planner access", { exact: true });
     await expect(access).toHaveValue("read");
@@ -204,7 +222,12 @@ async function connect(
     propose: "Allow proposals",
     direct: "Allow direct edits",
   };
-  await page.getByRole("button", { name: allow[mode], exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: selected.length ? "Allow selected access" : allow[mode],
+      exact: true,
+    })
+    .click();
   await page.waitForURL(redirect_uri + "**");
   const callback = new URL(page.url()).searchParams;
   expect(callback.get("state")).toBe(state);
@@ -254,23 +277,49 @@ test("two independently approved clients read the same planner and can be revoke
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([
         "apply_schedule_change",
+        "find_learning_items",
         "find_open_windows",
         "get_day",
         "get_schedule_change",
+        "get_time_summary",
+        "log_meal",
+        "log_transaction",
         "propose_schedule_change",
+        "save_learning_item",
+        "update_learning_item",
       ]);
       for (const tool of tools) {
         const advanced = tool.name.endsWith("_schedule_change");
+        const feature =
+          tool.name.endsWith("_learning_item") ||
+          tool.name === "find_learning_items"
+            ? "shelf:manage"
+            : tool.name === "log_transaction"
+              ? "money:log"
+              : tool.name === "log_meal"
+                ? "meals:log"
+                : undefined;
         expect(tool.annotations).toMatchObject({
-          readOnlyHint: !advanced || tool.name === "get_schedule_change",
-          destructiveHint: tool.name === "apply_schedule_change",
+          readOnlyHint: feature
+            ? tool.name === "find_learning_items"
+            : !advanced || tool.name === "get_schedule_change",
+          destructiveHint:
+            tool.name === "apply_schedule_change" ||
+            tool.name === "update_learning_item",
           idempotentHint: true,
           openWorldHint: false,
         });
         expect(tool._meta?.securitySchemes).toEqual([
-          { type: "oauth2", scopes: advanced ? editScope.split(" ") : [scope] },
+          {
+            type: "oauth2",
+            scopes: feature
+              ? [scope, feature]
+              : advanced
+                ? editScope.split(" ")
+                : [scope],
+          },
         ]);
-        if (advanced) {
+        if (advanced || feature) {
           await expect(
             client.callTool({ name: tool.name, arguments: {} }),
           ).rejects.toMatchObject({ code: 403 });
@@ -306,7 +355,7 @@ test("two independently approved clients read the same planner and can be revoke
       });
       expect(JSON.stringify(gaps)).not.toMatch(/PRIVATE_|Plan |Example/);
     }
-    for (const name of ["log_transaction", "create_task", "get_day"])
+    for (const name of ["get_transactions", "create_task", "get_day"])
       expect(
         (await first.callTool({ name, arguments: { date, includeLogs: true } }))
           .isError,
@@ -777,7 +826,7 @@ test("OAuth requires approval, an allowed redirect, the right client and a fresh
   const info = await api.get("/.well-known/oauth-protected-resource/mcp");
   expect(await info.json()).toMatchObject({
     resource,
-    scopes_supported: editScope.split(" "),
+    scopes_supported: [...editScope.split(" "), ...extraPermissions],
     authorization_servers: [origin],
   });
   const metadata = await api.get("/.well-known/oauth-authorization-server");
@@ -909,4 +958,208 @@ test("OAuth requires approval, an allowed redirect, the right client and a fresh
   expect((await probe(next.access_token)).status()).toBe(405);
   expect((await exchange(refresh)).status()).toBe(400);
   expect((await probe(next.access_token)).status()).toBe(401);
+});
+
+test("shelf and append-only log permissions are independent, retry safe, and keep the planner private", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = new URL(baseURL!).origin;
+  const desk = await isolatedDesk(page, origin);
+  const { headers } = desk;
+  const { api, call, day, revoke } = operations(page, headers);
+  const clients: Client[] = [];
+  const workspace = async () =>
+    (await api.get("/api/desk", { headers })).json();
+  const original = sample();
+  await desk.save({
+    ...original,
+    extras: { ...emptyExtras, snapshots: [{ date, count: 4321 }] },
+  });
+  try {
+    const shelf = await connect(page, origin, "Elm", 43203, "read", [
+      "shelf:manage",
+    ]);
+    clients.push(shelf);
+    const logger = await connect(
+      page,
+      origin,
+      "Ash",
+      43204,
+      "direct",
+      [...extraPermissions],
+      ["money:log", "meals:log"],
+    );
+    clients.push(logger);
+    const before = await day(shelf);
+    const daySummary = (await call(shelf, "get_time_summary", { date }))
+      .structuredContent;
+    expect(daySummary).toMatchObject({
+      plannedMinutes: 690,
+      previousWeekMinutes: 0,
+    });
+    expect(JSON.stringify(daySummary)).not.toMatch(
+      /Plan 480|4321|shelf|meal|money/,
+    );
+    expect((await call(logger, "find_learning_items", {})).isError).toBe(true);
+    await expect(
+      call(shelf, "log_meal", {
+        requestId: randomUUID(),
+        title: "Example snack",
+      }),
+    ).rejects.toMatchObject({ code: 403 });
+    const save = {
+      requestId: randomUUID(),
+      title: "A short episode",
+      url: "https://example.org/episode",
+      kind: "Podcast",
+      context: "walk",
+      minutes: 15,
+    };
+    const saved = (await call(shelf, "save_learning_item", save))
+      .structuredContent as { item: { id: string; version: string } };
+    expect(saved.item).toMatchObject({ title: save.title, status: "Saved" });
+    expect(
+      (await call(shelf, "save_learning_item", save)).structuredContent,
+    ).toEqual(saved);
+    const find = async (minutes: number) =>
+      (await call(shelf, "find_learning_items", { minutes, context: "walk" }))
+        .structuredContent;
+    expect(await find(10)).toEqual({ items: [] });
+    expect(await find(20)).toEqual({ items: [saved.item] });
+    const edit = {
+      id: saved.item.id,
+      version: saved.item.version,
+      requestId: randomUUID(),
+      resume: "7:30",
+      status: "Continue",
+    };
+    expect(
+      (await call(shelf, "update_learning_item", edit)).structuredContent,
+    ).toMatchObject({ item: { status: "Continue", resume: "7:30" } });
+    expect(
+      (
+        await call(shelf, "update_learning_item", {
+          ...edit,
+          status: "Dropped",
+          requestId: randomUUID(),
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      (
+        await call(shelf, "save_learning_item", {
+          requestId: randomUUID(),
+          url: "javascript:alert(1)",
+        })
+      ).isError,
+    ).toBe(true);
+    const expense = {
+      requestId: randomUUID(),
+      date,
+      type: "Expense",
+      label: "Transit",
+      amount: 18.5,
+      note: "One ride",
+    };
+    const meal = {
+      requestId: randomUUID(),
+      date,
+      title: "Eggs",
+      meal: "Breakfast",
+      protein: 13.5,
+    };
+    const [logged, repeat, breakfast] = await Promise.all([
+      call(logger, "log_transaction", expense),
+      call(logger, "log_transaction", expense),
+      call(logger, "log_meal", meal),
+    ]);
+    expect(logged.structuredContent).toEqual({
+      logged: true,
+      date,
+      type: "Expense",
+      label: "Transit",
+      cents: 1850,
+    });
+    expect(repeat.structuredContent).toEqual(logged.structuredContent);
+    expect(breakfast.structuredContent).toEqual({
+      logged: true,
+      date,
+      title: "Eggs",
+      meal: "Breakfast",
+      protein: 13.5,
+    });
+    for (const invalid of [
+      { amount: -1 },
+      { amount: 1.345 },
+      { amount: 35 },
+      { account: "unexpected" },
+    ])
+      expect(
+        (await call(logger, "log_transaction", { ...expense, ...invalid }))
+          .isError,
+      ).toBe(true);
+    const after = await workspace();
+    expect(after.receipts).toBeUndefined();
+    expect(after.document.extras.money.entries).toHaveLength(1);
+    expect(after.document.extras.money.entries[0]).toMatchObject({
+      cents: 1850,
+      label: "Transit",
+      note: "One ride",
+    });
+    expect(after.document.extras.money.labels.Expense).toContain("Transit");
+    expect(after.document.data.logs).toHaveLength(2);
+    expect(after.document.data.logs[0]).toMatchObject({
+      title: "Eggs",
+      meal: "Breakfast",
+      protein: 13.5,
+    });
+    expect(after.document.extras.shelf).toHaveLength(1);
+    expect(after.document.data.items).toEqual(original.data.items);
+    expect((await day(shelf)).items).toEqual(before.items);
+    expect(
+      (await call(logger, "get_time_summary", { date })).structuredContent,
+    ).toEqual(daySummary);
+    // Owner saves preserve private receipts and their replay protection.
+    const manual = await api.put("/api/desk", {
+      headers,
+      data: { version: after.version, document: after.document },
+    });
+    expect(manual.status()).toBe(200);
+    expect((await call(logger, "log_meal", meal)).structuredContent).toEqual(
+      breakfast.structuredContent,
+    );
+    expect((await workspace()).document.data.logs).toHaveLength(2);
+    const { connections } = await (
+      await api.get("/api/connections", { headers })
+    ).json();
+    const elm = connections.find((row: { name: string }) => row.name === "Elm");
+    const update = (permissions: string[]) =>
+      api.post("/api/connections", {
+        headers,
+        data: { action: "access", id: elm.id, mode: "read", permissions },
+      });
+    expect((await update(["money:log"])).status()).toBe(400);
+    expect((await update([])).status()).toBe(200);
+    expect((await call(shelf, "find_learning_items", {})).isError).toBe(true);
+    await page.goto("/?live=1&connections=1");
+    const ash = page.getByRole("listitem").filter({ hasText: "Ash" });
+    const box = ash.getByRole("checkbox", { name: "Log meals" });
+    await expect(box).toBeChecked();
+    await box.uncheck();
+    await ash.getByRole("button", { name: "Save access" }).click();
+    await expect(page.getByText("Planner access updated.")).toBeVisible();
+    expect((await call(logger, "log_meal", meal)).isError).toBe(true);
+    expect(
+      (await call(logger, "log_transaction", expense)).structuredContent,
+    ).toEqual(logged.structuredContent);
+    await revoke("Ash");
+    await expect(
+      call(logger, "log_transaction", expense),
+    ).rejects.toMatchObject({ code: 401 });
+  } finally {
+    await Promise.allSettled(clients.map((c) => c.close()));
+    await desk.restore();
+    await revoke("Ash", "Elm");
+  }
 });

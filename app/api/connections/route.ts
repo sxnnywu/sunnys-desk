@@ -10,6 +10,7 @@ import {
 import { decide, invalid, jsonBody, review } from "../../../server/oauth";
 import { readDesk } from "../../../server/storage";
 import { findOpenWindows } from "../../../lib/plannerRead";
+import { validPermissions } from "../../../lib/extraPermissions";
 
 async function handle(req: Request) {
   if (!sameOrigin(req) || !(await authorized()))
@@ -27,11 +28,12 @@ async function handle(req: Request) {
           name: client.name,
           redirectUri: client.redirectUri,
           changes: client.changes,
+          available: client.available,
         },
       });
     }
     return reply({
-      connections: (await grants(origin)).here.map(publicConnection),
+      connections: (await grants(origin)).here.reverse().map(publicConnection),
     });
   }
   const body = (await jsonBody(req)) as {
@@ -39,8 +41,12 @@ async function handle(req: Request) {
     id?: string;
     request?: string;
     mode?: unknown;
+    permissions?: unknown;
   } | null;
   const mode = body?.mode;
+  const permissions = body?.permissions;
+  if (permissions !== undefined && !validPermissions(permissions))
+    return invalid();
   if (
     mode !== undefined &&
     mode !== "read" &&
@@ -51,8 +57,14 @@ async function handle(req: Request) {
   if (body?.action === "access" && typeof body.id === "string" && mode) {
     const list = await grants(origin);
     const grant = list.here.find((g) => g.id === body.id);
-    if (!grant?.active || !grant.changes) return invalid("invalid_scope");
+    if (
+      !grant?.active ||
+      (!grant.changes && (mode !== "read" || !grant.available?.length)) ||
+      permissions?.some((p) => !grant.available?.includes(p))
+    )
+      return invalid("invalid_scope");
     grant.mode = mode;
+    if (permissions) grant.permissions = permissions;
     await save(list, list.all);
     return reply({ ok: true });
   }
@@ -73,7 +85,13 @@ async function handle(req: Request) {
     (body?.action === "allow" || body?.action === "deny") &&
     typeof body.request === "string"
   )
-    return decide(origin, body.request, body.action === "allow", mode);
+    return decide(
+      origin,
+      body.request,
+      body.action === "allow",
+      mode,
+      permissions,
+    );
   return invalid();
 }
 const endpoint = (request: Request) => handle(request).catch(unavailable);

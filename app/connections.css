@@ -118,3 +118,44 @@
     }
   }
 }
+.mc-extra {
+  display: grid;
+  min-width: 0;
+  border: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  gap: 2px;
+}
+.mc-extra legend {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 580;
+  margin-bottom: 4px;
+}
+.mc-extra label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: var(--button-radius);
+  cursor: pointer;
+  padding: 7px 8px;
+  transition: background-color var(--motion-enter) var(--motion-ease);
+}
+.mc-extra label:hover,
+.mc-extra label:has(input:checked) {
+  background: var(--soft);
+}
+.mc-extra input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.mc-extra span {
+  font-weight: 550;
+}
+.mc-extra small {
+  font-weight: 400;
+  line-height: 1.4;
+}

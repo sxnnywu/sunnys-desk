@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleHelp,
   Footprints,
@@ -15,6 +16,8 @@ import {
   Pencil,
   Play,
   Plus,
+  SlidersHorizontal,
+  Sparkles,
   Utensils,
   StickyNote,
   Trash2,
@@ -31,6 +34,17 @@ import {
   type Item,
 } from "../lib/planner";
 import { meals, type Activity } from "../lib/logs";
+import {
+  defaultMoney,
+  emptyExtras,
+  type ExtrasData,
+  type Flow,
+  type MoneyData,
+  type Reading,
+  type Transaction,
+} from "../lib/extrasData";
+import { safeShelfUrl, shelfTitle, suggestLearningItems } from "../lib/shelf";
+export { emptyExtras, type ExtrasData } from "../lib/extrasData";
 import { PlannerInsights } from "./PlannerInsights";
 import { Presence } from "./Presence";
 import { RowMotion } from "./RowMotion";
@@ -42,18 +56,6 @@ type LogActions = {
   log: (entry: Activity) => void;
   removeLog: (id: string) => void;
 };
-export type ExtrasData = {
-  shelf: Reading[];
-  money: MoneyData;
-  snapshots: { date: string; count: number }[];
-  logView: (typeof logViews)[number];
-};
-export const emptyExtras: ExtrasData = {
-  shelf: [],
-  money: { entries: [], labels: { Expense: [], Income: [] } },
-  snapshots: [],
-  logView: "Money",
-};
 type ExtraStore = {
   live: boolean;
   extras?: ExtrasData;
@@ -63,6 +65,7 @@ type Props = LogActions &
   ExtraStore & {
     page: "Shelf" | "Logs" | "Insights";
     items: Item[];
+    categories: string[];
   };
 
 const shortDate = (date: string) =>
@@ -103,7 +106,7 @@ function useExtra<K extends keyof ExtrasData>(
   }, [storageKey, live]);
   function save(next: ExtrasData[K]) {
     if (live) {
-      saveExtras({ ...extras, [key]: next });
+      saveExtras({ ...emptyExtras, ...extras, [key]: next });
       return;
     }
     window.dispatchEvent(new CustomEvent(storageKey, { detail: next }));
@@ -261,14 +264,6 @@ const media = {
   Link: Link2,
   Note: StickyNote,
 };
-type Reading = {
-  id: string;
-  title: string;
-  kind: keyof typeof media;
-  status: "Continue" | "Saved" | "Finished" | "Dropped";
-  resume?: string;
-  note?: string;
-};
 const starters: Reading[] = [
   {
     id: "book",
@@ -296,7 +291,8 @@ const starters: Reading[] = [
     title: "A brief history of colour",
     kind: "Podcast",
     status: "Saved",
-    resume: "For my next walk",
+    context: "On a walk",
+    minutes: 18,
   },
   {
     id: "book2",
@@ -310,8 +306,38 @@ const starters: Reading[] = [
     title: "How film scores tell a story",
     kind: "Video",
     status: "Saved",
+    context: "At my desk",
+    minutes: 12,
   },
 ];
+
+function readingDraft(text: string): Reading {
+  const url = safeShelfUrl(text);
+  return {
+    id: "",
+    title: shelfTitle(url ? undefined : text, url),
+    url,
+    kind: url ? "Link" : text.endsWith("?") ? "Question" : "Note",
+    status: "Saved",
+  };
+}
+
+function ShelfLink({ item }: { item: Reading }) {
+  // Older entries stored a pasted link in their title.
+  const url = safeShelfUrl(item.url ?? item.title);
+  return url ? (
+    <a
+      className="ex-link"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={"Open link for " + item.title}
+      title={url}
+    >
+      Open <ArrowUpRight size={15} />
+    </a>
+  ) : null;
+}
 
 function EditReading({
   entry,
@@ -323,7 +349,12 @@ function EditReading({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, set] = useState(entry);
+  const [draft, set] = useState(() => {
+    const url = !entry.url && safeShelfUrl(entry.title);
+    return url ? { ...entry, title: shelfTitle(undefined, url), url } : entry;
+  });
+  const [error, setError] = useState("");
+  const editing = !!entry.id;
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -336,13 +367,31 @@ function EditReading({
     >
       <form
         className="ex-form"
+        data-unsaved="true"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.title.trim()) save({ ...draft, title: draft.title.trim() });
+          const url = safeShelfUrl(draft.url);
+          if (draft.url?.trim() && !url) {
+            setError("Use a full http or https link without sign-in details.");
+            return;
+          }
+          const title = shelfTitle(draft.title, url);
+          if (!title) {
+            setError("Add a title or a link.");
+            return;
+          }
+          save({
+            ...draft,
+            title,
+            url,
+            context: draft.context?.trim() || undefined,
+            resume: draft.resume?.trim() || undefined,
+            note: draft.note?.trim() || undefined,
+          });
         }}
       >
         <div className="ex-between">
-          <h2>Shelf item</h2>
+          <h2>{editing ? "Shelf item" : "Add to shelf"}</h2>
           <button
             className="ex-close"
             type="button"
@@ -353,18 +402,34 @@ function EditReading({
           </button>
         </div>
         <label>
-          Title or link
+          Title
           <input
-            required
+            placeholder="Title or idea"
+            maxLength={240}
             value={draft.title}
-            onChange={(e) => set({ ...draft, title: e.target.value })}
+            onChange={(e) => {
+              setError("");
+              set({ ...draft, title: e.target.value });
+            }}
           />
         </label>
-        {/^https?:\/\//i.test(draft.title) && (
-          <a href={draft.title} target="_blank" rel="noreferrer">
-            Open link ↗
-          </a>
-        )}
+        <div className="ex-url">
+          <label>
+            Link
+            <input
+              type="url"
+              placeholder="https://…"
+              maxLength={2048}
+              value={draft.url ?? ""}
+              onChange={(e) => {
+                setError("");
+                set({ ...draft, url: e.target.value });
+              }}
+            />
+          </label>
+          <ShelfLink item={draft} />
+        </div>
+        {error && <p role="alert">{error}</p>}
         <div className="ex-grid">
           <label>
             Format
@@ -393,9 +458,39 @@ function EditReading({
             </select>
           </label>
         </div>
+        <div className="ex-grid ex-metadata">
+          <label>
+            Minutes
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              step={1}
+              inputMode="numeric"
+              placeholder="Optional"
+              value={draft.minutes ?? ""}
+              onChange={(e) =>
+                set({
+                  ...draft,
+                  minutes: e.target.value ? Number(e.target.value) : undefined,
+                })
+              }
+            />
+          </label>
+          <label>
+            Context
+            <input
+              placeholder="On a walk, at my desk…"
+              value={draft.context ?? ""}
+              maxLength={80}
+              onChange={(e) => set({ ...draft, context: e.target.value })}
+            />
+          </label>
+        </div>
         <label>
           Where to pick up
           <input
+            maxLength={240}
             value={draft.resume || ""}
             placeholder="Chapter, timestamp or next step"
             onChange={(e) => set({ ...draft, resume: e.target.value })}
@@ -404,14 +499,15 @@ function EditReading({
         <label>
           Takeaway
           <textarea
-            rows={3}
+            rows={2}
+            maxLength={2000}
             value={draft.note || ""}
             placeholder="What changed my mind?"
             onChange={(e) => set({ ...draft, note: e.target.value })}
           />
         </label>
-        <Save editing cancel={close}>
-          Save
+        <Save editing={editing} cancel={close}>
+          Save item
         </Save>
       </form>
     </dialog>
@@ -422,13 +518,58 @@ function Shelf(store: ExtraStore) {
   const [entries, write] = useExtra(store, "shelf");
   const [draft, setDraft] = useState<Reading>();
   const [title, setTitle] = useState("");
+  const [error, setError] = useState("");
+  const [finding, setFinding] = useState(false);
+  const [minutes, setMinutes] = useState("20");
+  const [context, setContext] = useState("");
   const [tab, setTab] = useState<"Saved" | "Finished" | "Dropped">("Saved");
   const reading = entries.filter((a) => a.status === "Continue");
   const rest = entries.filter((a) => a.status === tab);
+  const validMinutes =
+    !minutes ||
+    (Number(minutes) >= 1 &&
+      Number(minutes) <= 1440 &&
+      Number.isInteger(Number(minutes)));
+  const cards = finding
+    ? validMinutes
+      ? suggestLearningItems(entries, {
+          minutes: minutes ? Number(minutes) : undefined,
+          context: context.trim() || undefined,
+        })
+      : []
+    : reading;
   function update(next: Reading) {
-    write(entries.map((r) => (r.id === next.id ? next : r)));
+    const item = {
+      ...next,
+      id: next.id || newId(),
+      finishedOn:
+        next.status === "Finished" ? (next.finishedOn ?? TODAY) : undefined,
+    };
+    if (!next.id) {
+      write([item, ...entries]);
+      setTitle("");
+      setError("");
+    } else write(entries.map((r) => (r.id === next.id ? item : r)));
     if (next.status !== "Continue") setTab(next.status);
+    setFinding(false);
     setDraft(undefined);
+  }
+  function capture(details: boolean) {
+    const text = title.trim();
+    const next = readingDraft(text);
+    if (
+      !next.url &&
+      /^(?:https?:|javascript:|file:|data:|[a-z]+:\/\/)/i.test(text)
+    ) {
+      setError("Use an http or https link without sign-in details.");
+      return;
+    }
+    if (next.title.length > 240) {
+      setError("Choose a title of 240 characters or less.");
+      return;
+    }
+    if (details) setDraft(next);
+    else if (text) update(next);
   }
   return (
     <>
@@ -444,35 +585,40 @@ function Shelf(store: ExtraStore) {
         }
       >
         <form
-          className="ex-capture"
+          className="ex-shelf-entry"
+          data-unsaved={!!title || undefined}
           onSubmit={(e) => {
             e.preventDefault();
-            const text = title.trim();
-            if (!text) return;
-            const kind = /^https?:\/\//i.test(text)
-              ? "Link"
-              : text.endsWith("?")
-                ? "Question"
-                : "Note";
-            write([
-              { id: newId(), title: text, kind, status: "Saved" },
-              ...entries,
-            ]);
-            setTitle("");
-            setTab("Saved");
+            capture(false);
           }}
         >
-          <input
-            aria-label="Title, link or idea"
-            placeholder="Save a title, link or idea…"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-          />
-          <button className="ex-btn" type="submit">
-            <Plus size={17} />
-            Save
-          </button>
+          <div className="ex-capture">
+            <input
+              aria-label="Title, link or idea"
+              placeholder="Save a title, link or idea…"
+              value={title}
+              maxLength={2048}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setError("");
+              }}
+              required
+            />
+            <button
+              className="ex-ghost"
+              title="Add details"
+              aria-label="Add details"
+              type="button"
+              onClick={() => capture(true)}
+            >
+              <SlidersHorizontal size={17} />
+            </button>
+            <button className="ex-btn" type="submit">
+              <Plus size={17} />
+              Save
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
         </form>
       </Heading>
       {!entries.length ? (
@@ -483,14 +629,59 @@ function Shelf(store: ExtraStore) {
         </div>
       ) : (
         <>
-          <h2>Continue</h2>
+          <div className="ex-between">
+            <h2>{finding ? "Ideas for now" : "Continue"}</h2>
+            <button
+              className="ex-text ex-find"
+              aria-expanded={finding}
+              onClick={() => setFinding(!finding)}
+            >
+              {finding ? (
+                <>
+                  <X size={15} /> Leave open
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} /> Find a fit
+                </>
+              )}
+            </button>
+          </div>
+          <RowMotion className="ex-discover" watch={[finding]} resize>
+            {finding && (
+              <div className="ex-grid ex-form ex-metadata">
+                <label>
+                  Minutes free
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder="Any"
+                    value={minutes}
+                    onChange={(e) => setMinutes(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Context
+                  <input
+                    placeholder="On a walk, phone-free…"
+                    value={context}
+                    maxLength={80}
+                    onChange={(e) => setContext(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+          </RowMotion>
           <RowMotion
             className="ex-shelf"
-            watch={[entries]}
+            watch={[entries, finding, minutes, context]}
             selector=".ex-book"
             resize
           >
-            {reading.map((r, i) => {
+            {cards.map((r, i) => {
               const Icon = media[r.kind];
               return (
                 <article className="ex-paper ex-book" key={r.id}>
@@ -499,28 +690,54 @@ function Shelf(store: ExtraStore) {
                       <Icon strokeWidth={1.5} size={30} />
                     </span>
                     <span>
-                      <small>{r.kind}</small>
+                      <small>
+                        {r.kind}
+                        {r.minutes
+                          ? " · " + duration(r.minutes)
+                          : finding
+                            ? " · No estimate"
+                            : ""}
+                      </small>
                       <strong>{r.title}</strong>
-                      <span>{r.resume}</span>
+                      {(r.context || r.resume) && (
+                        <span>
+                          {[r.context, r.resume].filter(Boolean).join(" · ")}
+                        </span>
+                      )}
                     </span>
                   </button>
                   <div className="ex-between">
                     <button onClick={() => setDraft(r)}>
                       <Pencil size={14} />
-                      Update
+                      {r.status === "Saved" ? "Edit" : "Update"}
                     </button>
-                    <button
-                      onClick={() => update({ ...r, status: "Finished" })}
-                    >
-                      <Check size={16} />
-                      Finish
-                    </button>
+                    <ShelfLink item={r} />
+                    {r.status === "Saved" ? (
+                      <button
+                        onClick={() => update({ ...r, status: "Continue" })}
+                      >
+                        <Play size={15} /> Start
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => update({ ...r, status: "Finished" })}
+                      >
+                        <Check size={16} />
+                        Finish
+                      </button>
+                    )}
                   </div>
                 </article>
               );
             })}
-            {!reading.length && (
-              <p>Choose something below when you’re ready.</p>
+            {!cards.length && (
+              <p role="status">
+                {!finding
+                  ? "Choose something below when you’re ready."
+                  : !validMinutes
+                    ? "Enter 1 to 1,440 minutes."
+                    : "Nothing fits yet. Try another context or leave this time open."}
+              </p>
             )}
           </RowMotion>
           <RowMotion
@@ -545,10 +762,17 @@ function Shelf(store: ExtraStore) {
                       <b>{r.title}</b>
                       <small>
                         {r.kind}
+                        {r.minutes && " · " + duration(r.minutes)}
+                        {r.context && " · " + r.context}
                         {r.resume && " · " + r.resume}
+                        {r.finishedOn && " · Finished " + dayName(r.finishedOn)}
                       </small>
+                      {r.status === "Finished" && r.note && (
+                        <small className="ex-note">{r.note}</small>
+                      )}
                     </span>
                   </button>
+                  <ShelfLink item={r} />
                   <button
                     className="ex-text"
                     onClick={() => update({ ...r, status: "Continue" })}
@@ -561,30 +785,21 @@ function Shelf(store: ExtraStore) {
             })}
             {!rest.length && <p>Nothing here yet.</p>}
           </RowMotion>
-          <Presence>
-            {draft && (
-              <EditReading
-                entry={draft}
-                save={update}
-                close={() => setDraft(undefined)}
-              />
-            )}
-          </Presence>
         </>
       )}
+      <Presence>
+        {draft && (
+          <EditReading
+            entry={draft}
+            save={update}
+            close={() => setDraft(undefined)}
+          />
+        )}
+      </Presence>
     </>
   );
 }
 
-type Flow = "Expense" | "Income";
-type Transaction = {
-  id: string;
-  date: string;
-  type: Flow;
-  cents: number;
-  label: string;
-};
-type MoneyData = { entries: Transaction[]; labels: Record<Flow, string[]> };
 const exampleMoney: MoneyData = {
   entries: [
     {
@@ -609,10 +824,7 @@ const exampleMoney: MoneyData = {
       cents: 48000,
     },
   ],
-  labels: {
-    Expense: ["Groceries", "Eating out", "Clothes", "Rent", "Other"],
-    Income: ["Internship", "Content", "Other"],
-  },
+  labels: defaultMoney.labels,
 };
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -624,8 +836,13 @@ function Money(store: ExtraStore & QuickMoney) {
   const [editing, setEditing] = useState("");
   const [type, setType] = useState<Flow>("Expense");
   const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
   const [selected, select] = useState<string>();
-  const category = selected ?? data.labels[type][0] ?? "";
+  // Older live desks started with empty arrays. Keep any custom labels.
+  const choices = data.labels[type].length
+    ? data.labels[type]
+    : defaultMoney.labels[type];
+  const category = selected ?? choices[0];
   const [custom, setCustom] = useState("");
   const [date, setDate] = useState(TODAY);
   const [previous, setPrevious] = useState<{
@@ -639,6 +856,7 @@ function Money(store: ExtraStore & QuickMoney) {
   function reset() {
     setEditing("");
     setAmount("");
+    setNote("");
     setDate(TODAY);
     setCustom("");
     select(undefined);
@@ -647,6 +865,7 @@ function Money(store: ExtraStore & QuickMoney) {
     setEditing(entry.id);
     setDate(entry.date);
     setAmount((entry.cents / 100).toFixed(2));
+    setNote(entry.note ?? "");
     setType(entry.type);
     select(entry.label);
     setCustom("");
@@ -655,28 +874,40 @@ function Money(store: ExtraStore & QuickMoney) {
   const form = (
     <form
       className={store.onMoneyAdded ? "ex-form" : "ex-paper ex-form"}
+      data-unsaved={
+        !!(
+          editing ||
+          amount ||
+          note ||
+          custom ||
+          selected != null ||
+          date !== TODAY
+        ) || undefined
+      }
       onSubmit={(e) => {
         e.preventDefault();
         const name = category || custom.trim();
         const cents = Math.round(Number(amount) * 100);
         if (!name || cents <= 0 || !Number.isSafeInteger(cents)) return;
-        const existing = data.labels[type].find(
+        const existing = choices.find(
           (l) => l.toLowerCase() === name.toLowerCase(),
         );
-        const labels = existing
-          ? data.labels
-          : { ...data.labels, [type]: [...data.labels[type], name] };
+        const labels = {
+          ...data.labels,
+          [type]: existing ? choices : [...choices, name],
+        };
         const entry = {
           id: editing || newId(),
           date,
           cents,
           type,
           label: existing || name,
+          note: note.trim() || undefined,
         };
         const entries = editing
           ? data.entries.map((a) => (a.id === editing ? entry : a))
           : [entry, ...data.entries];
-        const applied = { entries, labels };
+        const applied = { ...data, entries, labels };
         const message = type + (editing ? " updated" : " added");
         setPrevious({ data, applied, message });
         save(applied);
@@ -715,17 +946,18 @@ function Money(store: ExtraStore & QuickMoney) {
           onChange={(e) => setAmount(e.target.value)}
         />
       </label>
-      {!!data.labels[type].length && (
-        <label key={field} className="ex-changing">
-          {field}
-          <select value={category} onChange={(e) => select(e.target.value)}>
-            {data.labels[type].map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-            <option value="">+ New {field.toLowerCase()}</option>
-          </select>
-        </label>
-      )}
+      <label key={field} className="ex-changing">
+        {field}
+        <select value={category} onChange={(e) => select(e.target.value)}>
+          {choices.map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+          {category && !choices.includes(category) && (
+            <option>{category}</option>
+          )}
+          <option value="">+ New {field.toLowerCase()}</option>
+        </select>
+      </label>
       {!category && (
         <label className="ex-changing">
           New {field.toLowerCase()}
@@ -739,6 +971,17 @@ function Money(store: ExtraStore & QuickMoney) {
         </label>
       )}
       <DateField value={date} change={setDate} />
+      <label>
+        Note (optional)
+        <input
+          value={note}
+          maxLength={240}
+          placeholder={
+            type === "Expense" ? "What was it for?" : "Where did it come from?"
+          }
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
       <Save editing={!!editing} cancel={reset}>
         Add {type.toLowerCase()}
       </Save>
@@ -790,6 +1033,9 @@ function Money(store: ExtraStore & QuickMoney) {
                   <small>
                     {dayName(entry.date)} · {entry.type}
                   </small>
+                  {entry.note && (
+                    <small className="ex-note">{entry.note}</small>
+                  )}
                 </span>
               </button>
               <b className="ex-price">
@@ -845,6 +1091,21 @@ export function QuickLog(
 
 type Journal = { view: "Meals" | "Activity" };
 
+const nutrients = [
+  ["calories", "Calories", "kcal"],
+  ["protein", "Protein (g)", "g protein"],
+  ["carbs", "Carbs (g)", "g carbs"],
+  ["fat", "Fat (g)", "g fat"],
+] as const;
+type Nutrition = Pick<Activity, (typeof nutrients)[number][0]>;
+function nutrientSummary(values: Nutrition) {
+  return nutrients
+    .flatMap(([key, , unit]) =>
+      values[key] == null ? [] : [values[key] + " " + unit],
+    )
+    .join(" · ");
+}
+
 function EntryForm({
   view,
   log,
@@ -858,9 +1119,28 @@ function EntryForm({
   const [date, setDate] = useState(editing?.date ?? TODAY);
   const [meal, setMeal] = useState(editing?.meal ?? "Meal");
   const [note, setNote] = useState(editing?.note ?? "");
+  const [nutrition, setNutrition] = useState<Nutrition>({
+    calories: editing?.calories,
+    protein: editing?.protein,
+    carbs: editing?.carbs,
+    fat: editing?.fat,
+  });
+  const summary = nutrientSummary(nutrition);
+  const [expanded, expand] = useState(!!summary);
+  const fields = useRef<HTMLDivElement>(null);
   return (
     <form
       className={cancel ? "ex-paper ex-form" : "ex-form"}
+      data-unsaved={
+        !!(
+          editing ||
+          title ||
+          note ||
+          summary ||
+          date !== TODAY ||
+          meal !== "Meal"
+        ) || undefined
+      }
       onSubmit={(e) => {
         e.preventDefault();
         if (!title.trim()) return;
@@ -871,6 +1151,7 @@ function EntryForm({
           date,
           meal: isMeal ? meal : undefined,
           note: note.trim() || undefined,
+          ...(isMeal && nutrition),
         });
       }}
     >
@@ -886,6 +1167,7 @@ function EntryForm({
           autoFocus={!!editing || !cancel}
           required
           pattern=".*\S.*"
+          maxLength={240}
           value={title}
           placeholder={isMeal ? "What did you eat?" : "What did you do?"}
           onChange={(e) => setTitle(e.target.value)}
@@ -911,10 +1193,63 @@ function EntryForm({
         Notes (optional)
         <textarea
           rows={2}
+          maxLength={2000}
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
       </label>
+      {isMeal && (
+        <RowMotion className="ex-nutrition" watch={[expanded]} resize>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => {
+              if (expanded) {
+                const invalid =
+                  fields.current?.querySelector<HTMLInputElement>(
+                    "input:invalid",
+                  );
+                if (invalid) {
+                  invalid.reportValidity();
+                  return;
+                }
+              }
+              expand(!expanded);
+            }}
+          >
+            Nutrition (optional)
+            <ChevronDown size={16} />
+          </button>
+          {expanded ? (
+            <div ref={fields} className="ex-grid ex-changing">
+              {nutrients.map(([key, name]) => (
+                <label key={key}>
+                  {name}
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max={key === "calories" ? 100000 : 10000}
+                    step={0.1}
+                    value={nutrition[key] ?? ""}
+                    placeholder="—"
+                    onChange={(e) =>
+                      setNutrition({
+                        ...nutrition,
+                        [key]: e.target.value
+                          ? Number(e.target.value)
+                          : undefined,
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          ) : (
+            summary && <small>{summary}</small>
+          )}
+        </RowMotion>
+      )}
       <Save editing={!!editing} cancel={() => cancel?.()}>
         Log {noun}
       </Save>
@@ -977,6 +1312,9 @@ function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
                   {entry.start != null && " · " + time(entry.start)}
                   {entry.minutes != null && " · " + duration(entry.minutes)}
                 </small>
+                {isMeal && nutrientSummary(entry) && (
+                  <small>{nutrientSummary(entry)}</small>
+                )}
                 {entry.note && <small className="ex-note">{entry.note}</small>}
               </span>
             </button>
@@ -1028,14 +1366,22 @@ function Logs(props: Props) {
 const demoExtras: ExtrasData = {
   shelf: starters,
   money: exampleMoney,
+  goals: [],
   logView: "Money",
   snapshots: [722, 743, 774, 802, 816].map((count, i) => ({
     date: addDays(DEMO_TODAY, (i - 4) * 7),
     count,
   })),
 };
-function Followers(store: ExtraStore) {
-  const [history, save] = useExtra(store, "snapshots");
+function Followers({
+  live,
+  history,
+  save,
+}: {
+  live: boolean;
+  history: ExtrasData["snapshots"];
+  save: (next: ExtrasData["snapshots"]) => void;
+}) {
   const recent = history.slice(-5);
   const latest = recent.at(-1);
   const [count, setCount] = useState("");
@@ -1045,7 +1391,7 @@ function Followers(store: ExtraStore) {
     <section className="ex-paper ex-stats">
       <h2>X followers</h2>
       <p>
-        {store.live
+        {live
           ? latest
             ? "Most recent counts"
             : "Enter today’s count to start a history."
@@ -1064,6 +1410,7 @@ function Followers(store: ExtraStore) {
       )}
       <form
         className="ex-capture"
+        data-unsaved={!!count || undefined}
         onSubmit={(e) => {
           e.preventDefault();
           save(
@@ -1110,13 +1457,25 @@ function Followers(store: ExtraStore) {
 }
 
 function Insights(props: Props) {
+  const [money] = useExtra(props, "money");
+  const [shelf] = useExtra(props, "shelf");
+  const [snapshots, saveSnapshots] = useExtra(props, "snapshots");
+  const [goals, saveGoals] = useExtra(props, "goals");
   return (
     <>
       <Heading title="Insights" />
-      <div className="ex-breakdown">
-        <PlannerInsights items={props.items} />
-        <Followers {...props} />
-      </div>
+      <PlannerInsights
+        items={props.items}
+        categories={props.categories}
+        logs={props.logs}
+        money={money}
+        shelf={shelf}
+        snapshots={snapshots}
+        goals={goals}
+        saveGoals={saveGoals}
+      >
+        <Followers live={props.live} history={snapshots} save={saveSnapshots} />
+      </PlannerInsights>
     </>
   );
 }

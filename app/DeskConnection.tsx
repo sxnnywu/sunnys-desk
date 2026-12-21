@@ -223,6 +223,13 @@ export function useDeskSync<T>(
       working.current = false;
     }
   }
+  // A live shelf or logging form may have local fields the desk has not
+  // received yet. Never replace its backing record during a remote refresh.
+  function editingExtras() {
+    return !!document.querySelector(
+      '.ex-page [data-unsaved="true"], .ex-page dialog[open]',
+    );
+  }
   async function refresh() {
     if (
       !connection ||
@@ -230,6 +237,7 @@ export function useDeskSync<T>(
       working.current ||
       paused.current ||
       latest.current.busy ||
+      editingExtras() ||
       JSON.stringify(latest.current.current) !== saved.current
     )
       return;
@@ -243,6 +251,7 @@ export function useDeskSync<T>(
       if (
         base !== version.current ||
         latest.current.busy ||
+        editingExtras() ||
         working.current ||
         JSON.stringify(latest.current.current) !== saved.current
       )

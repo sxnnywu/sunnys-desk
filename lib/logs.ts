@@ -16,6 +16,10 @@ export type Activity = {
   title: string;
   meal?: (typeof meals)[number];
   note?: string;
+  calories?: number;
+  protein?: number;
+  carbs?: number;
+  fat?: number;
   // Retain details from entries saved before time moved to the planner.
   start?: number;
   minutes?: number;

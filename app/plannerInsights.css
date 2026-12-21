@@ -1,42 +1,85 @@
-.planner-time {
+.ins-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(350px, 1fr);
+  align-items: start;
+  gap: 20px;
   font-variant-numeric: tabular-nums;
-  align-self: start;
 }
-.planner-time-head {
+.ins-layout > div {
+  display: grid;
+  gap: inherit;
+  min-width: 0;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ins-head {
   flex-wrap: wrap;
 }
-.planner-time-head .ex-switch button {
+.ins-head .ex-switch button {
   min-height: 30px;
   padding-inline: 10px;
   font-size: 13px;
 }
-.planner-time-data {
-  margin-top: 24px;
+.planner-time {
+  container: plannerTime / inline-size;
 }
 .planner-time-total {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 5px 12px;
+  gap: 5px 10px;
   font-size: 14px;
   color: var(--muted);
+  margin: 23px 0 14px;
 }
 .planner-time-total strong {
-  font: 500 clamp(32px, 3cqi, 40px) / 1.1 var(--display);
+  font: 500 clamp(32px, 6cqi, 40px) / 1.1 var(--display);
   letter-spacing: -0.04em;
   color: var(--ink);
 }
-.planner-time-bar {
-  display: flex;
-  height: 14px;
-  gap: 2px;
-  border-radius: 5px;
-  overflow: hidden;
-  margin: 16px 0 12px;
+.planner-time-total small {
+  margin-left: auto;
 }
-.planner-time-bar span,
-.planner-time li::before {
-  background: var(--edge, var(--accent));
+.ins-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.ins-days button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 166px;
+  padding: 10px 0;
+  font-size: 13px;
+  border-radius: var(--ex-control);
+}
+.ins-days button:hover {
+  background: var(--bg);
+}
+.ins-days button[aria-pressed="true"] {
+  background: var(--soft);
+}
+.ins-days small {
+  font-size: 12px;
+  letter-spacing: -0.02em;
+}
+.ins-stack {
+  width: min(65%, 37px);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  margin-bottom: 9px;
+  border-radius: 5px 5px 2px 2px;
+  overflow: hidden;
+}
+.ins-stack:empty {
+  background: var(--line);
+}
+.ins-stack span {
+  background: color-mix(in srgb, var(--edge, var(--accent)) 83%, var(--paper));
 }
 .planner-time li {
   display: grid;
@@ -46,7 +89,8 @@
   font-size: 14px;
   padding-block: 10px;
 }
-.planner-time li + li {
+.planner-time li + li,
+.ins-goal + .ins-goal {
   border-top: 1px solid var(--line);
 }
 .planner-time li::before {
@@ -54,8 +98,9 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
+  background: var(--edge, var(--accent));
 }
-.planner-time li b {
+.ins-layout b {
   overflow-wrap: anywhere;
 }
 .planner-time li span,
@@ -63,18 +108,127 @@
   text-align: right;
   display: block;
 }
-.planner-time-data > p {
+.planner-time-data > p,
+.ins-money p {
   font-size: 13px;
+}
+.ins-goal {
+  padding: 11px 0;
+}
+.ins-goal:last-child {
+  padding-bottom: 0;
+}
+.ins-goal .ex-between {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.ins-progress {
+  font-size: 13px;
+}
+.ins-goal > small {
+  font-size: 12px;
+}
+.ins-track {
+  border-radius: 8px;
+  height: 6px;
+  background: var(--rule, var(--line));
+  margin: 7px 0 3px;
+  overflow: hidden;
+}
+.ins-track span {
+  display: block;
+  height: 100%;
+  background: var(--edge, var(--accent));
+  border-radius: inherit;
+}
+.ins-track[data-over="true"] span {
+  background: var(--alert);
+}
+.ins-totals,
+.ins-meals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 16px 0 8px;
+}
+.ins-totals b,
+.ins-meals dd {
+  display: block;
+  letter-spacing: -0.035em;
+  font-size: clamp(18px, 1.8cqi, 22px);
+  overflow-wrap: anywhere;
+}
+.ins-money ul {
+  margin-top: 20px;
+}
+.ins-money li + li {
+  margin-top: 13px;
+}
+.ins-money .ex-between {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.ins-money .ins-track span {
+  background: var(--social-edge);
+}
+.ins-meals dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ins-meals {
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  margin-bottom: 16px;
+}
+@container plannerTime (width < 435px) {
+  .ins-days {
+    gap: 1px;
+  }
+  .ins-days button {
+    font-size: 12px;
+    min-height: 146px;
+  }
+  .ins-days small {
+    display: none;
+  }
+  .planner-time-total small {
+    margin-left: 0;
+    width: 100%;
+  }
+  .ins-head .ex-switch button {
+    padding-inline: 6px;
+  }
+  .ins-head .ex-switch {
+    width: 100%;
+  }
+}
+@container desk (width < 875px) {
+  .ins-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .planner-time-total strong,
-  .planner-time-head p,
-  .planner-time-data > p {
-    animation: planner-time-in 150ms var(--motion-ease, ease-out);
+  .ins-head p,
+  .planner-time-data > p,
+  .ins-totals,
+  .ins-goals p {
+    animation: planner-time-in 160ms var(--motion-ease);
   }
-  .planner-time-bar {
-    animation: planner-time-bar-in 210ms var(--motion-ease, ease-out);
-    transform-origin: left;
+  .ins-stack {
+    transform-origin: bottom;
+    transition: height 210ms var(--motion-ease);
+    animation: ins-grow 240ms var(--motion-ease);
+  }
+  .ins-track span {
+    transition:
+      width 210ms var(--motion-ease),
+      background-color 160ms ease;
+  }
+  @starting-style {
+    .ins-track span {
+      width: 0 !important;
+    }
   }
   @keyframes planner-time-in {
     from {
@@ -82,10 +236,10 @@
       transform: translateY(2px);
     }
   }
-  @keyframes planner-time-bar-in {
+  @keyframes ins-grow {
     from {
-      opacity: 0.35;
-      transform: scaleX(0.9);
+      opacity: 0.5;
+      transform: scaleY(0.8);
     }
   }
 }

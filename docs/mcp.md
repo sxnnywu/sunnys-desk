@@ -1,4 +1,4 @@
-# Use the planner with MCP
+# Use Sunny’s Desk with MCP
 
 Ask “What’s left today?”, “Suggest a new time for reading before my call” or “Add a task to buy stamps on Friday.” The server uses the same week, exceptions, automatic ends, protected routines and flexible reservations as the planner.
 
@@ -26,7 +26,17 @@ Fixed events, repeats, flexible reservations, conflicts, deletions, reopening a 
 
 Access starts off. An approval grants one client access to **any date** for up to 30 days. The `planner:read` scope includes titles, categories, planned times, status, deadlines, routines and availability. Text in a title is visible to that client. Separate notes, source metadata, logs, money, shelf entries, follower history, backups and credentials are excluded.
 
-Older credentials remain read only. Reconnect with both `planner:read` and `planner:changes` to see the access selector on the consent screen. It defaults to **Read only**. For a connection with both scopes you can change the setting later in **Connections**. A client registered with only the old read scope may need a fresh registration. Refreshing an old token cannot add access.
+The planner defaults to **Read only**. Request `planner:changes` alongside `planner:read` to see the other planner settings. Three optional permissions start unchecked and work independently of the planner setting.
+
+| Permission | Scope | What it allows |
+| --- | --- | --- |
+| Learning shelf | `shelf:manage` | Search items including notes, save links and ideas, and update progress or status |
+| Log money | `money:log` | Append one expense or income record in dollars |
+| Log meals | `meals:log` | Append one meal or drink with optional nutrition details |
+
+These actions save immediately when enabled. The logging tools cannot retrieve, edit or delete prior entries. They cannot move money. Correct entries in **Logs**. Planner notes, goals and follower counts stay private.
+
+Change the selected permissions later in **Connections**. Older credentials keep their original access. Reconnect for missing scopes. A client registered with fewer scopes may need a fresh registration. Refreshing an old token cannot add access.
 
 Use **Revoke** in Connections to block future requests, including token refresh. A client may retain answers already received. Start a separate login per client so revoking one leaves the others alone. If two installations share credentials, they also share a grant.
 
@@ -38,10 +48,10 @@ Replace the example URL with the address you copied.
 codex mcp add sunnys-desk --url https://your-production-domain.example/mcp
 ```
 
-To request both scopes for an existing connection, run the following and select the access level in Sunny’s Desk.
+To make all permission choices available, run the following and select the access you want in Sunny’s Desk.
 
 ```sh
-codex mcp login sunnys-desk --scopes planner:read,planner:changes --oauth-client-registration dcr
+codex mcp login sunnys-desk --scopes planner:read,planner:changes,shelf:manage,money:log,meals:log --oauth-client-registration dcr
 ```
 
 Try “Use sunnys-desk to find my free windows of at least 45 minutes today.” [Codex MCP setup](https://developers.openai.com/codex/mcp/).
@@ -50,7 +60,7 @@ Try “Use sunnys-desk to find my free windows of at least 45 minutes today.” 
 
 For a ChatGPT workspace with custom MCP app support, create a private app with the hosted HTTPS URL, OAuth and DCR. Leave preconfigured client credentials blank. Review the redirect shown by ChatGPT against the [OpenAI OAuth callback documentation](https://developers.openai.com/apps-sdk/build/auth/). Complete sign-in and enable the app in a conversation. This is a connection to your own workspace, with no public app submission.
 
-For an existing private app, refresh its tools and reconnect for the additional scope. When Dot uses the same ChatGPT connection, both share its permissions and history. Client confirmation prompts can still appear independently of desk approval.
+For an existing private app, refresh its tools and reconnect for the additional scopes. When Dot uses the same ChatGPT connection, both share its permissions and history. Client confirmation prompts can still appear independently of desk approval.
 
 A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports), OAuth discovery, DCR and PKCE S256. Use the exact URL without a trailing slash. The server accepts loopback HTTP callbacks for native apps and OpenAI's ChatGPT connector callbacks. It rejects other hosted callbacks. A client that only supports static bearer keys or client metadata documents needs another integration.
 
@@ -63,6 +73,14 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 | `propose_schedule_change` | `{"version":"<version>","requestId":"plan-001","changes":[{"action":"edit","date":"2027-03-01","id":"<item id>","start":"14:00"}]}` | A pending preview with a review link |
 | `apply_schedule_change` | `{"version":"<version>","requestId":"task-001","change":{"action":"add","title":"Buy stamps","date":"2027-03-05","due":"2027-03-08"}}` | An applied change or a pending preview if approval is required |
 | `get_schedule_change` | `{"requestId":"plan-001"}` | Status of a request from this connection |
+| `get_time_summary` | `{"date":"2027-03-01"}` | Planned minutes by day and category, automatic ends, overlaps and the previous week's total |
+| `find_learning_items` | `{"context":"walk","minutes":25}` | Up to three active shelf suggestions by default. Items with unknown duration can appear last |
+| `save_learning_item` | `{"requestId":"shelf-001","kind":"Podcast","title":"An interview","context":"walk","minutes":20}` | A saved shelf item with an ID and version |
+| `update_learning_item` | `{"requestId":"shelf-002","id":"<item id>","version":"<item version>","status":"Continue","resume":"12:30"}` | Updated shelf item. Search again if someone has changed it |
+| `log_transaction` | `{"requestId":"money-001","type":"Expense","amount":18.50,"label":"Groceries"}` | Confirmation of a single new entry |
+| `log_meal` | `{"requestId":"meal-001","title":"Soup","meal":"Lunch"}` | Confirmation of a single meal. Only include calories or macro grams when supplied |
+
+For shelf and log writes, use a unique request ID per action. Retry the same action with identical arguments and ID. The desk keeps up to 100 recent receipts privately until the corresponding grants expire. Searching the shelf never schedules anything.
 
 Read `get_day` for the affected dates and supply its current `version`. For a move, identify the original `date` and set `toDate`. Changing only the start preserves duration or an automatic end. Use a new request ID for a new action and reuse the exact arguments on a retry. A group of up to 12 changes belongs in one proposal. The server retains up to 24 current proposals and roughly 50 recent decisions privately outside the exported desk. The planner and each decision are saved in one conditional write. A stale client must read the day again.
 
@@ -74,7 +92,7 @@ From the repository root with Node 24, run `npm ci`, `npm run build` and `npm ru
 
 1. Open [the sample desk](http://127.0.0.1:3239/?live=1).
 2. Run `codex mcp add desk-sample --url http://127.0.0.1:3239/mcp` or use another local client. Approve access in the sample desk.
-3. Compare the availability tools against the display. To test edits, sign in with both scopes as above using the name `desk-sample`. Propose a move, approve it and undo it from History. Revoke the app and check that further requests require sign-in. Run `codex mcp remove desk-sample` if added and stop the sample server with Ctrl+C.
+3. Compare the availability tools against the display. To test edits, sign in with the scopes above using the name `desk-sample`. Propose a move, approve it and undo it from History. Try saving a shelf item and logging a meal twice with the same request ID to check that the meal only appears once. Revoke the app and check that further requests require sign-in. Run `codex mcp remove desk-sample` if added and stop the sample server with Ctrl+C.
 
 ## Deployment and checks
 

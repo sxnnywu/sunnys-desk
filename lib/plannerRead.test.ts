@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_CLOCK } from "./clock.ts";
 import { NOW, seed, TODAY, type Item } from "./planner.ts";
-import { findOpenWindows, getDay, isPlannerDate } from "./plannerRead.ts";
+import {
+  findOpenWindows,
+  getDay,
+  isPlannerDate,
+  plannerSummary,
+} from "./plannerRead.ts";
 import { saveRepeat } from "./recurrence.ts";
 
 const monday = new Date("2027-03-01T21:20:00Z");
@@ -21,6 +26,24 @@ const block: Item = {
   start: 960,
   end: null,
 };
+
+test("weekly MCP totals compare the previous week without revealing item titles", () => {
+  const desk = workspace([
+    { ...block, date: "2027-02-28", end: 990 },
+    { ...block, id: "today", date: "2027-03-01", end: 1020 },
+    { ...block, id: "sunday", date: "2027-03-07", end: 1005 },
+    { ...block, id: "later", date: "2027-03-08", end: 1040 },
+  ]);
+  const summary = plannerSummary(desk, "2027-03-04", monday);
+  assert.equal(summary.previousWeekMinutes, 30);
+  assert.equal(summary.plannedMinutes, 105);
+  assert.deepEqual(
+    summary.days.map((d) => d.minutes),
+    [60, 0, 0, 0, 0, 0, 45],
+  );
+  assert.deepEqual(summary.categories, [{ category: "Design", minutes: 105 }]);
+  assert.equal(JSON.stringify(summary).includes(block.title), false);
+});
 
 test("the example day has 2h 45m unclaimed, but no 61-minute opening", () => {
   const desk = workspace(seed.filter((item) => item.kind !== "routine"));
