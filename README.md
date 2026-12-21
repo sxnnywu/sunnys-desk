@@ -1,0 +1,121 @@
+# Sunny’s Desk
+
+A single-person planner with a timeline, an adjustable weekly calendar and inline task editing.
+
+## Choose a desk
+
+| Mode | How to open it | Where edits go |
+| --- | --- | --- |
+| Hosted | Open the same deployed URL on each device and sign in with the owner's Google account. | A private Vercel Blob store shared across signed-in devices |
+| Local live | [Open the local desk](http://127.0.0.1:3217/?live=1) after the import below. | A separate file on this computer |
+| Demo | [Try the sample week](http://127.0.0.1:3217/?demo=1) on the local server. | This browser's storage, shared by tabs on the same origin |
+
+Both live modes use Toronto time. **Desk settings** shows **Synced** or **Saved on this Mac** and offers backup downloads and restores. Restoring replaces the entire desk, including appearance and logs.
+
+The hosted planner checks for updates on focus and every minute while visible and idle. If two devices edit the same version, the first save wins. On the other device, choose **Save a copy** before **Reload**, then reapply the missing edits.
+
+## Run the demo
+
+Use Node.js 24 and npm.
+
+1. Run `npm ci`.
+2. Run `npm run dev`.
+3. Open [Sunny’s Desk in demo mode](http://127.0.0.1:3217/?demo=1).
+
+The demo runs on loopback without credentials. The fictional week is fixed at 4:20 PM on Monday, March 1, 2027. Use sample information only. **Desk settings → Reset sample data and designs** starts over. All exploration links below open the demo.
+
+## Import a local desk
+
+This is a one-time copy. Edits in Sunny’s Desk and Notion stay independent.
+
+1. Create a private `.desk-private/` directory in the project root. Save a normalized snapshot as `notion.json` inside it, following [NotionSnapshot](lib/notionImport.ts). Use an inclusive `asOf` date (`YYYY-MM-DD`), `zone` set to `America/Toronto`, category names and Notion colors, and dated rows with [source fields](lib/planner.ts) and a title. Omit undated rows. To start empty, use `{"asOf":"2027-03-01","zone":"America/Toronto","categories":[],"rows":[]}` and adjust the date.
+2. Run `node scripts/prepare-desk.mjs`. It skips earlier dates and duplicate IDs, maps **Routine** to individual fixed events, and imports **Not started** and **In progress** as tasks. It refuses to overwrite `desk.json`.
+3. Set `DESK_MODE=local` and `DESK_LOCAL_DIR=.desk-private` in `.env.local`. Restart `npm run dev` and open [the local desk](http://127.0.0.1:3217/?live=1). Keep this server on loopback because local mode skips sign-in.
+
+## Set up hosted sync
+
+1. Register the deployed HTTPS origin as an authorized JavaScript origin for a Google web client. Set `GOOGLE_CLIENT_ID`, `DESK_OWNER_EMAIL` and a random `DESK_SESSION_SECRET` of at least 32 bytes in the production environment. Only the specified verified Google account can open the desk.
+2. Connect a private Vercel Blob store to production, which supplies `BLOB_READ_WRITE_TOKEN`. Deploy with those settings.
+3. From the project root, run `node scripts/initialize-private-store.mjs` with the store token supplied securely to the process. It copies `.desk-private/desk.json` once and refuses to overwrite a different record. Use the hosted URL for subsequent edits on every device.
+
+Keep snapshots, backups and credentials out of source control and deployment uploads. The ignore files cover `.desk-private/`, `.env*` and `*.desk-backup.json`.
+
+## Explore Timeline
+
+New desks open in [Split with Inline editing](http://127.0.0.1:3217/?demo=1&editor=inline).
+
+[Daily with the Style panel](http://127.0.0.1:3217/?demo=1&theme=timeline&mode=daily&style=1) opens the centered day view. **Continuous** scrolls through the week, with earlier items folded on the sample day. **Split** places the week beside the timeline on a laptop and above it on a phone. Use **Hide week** to collapse the calendar.
+
+Drag the divider in [Split](http://127.0.0.1:3217/?demo=1&theme=timeline&mode=split) to resize the timeline and week. You can also focus it and use the left and right arrows. Double-click or press Enter to restore the original widths.
+
+**Style** stays available across Timeline views, including the expanded week. Pick Original, Sunny, Petal, Paper or Honey, or adjust the title and body fonts, accent, category colors and row spacing separately. **Calendar text** changes the size of event labels independently of the preset. On small screens it's under **Type**.
+
+In Split or the expanded week, drag **Hour height** in Style to set the calendar scale from 32 to 96 pixels per hour. On small screens, open **Spacing** first. **Fit** gives a compact overview and keeps the grid scrollable when space is tight. Select **Fit** again to return to the previous height.
+
+Each timeline row has a category label that matches its calendar block. Change the colors in **Desk settings → Task categories**. Items with an end time use their scheduled duration. A start alone gets a visual preview of up to an hour, shortened when another item starts nearby. Set an end to reserve time. Untimed tasks stay in the list.
+
+Appearance and divider width save with the desk. The **Sunny** preset restores Newsreader titles, DM Sans body text, Blush, Pastel and Airy spacing. **Revert** returns to the style from when you opened the panel. **Reset** restores the original Timeline look. Neither action changes planner entries.
+
+## Try the Split task editors
+
+Use the editor menu beside **Style** to switch in one tab. Click **Add item**, press **N**, or click a free spot in the calendar to create a task. Click an existing row or block to edit it. The three editors share a single plan.
+
+1. [Inline](http://127.0.0.1:3217/?demo=1&editor=inline&add=1) opens the form in the list. Expand **Due date & completion** to plan work on Wednesday with a Friday deadline.
+2. [Side panel](http://127.0.0.1:3217/?demo=1&editor=panel&add=1) suggests open slots for the selected day and duration.
+3. [Quick entry](http://127.0.0.1:3217/?demo=1&editor=quick&add=1) accepts a title, or try `Read ~20m #Learning` and `Review slides 18:00-18:30 #Work @+1d`. Press Enter to apply recognized details, then Enter to save. **Keep as typed** preserves the whole title.
+
+A **Task** with blank times is a checklist item. Give it a start and end to schedule it. **Flexible** reserves minutes for a day without a deadline. Placing it later uses those minutes only once. A **Fixed event** requires confirmation before it moves.
+
+Use **Categories → New category** to choose a name and color, or click **+** next to the category in an editor. Pick a category to browse the week by day. New items inherit that category. Select **All categories** to go back to your day.
+
+## Try the looks
+
+[Explore layouts](http://127.0.0.1:3217/?demo=1&theme=notebook&gallery=1) or open **Designs** on your desk. The five layouts use the same editable schedule.
+
+1. **Notebook** puts a daily table on a page with a month picker in the desktop sidebar. Hide the cover or switch row spacing from the toolbar.
+2. **Timeline** connects events along a single column. Choose a date from the strip at the top.
+3. **Weekboard** lets you drag task cards between days on desktop. Pick a day on mobile.
+4. **Calendar** puts the week first. Select a day to open its agenda.
+5. **Focus** shows the current task and the time left on the sample clock. Open the earlier items to review them.
+
+Use **[** and **]** on the planner to cycle within a collection. Heart two designs to compare. In **Mix**, choose a pastel accent, title font and spacing. Each layout remembers your selections. The phone icon previews a 390 px screen. **Earlier styles** holds the original 15 variations on the split view.
+
+## Try the planner
+
+- **Move and resize.** In Split, drag a calendar block or timeline row into a day and time. The preview snaps to 15 minutes. Drag to a date heading to keep the original time, or drag the bottom edge of a block to change its length. Touch users can grab the icon on a timeline row. Escape cancels. Fixed events require explicit confirmation in the editor. A conflict opens the editor for review and leaves the original plan in place until you save.
+- **Replan.** Open **Earlier tasks** or use the calendar icon on an unfinished task. Pick today, tomorrow or another date and review an open slot or **Anytime**. The deadline stays the same. A move in a repeating series changes that occurrence only.
+- **Repeat.** Choose daily, weekdays, weekly or monthly. Weekly can run on several days, and custom intervals and an end date are optional. The date you pick is the first occurrence. Monthly dates adjust to a shorter month and return to the original day when possible. Deadlines repeat at the same offset. Checklists start fresh and missed ones expire unless you select **Keep for catch-up**.
+- **Change a series.** Edit just this occurrence or this and following, skip once, pause or resume. Find paused series under **Desk settings → Paused repeats**. A pause keeps the selected day. Completed history and individual edits are preserved. Upcoming conflict hints check the next three repeat dates.
+- **Routines.** Set wake time and wind-down for one day, the same weekday each week, weekdays, weekends or all days. Later single-day exceptions stay in place. The preview checks the next week and known plans for conflicts.
+
+### Shortcuts
+
+Press **?** to view shortcuts and access undo and redo for up to 50 changes since opening this tab. **N** starts a new item. **Shift + Enter** in Inline saves and opens another in the same category. **Cmd/Ctrl + Enter** saves from a field. Click a row’s time to edit the start directly. With a timeline row focused, use **↑ / ↓** for rows, **← / →** for days, **T** for today, **X** to check off or reopen and **M** to replan. **Cmd/Ctrl + Z** undoes and **Cmd/Ctrl + Shift + Z** redoes. Text fields retain their native undo.
+
+### Demo examples
+
+- In Daily, add a row under any date. Enter saves and continues. **N** opens the editor. Click a row to edit its timing, category or deadline.
+- Choose Thursday on the week, change a row, and see the calendar update. **G** jumps to a date.
+- Open the unclaimed time summary. Place reading at 4:30 PM and check the 2h 45m total. Release it and try wind-down instead. Set Thursday’s wake time to 8 AM to see a conflict with the dentist.
+- Press **L** to log an activity or two simultaneous activities. Open **Insights** to compare per-interest totals with elapsed time. Choose **Logs → Money** for sample expenses and income.
+- **Try agent demo** previews a 30-minute shift to the evening demo preparation task. Dinner and the call stay fixed. Accept or dismiss the suggestion. Use **Undo** in the notification to revert an accepted change.
+
+## Scope and checks
+
+The agent preview is demo-only. Bedtime is fixed at midnight. Repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
+
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Planner rules, clock and import |
+| `npm run check` | TypeScript |
+| `npm run build` | Optimized build |
+| `npm run e2e` | Demo tests in Chrome with the local dev server running and default environment |
+
+For the optional storage and two-browser sync tests, use a disposable directory. These tests write synthetic records. Keep them separate from the live desk.
+
+1. Run `npm run build`.
+2. Run `mktemp -d /private/tmp/desk-test.XXXXXX`. In both terminals, run `export DESK_LOCAL_DIR="<returned absolute path>"` with that same new directory.
+3. In the first terminal, run `DESK_MODE=local npm run start -- --port 3238`.
+4. In a second terminal, run `DESK_STORAGE_TESTS=1 DESK_URL=http://127.0.0.1:3238 npm run e2e -- tests/storage.spec.ts`.
+
+[Illustration details and prompts](docs/artwork.md)

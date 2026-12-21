@@ -1,0 +1,226 @@
+.tt {
+  display: grid;
+  gap: 21px;
+  container-type: inline-size;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.tt p {
+  margin: 0;
+}
+.tt strong {
+  font-weight: 650;
+}
+.tt svg {
+  flex-shrink: 0;
+  stroke-width: 1.7;
+}
+.tt-date,
+.tt-section,
+.tt-reservation-title,
+.tt-routine label,
+.tt-clash strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tt-date,
+.tt-note,
+.tt-section span,
+.tt-reservation-title span,
+.tt-routine p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.tt-date {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tt-equation {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 2px;
+  align-items: center;
+  padding: 17px 8px;
+  background: var(--soft);
+  border-radius: min(14px, var(--radius));
+  text-align: center;
+  font-size: 12px;
+}
+.tt-equation strong {
+  display: block;
+  font: 500 clamp(18px, 6cqw, 27px)/1.25 var(--display);
+  margin-bottom: 3px;
+  letter-spacing: -0.035em;
+}
+.tt-equation > span {
+  color: var(--muted);
+  font-size: 17px;
+}
+.tt-section {
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.tt-gap {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) 56px;
+  font-size: 13px;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.tt-gap > div {
+  background: var(--line);
+  border-radius: 5px;
+  height: 6px;
+}
+.tt-gap > div span {
+  border-radius: inherit;
+  background: var(--accent);
+  display: block;
+  height: 100%;
+}
+.tt-gap strong {
+  text-align: right;
+}
+.tt-reservation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px 78px;
+  gap: 10px;
+  padding: 10px 0;
+  align-items: center;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+.tt-reservation-title strong {
+  overflow-wrap: anywhere;
+}
+.tt-reservation-title button {
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 4px;
+  text-align: left;
+}
+.tt-reservation-title button:hover {
+  text-decoration-style: solid;
+}
+.tt-reservation-title span {
+  white-space: nowrap;
+}
+.tt-reservation .btn {
+  min-height: 36px;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.tt-slot {
+  position: relative;
+}
+.tt-slot select,
+.tt-routine input {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: min(9px, var(--radius));
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.tt-slot select {
+  appearance: none;
+  width: 100%;
+  padding-right: 22px;
+}
+.tt-slot svg {
+  position: absolute;
+  pointer-events: none;
+  top: calc(50% - 7px);
+  right: 8px;
+}
+.tt-reservation + .tt-note {
+  margin-top: 5px;
+}
+.tt-routine label {
+  font-weight: 650;
+}
+.tt-routine input {
+  margin-left: auto;
+  font-weight: 500;
+}
+.tt-routine p {
+  margin-top: 4px;
+}
+.tt-protected,
+.tt-clash {
+  background: var(--soft);
+  padding: 14px;
+  border-radius: min(12px, var(--radius));
+}
+.tt-protected {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-top: 14px;
+}
+.tt-protected svg {
+  align-self: center;
+}
+.tt-clash {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.tt-clash strong {
+  margin-bottom: 4px;
+}
+.tt-clash button,
+.tt-routine button {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+.tt-clash button {
+  margin: 8px 14px 0 0;
+}
+.tt-routine button {
+  margin-left: 8px;
+}
+.tt button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@container (max-width: 350px) {
+  .tt-reservation {
+    grid-template-columns: minmax(0, 1fr) minmax(78px, 0.7fr);
+    gap: 6px;
+  }
+  .tt-reservation-title {
+    grid-column: 1 / -1;
+  }
+  .tt-routine label {
+    font-size: 13px;
+  }
+  .tt-routine input {
+    padding: 5px;
+  }
+}
+.tt .tt-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.tt .tt-scope select {
+  min-width: 0;
+  max-width: 66%;
+  font: inherit;
+  font-weight: 450;
+  color: var(--ink);
+  padding: 8px;
+  background: var(--paper);
+  border-radius: 7px;
+  border: 1px solid var(--line);
+}

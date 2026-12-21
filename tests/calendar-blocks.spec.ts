@@ -1,0 +1,115 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const mondayBlock = (page: Page, title: string) =>
+  button(page, "Open " + title + " on Mon, Mar 1");
+
+// Compare rendered positions with the hour ticks so scrolling and zoom are
+// independent of the calendar's position on the page.
+const measure = (block: Locator) =>
+  block.evaluate((element) => {
+    const labels = element
+      .closest(".calendar")!
+      .querySelectorAll(".hour-labels span");
+    const eight = [...labels].find((label) => label.textContent === "8 PM")!;
+    const middle = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    const rect = element.getBoundingClientRect();
+    return {
+      hour: middle(eight.nextElementSibling!) - middle(eight),
+      offset: rect.top - middle(eight),
+      height: rect.height,
+    };
+  });
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/?demo=1&theme=timeline&mode=split&editor=inline");
+  await expect(page.locator(".tl-split .tl-overview")).toBeVisible();
+});
+
+test("a start-only task fills a preview hour at its exact start and keeps its end blank", async ({
+  page,
+}) => {
+  const form = page.locator("form.ei");
+  await button(page, "Quick add").click();
+  await form.getByLabel("Title", { exact: true }).fill("Call tailor");
+  await form
+    .getByLabel("Category", { exact: true })
+    .selectOption({ label: "Health" });
+  await form.getByLabel("Start", { exact: true }).fill("20:30");
+  await button(page, "Start only").click();
+  await button(page, "Add item").click();
+
+  const block = mondayBlock(page, "Call tailor");
+  await expect(block).toHaveAttribute("data-preview-duration", "true");
+  await expect(block).toHaveAttribute("data-cat", "Health");
+  await expect(block).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const { hour, offset, height } = await measure(block);
+  expect(Math.abs(offset - hour / 2)).toBeLessThan(3);
+  expect(Math.abs(height - hour)).toBeLessThan(4);
+
+  await page.reload();
+  await block.click();
+  await expect(form.getByLabel("Start", { exact: true })).toHaveValue("20:30");
+  await expect(form.getByLabel("End", { exact: true })).toHaveValue("");
+});
+
+test("a 90-minute event stays proportional to the grid at different zoom levels", async ({
+  page,
+}) => {
+  const dinner = mondayBlock(page, "Dinner with Mia");
+  await button(page, "Style").click();
+  const slider = page.getByRole("slider", { name: "Hour height", exact: true });
+  let previous = 0;
+  for (const key of ["Home", "End"]) {
+    await slider.press(key);
+    await expect
+      .poll(async () => (await measure(dinner)).hour)
+      .toBeGreaterThan(previous);
+    const { height, hour } = await measure(dinner);
+    expect(Math.abs(height - 1.5 * hour)).toBeLessThan(4);
+    previous = hour;
+  }
+});
+
+test("list categories remain readable on phones and match distinct calendar colors", async ({
+  page,
+}) => {
+  const edge = (el: Locator) =>
+    el.evaluate((node) =>
+      getComputedStyle(node).getPropertyValue("--edge").trim(),
+    );
+  const fills = new Set<string>();
+  const tags: Locator[] = [];
+  for (const [title, category] of [
+    ["Prep demo", "Work"],
+    ["Dinner with Mia", "Social"],
+  ]) {
+    const block = mondayBlock(page, title);
+    const tag = page
+      .locator(".tl-item")
+      .filter({ has: button(page, "Edit " + title) })
+      .locator(".tl-category");
+    await expect(tag).toHaveText(category);
+    await expect(tag).toBeVisible();
+    tags.push(tag);
+    await expect(block).toHaveAttribute("data-cat", category);
+    expect(await edge(block)).toBeTruthy();
+    expect(await edge(tag)).toBe(await edge(block));
+    fills.add(
+      await block.evaluate((node) => getComputedStyle(node).backgroundColor),
+    );
+  }
+  expect(fills.size).toBe(2);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const tag of tags) {
+    await expect(tag).toBeVisible();
+    expect(
+      await tag.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  }
+});

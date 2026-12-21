@@ -1,0 +1,1317 @@
+"use client";
+import { useState, useEffect, useRef, useMemo } from "react";
+import {
+  CalendarDays,
+  BookOpen,
+  ChartNoAxesColumn,
+  NotebookTabs,
+  Settings2,
+  Palette,
+  Plus,
+  ArrowRight,
+  Check,
+  Smartphone,
+  Laptop,
+  History,
+  Undo2,
+  Redo2,
+  Repeat2,
+  Keyboard,
+  Sparkles,
+  Sun as SunIcon,
+  Clock,
+  ChevronRight,
+  Timer,
+  RotateCcw,
+  Menu,
+  X,
+  Brush,
+  Monitor,
+  LockKeyhole,
+  CalendarClock,
+} from "lucide-react";
+import {
+  seed,
+  TODAY,
+  NOW,
+  dayItems,
+  addDays,
+  label,
+  monday,
+  time,
+  conflicts,
+  type Item,
+} from "../lib/planner";
+import {
+  applyBoundary,
+  existingBoundaries,
+  withRoutines,
+  type Boundary,
+} from "../lib/boundaries";
+import {
+  changeRepeat,
+  fillCatchUp,
+  isExpired,
+  materialize,
+  pausedItems,
+  saveRepeat,
+  type Series,
+  type RepeatRule,
+  type RepeatScope,
+  type RepeatAction,
+} from "../lib/recurrence";
+import { browseRows, focusRow, ShortcutGuide } from "./PlannerKeys";
+import { Modal, Mark, IconBtn } from "./ui";
+import {
+  attrs,
+  getTheme,
+  isLayout,
+  layouts,
+  originals,
+  timelineModes,
+  taskEditors,
+  type TaskEditor,
+  type TimelineMode,
+  type Look,
+  type ThemeId,
+} from "./themes";
+import Designs from "./Designs";
+import Planner from "./Layouts";
+import { Month, initialStyle } from "./Notebook";
+import { filteredRows, type View, type Panel, type Filter } from "./Planner";
+import Extras, {
+  type ExtrasData,
+  type Activity,
+  sampleLogs,
+  QuickLog,
+} from "./Extras";
+import { Available, Routines } from "./TimeTools";
+import EditItem, { type EditorFields } from "./EditItem";
+import { initializeDeskClock, useDeskClock } from "./Clock";
+import { DEFAULT_TIME_ZONE, localTimestamp } from "../lib/clock";
+import {
+  DeskGate,
+  useDeskSync,
+  BackupControls,
+  ConnectionBar,
+  type Connection,
+} from "./DeskConnection";
+import {
+  ManageCategories,
+  CategoriesProvider,
+  type CustomCategory,
+} from "./TaskCategories";
+
+const pages = {
+  Planner: CalendarDays,
+  Shelf: BookOpen,
+  Logs: NotebookTabs,
+  Insights: ChartNoAxesColumn,
+};
+type Page = keyof typeof pages;
+const titles: Record<Panel, string> = {
+  filter: "Show in daybook",
+  shortcuts: "Shortcuts & history",
+  repeats: "Paused repeats",
+  new: "Add item",
+  edit: "Edit item",
+  jump: "Jump to date",
+  available: "Available time",
+  routines: "Daily routines",
+  log: "Quick log",
+  earlier: "Earlier tasks",
+  assistant: "Agent preview",
+  settings: "Desk settings",
+  gallery: "Explore designs",
+};
+// Keep the draft when a row moves between the list and a dialog.
+type Popup = {
+  name: Panel;
+  item?: Item;
+  date: string;
+  focusTime?: boolean;
+  fields?: EditorFields;
+};
+type Data = {
+  items: Item[];
+  logs: Activity[];
+  series: Series[];
+  boundaries: Boundary[];
+};
+type Snapshot = {
+  data: Data;
+  date: string;
+  category: string;
+  filter: Filter;
+  text: string;
+};
+type Preferences = {
+  look: Look;
+  categories?: CustomCategory[];
+  favorites: ThemeId[];
+  personal?: Partial<Record<ThemeId, Look>>;
+};
+const initial: Data = {
+  items: seed,
+  logs: sampleLogs,
+  series: [],
+  boundaries: [],
+};
+const defaults: Preferences = {
+  look: { theme: "timeline", mode: "split", editor: "inline" },
+  favorites: [],
+};
+const key = "sunnys-desk:planner-v1";
+function remembered(prefs: Preferences, theme: ThemeId): Look {
+  return prefs.look.theme === theme
+    ? prefs.look
+    : (prefs.personal?.[theme] ?? { theme });
+}
+type Workspace = {
+  schema: 1;
+  timeZone: string;
+  imported?: { asOf: string; count: number };
+  data: Data;
+  prefs: Preferences;
+  extras?: ExtrasData;
+};
+
+function itemsOn(data: Data, date: string) {
+  return withRoutines(
+    materialize(data.items, data.series, date),
+    date,
+    data.boundaries,
+  );
+}
+
+function Header({
+  page,
+  navigate,
+  open,
+  phone,
+  device,
+  theme,
+  date,
+  focus,
+}: {
+  theme: ThemeId;
+  date: string;
+  focus: (d: string) => void;
+  page: Page;
+  navigate: (p: Page) => void;
+  open: (name: Panel) => void;
+  phone: boolean;
+  device: () => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const PageIcon = pages[page];
+  return (
+    <header className="mast">
+      <div className="shell topbar">
+        <button className="wordmark" onClick={() => navigate("Planner")}>
+          <Mark theme={theme} />
+          <span>Sunny’s Desk</span>
+        </button>
+        <nav className={menu ? "menu-open" : ""}>
+          {theme === "notebook" && (
+            <>
+              <div className="nb-brand">
+                <Mark theme={theme} />
+                Sunny’s Desk
+              </div>
+              <span className="nb-pages">Workspace</span>
+            </>
+          )}
+          {(Object.keys(pages) as Page[]).map((name) => {
+            const Icon = pages[name];
+            return (
+              <button
+                key={name}
+                aria-current={page === name ? "page" : undefined}
+                onClick={() => {
+                  navigate(name);
+                  setMenu(false);
+                }}
+              >
+                <Icon size={17} />
+                {name}
+              </button>
+            );
+          })}
+          {theme === "notebook" && (
+            <Month
+              key={date}
+              date={date}
+              focus={(day) => {
+                focus(day);
+                navigate("Planner");
+              }}
+            />
+          )}
+        </nav>
+        {theme === "notebook" && (
+          <div className="nb-crumb">
+            <span>
+              <PageIcon size={16} />
+              {page}
+            </span>
+            {page === "Planner" && (
+              <>
+                <i>/</i>
+                <button onClick={() => open("jump")}>
+                  {label(date, { month: "long", year: "numeric" })}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        <div className="global-actions">
+          <button
+            className="design-btn btn"
+            onClick={() => open("gallery")}
+            aria-label="Designs"
+          >
+            <Palette size={17} />
+            <span>Designs</span>
+          </button>
+          <div className="device">
+            <IconBtn
+              icon={phone ? Monitor : Smartphone}
+              label={phone ? "Laptop view" : "Phone preview"}
+              onClick={device}
+            />
+          </div>
+          <IconBtn
+            icon={Settings2}
+            label="Desk settings"
+            onClick={() => open("settings")}
+          />
+          <span className="divider" />
+          <button
+            className="btn primary quick"
+            aria-label="Quick add"
+            onClick={() => open("new")}
+          >
+            <Plus size={18} />
+            <span>Quick add</span>
+          </button>
+          <div className="menu-button">
+            <IconBtn
+              icon={menu ? X : Menu}
+              label="Navigation"
+              onClick={() => setMenu(!menu)}
+            />
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export default function Home() {
+  return (
+    <DeskGate<Workspace>>
+      {(connection) => <Desk connection={connection} />}
+    </DeskGate>
+  );
+}
+
+function Desk({ connection }: { connection: Connection<Workspace> | null }) {
+  const live = !!connection;
+  const zone = connection?.document.timeZone ?? DEFAULT_TIME_ZONE;
+  const clock = useDeskClock(live, zone);
+  const completedAt = localTimestamp(clock);
+  const lastToday = useRef(clock.today);
+  const [extras, setExtras] = useState(connection?.document.extras);
+  const [imported, setImported] = useState(connection?.document.imported);
+  const baseCategory = live ? "General" : "Personal";
+  const [data, setData] = useState<Data>(initial);
+  const [prefs, setPrefs] = useState(defaults);
+  const [ready, setReady] = useState(false);
+  const [changedStyle, setChangedStyle] = useState("");
+  const [phone, setPhone] = useState(false);
+  const [styling, setStyling] = useState(false);
+  const [page, setPage] = useState<Page>("Planner");
+  const [date, setDate] = useState(TODAY);
+  const [weekTab, tab] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState<Filter>("All items");
+  const [category, setCategory] = useState("");
+  const [popup, show] = useState<Popup | null>(null);
+  const [pending, setPending] = useState<Popup | null>(null);
+  const [selected, onSelect] = useState("");
+  const [notice, notify] = useState<{
+    text: string;
+    history?: boolean;
+  } | null>(null);
+  const past = useRef<Snapshot[]>([]);
+  const future = useRef<Snapshot[]>([]);
+  const itemsFor = (date: string) => itemsOn(data, date);
+  const [reset, confirmReset] = useState(false);
+  const lastScroll = useRef(0);
+  const { look, favorites } = prefs;
+  const { items, logs } = data;
+  const split =
+    page === "Planner" && look.theme === "timeline" && look.mode === "split";
+  const editor = look.editor ?? "inline";
+  const applyLook = (look: Look) =>
+    setPrefs((current) => ({
+      ...current,
+      look,
+      personal: {
+        ...current.personal,
+        [current.look.theme]: current.look,
+        [look.theme]: look,
+      },
+    }));
+  const current = useMemo<Workspace>(
+    () => ({
+      schema: 1,
+      timeZone: zone,
+      imported,
+      data: {
+        ...data,
+        items: live
+          ? data.items.filter((i) => i.kind !== "routine")
+          : data.items,
+      },
+      prefs,
+      extras,
+    }),
+    [zone, imported, data, prefs, extras, live],
+  );
+  function receive(doc: Workspace) {
+    past.current = [];
+    future.current = [];
+    setData({
+      ...doc.data,
+      items: fillCatchUp(itemsOn(doc.data, date), doc.data.series),
+    });
+    setPrefs(doc.prefs);
+    setExtras(doc.extras);
+    setImported(doc.imported);
+    setCategory("");
+    setFilter("All items");
+    notify(null);
+  }
+  const sync = useDeskSync(
+    connection,
+    current,
+    ready,
+    page !== "Planner" || !!popup,
+    !!popup?.fields,
+    receive,
+  );
+  useEffect(() => {
+    const initialClock = initializeDeskClock(live, zone);
+    lastToday.current = initialClock.today;
+    setDate(initialClock.today);
+    try {
+      const stored =
+        connection?.document ?? JSON.parse(localStorage.getItem(key) ?? "null");
+      if (stored) {
+        const restored = {
+          ...initial,
+          ...stored.data,
+          boundaries:
+            stored.data.boundaries ?? existingBoundaries(stored.data.items),
+        };
+        setData({
+          ...restored,
+          items: fillCatchUp(itemsOn(restored, TODAY), restored.series),
+        });
+        setPrefs(stored.prefs);
+      }
+      const params = new URLSearchParams(window.location.search);
+      const requestedMode = params.get("mode") as TimelineMode;
+      const requestedEditor = params.get("editor") as TaskEditor;
+      const editor = taskEditors.includes(requestedEditor)
+        ? requestedEditor
+        : undefined;
+      const mode = editor
+        ? "split"
+        : timelineModes.includes(requestedMode)
+          ? requestedMode
+          : undefined;
+      const theme = params.get("theme") ?? (mode ? "timeline" : null);
+      if (theme)
+        setPrefs((current) => {
+          const saved = remembered(current, getTheme(theme).id);
+          return {
+            ...current,
+            look:
+              saved.theme === "timeline" && mode
+                ? { ...saved, mode, editor: editor ?? saved.editor }
+                : saved,
+          };
+        });
+      if (params.get("style") === "1") setStyling(true);
+      if (params.get("view") === "phone") setPhone(true);
+      if (editor && params.get("add") === "1") open("new");
+      if (params.has("gallery")) show({ name: "gallery", date: TODAY });
+      if (params.size)
+        queueMicrotask(() =>
+          history.replaceState(null, "", window.location.pathname),
+        );
+    } catch {}
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    if (ready && !live) {
+      try {
+        localStorage.setItem(key, JSON.stringify({ data, prefs }));
+      } catch {
+        notify({ text: "Storage unavailable. Edits last until refresh." });
+      }
+    }
+  }, [data, prefs, ready, live]);
+  useEffect(() => {
+    if (!live || !ready || lastToday.current === clock.today) return;
+    const follow = date === lastToday.current && !popup;
+    lastToday.current = clock.today;
+    setData((previous) => ({
+      ...previous,
+      items: fillCatchUp(
+        itemsOn(previous, clock.today),
+        previous.series,
+        clock.today,
+      ),
+    }));
+    if (follow) setDate(clock.today);
+  }, [live, ready, clock.today, date, popup]);
+  useEffect(() => {
+    if (notice) {
+      const timer = setTimeout(() => notify(null), 8500);
+      return () => clearTimeout(timer);
+    }
+  }, [notice]);
+  const focusDay = (d: string) => {
+    document.querySelector(".workspace .day-list")?.scrollTo({ top: 0 });
+    setData((s) => {
+      const next = itemsOn(s, d);
+      return next === s.items ? s : { ...s, items: next };
+    });
+    setDate(d);
+  };
+  function open(
+    name: Panel,
+    args?: { item?: Item; date?: string; minute?: number; focusTime?: boolean },
+  ) {
+    const d = args?.date ?? args?.item?.date ?? date;
+    const start = args?.minute ?? null;
+    const item =
+      name === "new"
+        ? {
+            id: crypto.randomUUID(),
+            title: "",
+            start,
+            end: start === null ? null : Math.min(start + 60, 1440),
+            date: d,
+            category: split && category ? category : baseCategory,
+            kind: "task" as const,
+          }
+        : args?.item;
+    const next = { name, date: d, item, focusTime: args?.focusTime };
+    if (popup?.fields && split) {
+      setPending(next);
+      return;
+    }
+    display(next);
+  }
+  function display(next: Popup) {
+    const { name, date: day, item } = next;
+    if (split && (name === "new" || name === "edit")) {
+      if (day !== date) focusDay(day);
+      if (category && item?.category !== category) setCategory("");
+    }
+    confirmReset(false);
+    setPending(null);
+    show(next);
+  }
+  function close() {
+    show(null);
+    onSelect("");
+  }
+  function snapshot(text: string): Snapshot {
+    return { data, date, category, filter, text };
+  }
+  function change(next: Data, text: string) {
+    past.current.push(snapshot(text));
+    if (past.current.length > 50) past.current.shift();
+    future.current = [];
+    notify({ text, history: true });
+    setData(next);
+  }
+  function stepHistory(redo = false) {
+    const from = redo ? future : past;
+    const to = redo ? past : future;
+    const previous = from.current.pop();
+    if (!previous) return;
+    to.current.push(snapshot(previous.text));
+    setData(previous.data);
+    setDate(previous.date);
+    setCategory(previous.category);
+    setFilter(previous.filter);
+    close();
+    notify({
+      text: (redo ? "Redid · " : "Undid · ") + previous.text,
+      history: true,
+    });
+  }
+  const apply = (updated: Item[], text: string) => {
+    change({ ...data, items: updated }, text);
+    close();
+  };
+  function commitPlan(plan: Partial<Data>, text: string, visible = date) {
+    const next = { ...data, ...plan };
+    if (next.series !== data.series)
+      next.items = fillCatchUp(next.items, next.series);
+    change({ ...next, items: itemsOn(next, visible) }, text);
+    close();
+  }
+  function repeatAction(item: Item, action: RepeatAction) {
+    const message = {
+      skip: "Skipped",
+      pause: "Paused",
+      resume: "Resumed",
+      delete: "Stopped",
+    };
+    const plan = changeRepeat(items, data.series, item, action);
+    commitPlan(plan, message[action] + " · " + item.title);
+  }
+  function save(
+    item: Item,
+    rule?: RepeatRule,
+    scope: RepeatScope = "one",
+    more = false,
+  ) {
+    const before = items.find((i) => i.id === item.id);
+    const changedDay =
+      item.date !== before?.date || monday(date) !== monday(item.date);
+    const plan = saveRepeat(items, data.series, item, rule, scope);
+    const text = !before
+      ? "Added " + item.title
+      : item.date !== before.date
+        ? "Moved to " + label(item.date)
+        : item.start !== before.start && item.start !== null
+          ? "Moved to " + time(item.start)
+          : "Changes saved";
+    commitPlan(plan, text, changedDay ? item.date : date);
+    if (split) {
+      if (category && item.category !== category) setCategory(item.category);
+      if (
+        filter !== "All items" &&
+        !filteredRows([item], item.date, filter, true).length
+      )
+        setFilter("All items");
+    }
+    if (changedDay) setDate(item.date);
+    if (more) {
+      const next: Item = {
+        id: crypto.randomUUID(),
+        title: "",
+        date: item.date,
+        category: item.category,
+        start: null,
+        end: null,
+        kind: "task",
+      };
+      show({ name: "new", date: next.date, item: next });
+    } else if (inline && before && !changedDay) focusRow(item.id);
+  }
+  function move(item: Item) {
+    const origin = items.find((other) => other.id === item.id);
+    if (!origin || origin.kind === "routine" || origin.kind === "event") return;
+    if (popup?.fields) {
+      notify({
+        text: "Save or cancel your current edit before moving a task.",
+      });
+      return;
+    }
+    if (conflicts(itemsFor(item.date), item).length) open("edit", { item });
+    else save(item);
+  }
+  function toggle(item: Item) {
+    const completed = item.completed ? undefined : completedAt;
+    change(
+      {
+        ...data,
+        items: items.map((i) =>
+          i.id === item.id ? { ...i, completed, inProgress: undefined } : i,
+        ),
+      },
+      completed ? "Completed " + item.title : "Reopened " + item.title,
+    );
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        popup ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        document.querySelector("dialog[open]") ||
+        (e.target instanceof HTMLElement &&
+          e.target.matches("input,select,textarea,[contenteditable]"))
+      )
+        return;
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        ["z", "y"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        stepHistory(e.shiftKey || e.key.toLowerCase() === "y");
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "[" || e.key === "]") {
+        const themes = isLayout(look.theme) ? layouts : originals;
+        const index = themes.findIndex((t) => t.id === look.theme);
+        const next =
+          themes[
+            (themes.length + index + (e.key === "]" ? 1 : -1)) % themes.length
+          ];
+        applyLook(remembered(prefs, next.id));
+        setChangedStyle(next.name);
+        tab(false);
+        setExpanded(false);
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (split && !weekTab && !expanded) {
+        if (e.key === "t") focusDay(TODAY);
+        browseRows(e, (delta) => focusDay(addDays(date, delta)));
+      }
+      if (e.key === "?") open("shortcuts");
+      if (e.key === "n") open("new");
+      if (e.key === "l") open("log");
+      if (e.key === "g") open("jump");
+      if (e.key === "Escape" && expanded) setExpanded(false);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+  useEffect(() => {
+    if (changedStyle) {
+      const t = setTimeout(() => setChangedStyle(""), 1550);
+      return () => clearTimeout(t);
+    }
+  }, [changedStyle]);
+  function upsertLog(a: Activity) {
+    const editing = logs.some((l) => l.id === a.id);
+    const next = editing
+      ? logs.map((l) => (l.id === a.id ? a : l))
+      : [a, ...logs];
+    if (popup?.name === "log") {
+      close();
+      change({ ...data, logs: next }, "Logged " + a.title);
+    } else
+      change(
+        { ...data, logs: next },
+        editing ? "Activity updated" : "Activity added",
+      );
+  }
+  function navigate(p: Page) {
+    notify(null);
+    setPage(p);
+    window.scrollTo(0, 0);
+  }
+  function switchDevice() {
+    const el = document.querySelector<HTMLElement>(".workspace .day-list");
+    lastScroll.current = el?.scrollTop ?? 0;
+    setPhone((v) => !v);
+    setExpanded(false);
+    tab(false);
+    requestAnimationFrame(() => {
+      if (el) el.scrollTop = lastScroll.current;
+    });
+  }
+  const view: View = {
+    items,
+    date,
+    filter,
+    selected: popup?.item?.id || selected,
+    expanded,
+    weekTab,
+  };
+  const pnl = popup?.name;
+  const editing = (pnl === "new" || pnl === "edit") && popup?.item;
+  const inline =
+    !!editing && split && editor === "inline" && !expanded && !weekTab;
+  const variant =
+    editing && split ? (editor === "quick" ? "quick" : "panel") : undefined;
+  const itemEditor = editing && (
+    <EditItem
+      key={editing.id}
+      variant={inline ? "inline" : variant}
+      fresh={pnl === "new"}
+      itemsFor={itemsFor}
+      series={data.series}
+      onAction={(action) => repeatAction(editing, action)}
+      focusTime={popup.focusTime}
+      item={editing}
+      fields={popup.fields}
+      setFields={(fields) => show({ ...popup, fields })}
+      close={() => {
+        close();
+        if (inline && pnl === "edit") focusRow(editing.id);
+      }}
+      save={save}
+      remove={(item) =>
+        item.seriesId
+          ? repeatAction(item, "skip")
+          : apply(
+              items.filter((i) => i.id !== item.id),
+              "Removed " + item.title,
+            )
+      }
+    />
+  );
+  function render(theme: Look, preview = false) {
+    return (
+      <div
+        className={"desk " + (preview ? "sample-desk" : "workspace")}
+        {...attrs(theme)}
+      >
+        <Header
+          theme={theme.theme}
+          page={preview ? "Planner" : page}
+          navigate={navigate}
+          open={open}
+          phone={phone}
+          device={switchDevice}
+          date={date}
+          focus={(d) => {
+            focusDay(d);
+            tab(false);
+            setExpanded(false);
+          }}
+        />
+        <main className="shell">
+          {preview || page === "Planner" ? (
+            <Planner
+              {...view}
+              itemsFor={itemsFor}
+              split={
+                split && !preview
+                  ? {
+                      category,
+                      chooseCategory: (next) => {
+                        setFilter("All items");
+                        setCategory(next);
+                      },
+                      editor,
+                      chooseEditor: (next) =>
+                        applyLook({ ...look, editor: next }),
+                      inline:
+                        inline && editing
+                          ? { id: editing.id, form: itemEditor }
+                          : undefined,
+                    }
+                  : undefined
+              }
+              look={theme}
+              applyLook={applyLook}
+              styling={!preview && styling}
+              setStyling={setStyling}
+              notebook={{
+                cover: theme.cover ?? initialStyle.cover,
+                spacing: theme.spacing ?? initialStyle.spacing,
+              }}
+              configure={(notebook) => applyLook({ ...theme, ...notebook })}
+              theme={theme.theme}
+              expanded={!preview && expanded}
+              weekTab={!preview && weekTab}
+              preview={preview}
+              open={open}
+              focusDay={focusDay}
+              onSelect={onSelect}
+              toggle={toggle}
+              expand={() => {
+                setExpanded(!expanded);
+                tab(!expanded);
+              }}
+              tab={(v) => {
+                if (!v) setExpanded(false);
+                tab(v);
+              }}
+              move={move}
+              add={(date, title) =>
+                change(
+                  {
+                    ...data,
+                    items: [
+                      ...items,
+                      {
+                        id: crypto.randomUUID(),
+                        date,
+                        title,
+                        kind: "task",
+                        category: baseCategory,
+                        start: null,
+                        end: null,
+                      },
+                    ],
+                  },
+                  "Added " + title,
+                )
+              }
+            />
+          ) : (
+            <Extras
+              live={live}
+              extras={extras}
+              saveExtras={setExtras}
+              page={page}
+              items={items}
+              logs={logs}
+              log={upsertLog}
+              removeLog={(id) =>
+                change(
+                  { ...data, logs: logs.filter((l) => l.id !== id) },
+                  "Activity deleted",
+                )
+              }
+            />
+          )}
+        </main>
+      </div>
+    );
+  }
+  const param = { date: popup?.date ?? date, items, apply };
+  if (!ready) return null;
+  return (
+    <CategoriesProvider
+      live={live}
+      custom={prefs.categories ?? []}
+      add={(c) =>
+        setPrefs((current) => ({
+          ...current,
+          categories: [...(current.categories ?? []), c],
+        }))
+      }
+    >
+      <div
+        className={"app-root" + (phone ? " preview-phone" : "")}
+        {...attrs(look)}
+      >
+        {phone && (
+          <div className="device-bar">
+            <button onClick={switchDevice}>
+              <Laptop size={16} />
+              Back to laptop
+            </button>
+            <span>390 px</span>
+            <button onClick={() => open("gallery")}>
+              <Palette size={16} /> Designs
+            </button>
+          </div>
+        )}
+        {render(look)}
+        {live && <ConnectionBar status={sync} doc={current} />}
+        {popup && !inline && (
+          <Modal
+            variant={variant}
+            title={variant === "quick" ? "Quick entry" : titles[popup.name]}
+            close={close}
+            wide={pnl === "gallery"}
+          >
+            {pnl === "gallery" && (
+              <Designs
+                render={(look) => render(look, true)}
+                look={look}
+                phone={phone}
+                resolve={(theme) => remembered(prefs, theme)}
+                favorites={favorites}
+                star={(id) =>
+                  setPrefs({
+                    ...prefs,
+                    favorites: favorites.includes(id)
+                      ? favorites.filter((x) => x !== id)
+                      : [...favorites.slice(-1), id],
+                  })
+                }
+                apply={(look, nextPhone) => {
+                  applyLook(look);
+                  if (phone !== nextPhone) switchDevice();
+                  tab(false);
+                  setExpanded(false);
+                  navigate("Planner");
+                  close();
+                }}
+              />
+            )}
+            {pnl === "available" && (
+              <Available
+                {...param}
+                edit={(item) => open("edit", { item, date: item.date })}
+              />
+            )}
+            {pnl === "routines" && (
+              <Routines
+                date={param.date}
+                items={items}
+                rules={data.boundaries}
+                itemsFor={itemsFor}
+                save={(rule) =>
+                  commitPlan(
+                    applyBoundary(items, data.boundaries, rule),
+                    rule.weekdays
+                      ? "Updated repeating routines"
+                      : "Routines updated for " + label(rule.date),
+                  )
+                }
+              />
+            )}
+            {pnl === "shortcuts" && (
+              <ShortcutGuide
+                back={past.current.at(-1)?.text}
+                forward={future.current.at(-1)?.text}
+                undo={() => stepHistory()}
+                redo={() => stepHistory(true)}
+              />
+            )}
+            {pnl === "repeats" && (
+              <>
+                <p className="note">
+                  Resume from today. Dates missed during the pause stay clear.
+                </p>
+                {pausedItems(data.series).map((item) => (
+                  <button
+                    className="choice"
+                    key={item.seriesId}
+                    onClick={() => repeatAction(item, "resume")}
+                  >
+                    <Repeat2 size={16} />
+                    <span>{item.title}</span>Resume
+                  </button>
+                ))}
+              </>
+            )}
+            {pnl === "log" && (
+              <QuickLog live={live} items={items} log={upsertLog} />
+            )}
+            {itemEditor}
+            {pnl === "filter" &&
+              (["All items", "Remaining", "Tasks", "Events"] as Filter[]).map(
+                (f) => (
+                  <button
+                    key={f}
+                    className="choice"
+                    onClick={() => {
+                      setFilter(f);
+                      close();
+                    }}
+                  >
+                    {f}
+                    {f === filter && <Check size={17} />}
+                  </button>
+                ),
+              )}
+            {pnl === "jump" && (
+              <form
+                className="goto"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  focusDay(new FormData(e.currentTarget).get("date") as string);
+                  close();
+                  navigate("Planner");
+                }}
+              >
+                <input
+                  type="date"
+                  name="date"
+                  aria-label="Date"
+                  defaultValue={popup.date}
+                  min="1900-01-01"
+                  max="2100-12-31"
+                  required
+                />
+                <div className="flex gap-2 justify-end">
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => {
+                      focusDay(TODAY);
+                      close();
+                      navigate("Planner");
+                    }}
+                  >
+                    Today
+                  </button>
+                  <button className="btn primary">Go to date</button>
+                </div>
+              </form>
+            )}
+            {pnl === "earlier" && (
+              <>
+                <p className="note">
+                  Complete a task here to keep its original date.
+                </p>
+                {items
+                  .filter(
+                    (i) => i.date < TODAY && i.kind === "task" && !isExpired(i),
+                  )
+                  .map((i) => (
+                    <button
+                      className="choice"
+                      key={i.id}
+                      onClick={() => toggle(i)}
+                    >
+                      <span>
+                        {i.title}
+                        <small>
+                          Planned {label(i.date)}
+                          {i.completed
+                            ? " · Done " + label(i.completed.slice(0, 10))
+                            : ""}
+                        </small>
+                      </span>
+                      {i.completed ? (
+                        <Check size={17} />
+                      ) : (
+                        <span>Complete</span>
+                      )}
+                    </button>
+                  ))}
+              </>
+            )}
+            {pnl === "assistant" && <Proposal {...param} close={close} />}
+            {pnl === "settings" && (
+              <>
+                {connection ? (
+                  <>
+                    <p className="note">
+                      {zone} ·{" "}
+                      {sync === "saved"
+                        ? connection.local
+                          ? "Saved on this Mac"
+                          : "Synced"
+                        : sync === "saving"
+                          ? "Saving…"
+                          : "Check connection"}
+                      {imported && (
+                        <>
+                          <br />
+                          {imported.count} Notion items copied on{" "}
+                          {label(imported.asOf, {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </>
+                      )}
+                    </p>
+                    <ManageCategories
+                      custom={prefs.categories ?? []}
+                      save={(categories) =>
+                        setPrefs((current) => ({ ...current, categories }))
+                      }
+                    />
+                    <BackupControls
+                      doc={current}
+                      local={connection.local}
+                      status={sync}
+                      restore={(next) => {
+                        receive(next);
+                        close();
+                        notify({ text: "Backup restored" });
+                      }}
+                    />
+                  </>
+                ) : (
+                  <p className="note">
+                    Fictional week · March 1, 2027 at 4:20 PM
+                    <br />
+                    Changes stay in this browser.
+                  </p>
+                )}
+                {(
+                  [
+                    ["shortcuts", Keyboard, "Shortcuts & history · ?"],
+                    ["gallery", Brush, "Designs"],
+                    ["routines", SunIcon, "Daily routines"],
+                    ["available", Clock, "Available time"],
+                    ["log", Timer, "Quick log · L"],
+                    ["jump", CalendarClock, "Jump to date · G"],
+                    ["earlier", History, "Earlier tasks"],
+                    ["assistant", Sparkles, "Try agent demo"],
+                  ] as const
+                )
+                  .filter(([action]) => !live || action !== "assistant")
+                  .map(([action, Icon, title]) => (
+                    <button
+                      key={action}
+                      className="choice"
+                      onClick={() => open(action)}
+                    >
+                      <Icon size={18} />
+                      {title}
+                      <ChevronRight size={15} />
+                    </button>
+                  ))}
+                {pausedItems(data.series).length > 0 && (
+                  <button className="choice" onClick={() => open("repeats")}>
+                    <Repeat2 size={18} />
+                    Paused repeats
+                    <ChevronRight size={15} />
+                  </button>
+                )}
+                {!live && (
+                  <button
+                    className="choice"
+                    onClick={() => {
+                      if (!reset) {
+                        confirmReset(true);
+                        return;
+                      }
+                      try {
+                        for (const k of [
+                          key,
+                          ...["shelf", "logs-view", "snapshots", "money"].map(
+                            (s) => "sunnys-desk:" + s,
+                          ),
+                        ])
+                          localStorage.removeItem(k);
+                      } catch {}
+                      location.reload();
+                    }}
+                  >
+                    <RotateCcw size={17} />
+                    {reset
+                      ? "Clear all local edits and restore sample? Click to confirm"
+                      : "Reset sample data and designs"}
+                  </button>
+                )}
+              </>
+            )}
+          </Modal>
+        )}
+        {changedStyle && (
+          <div className="style-flash" role="status">
+            <Palette size={16} />
+            {changedStyle}
+          </div>
+        )}
+        {pending && (
+          <Modal title="Discard your edits?" close={() => setPending(null)}>
+            <p className="note">
+              You have unsaved changes to{" "}
+              {popup?.fields?.title.trim() || "this item"}.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button className="btn" onClick={() => display(pending)}>
+                Discard edits
+              </button>
+              <button
+                autoFocus
+                className="btn primary"
+                onClick={() => setPending(null)}
+              >
+                Keep editing
+              </button>
+            </div>
+          </Modal>
+        )}
+        {notice && (!popup || !notice.history) && (
+          <div className="toast" role="status">
+            <span>{notice.text}</span>
+            {notice.history && future.current.length > 0 && (
+              <button onClick={() => stepHistory(true)}>
+                <Redo2 size={15} />
+                Redo
+              </button>
+            )}
+            {notice.history && past.current.length > 0 && (
+              <button onClick={() => stepHistory()}>
+                <Undo2 size={15} />
+                Undo
+              </button>
+            )}
+            <IconBtn
+              label="Dismiss message"
+              icon={X}
+              onClick={() => notify(null)}
+            />
+          </div>
+        )}
+      </div>
+    </CategoriesProvider>
+  );
+}
+function Proposal({
+  items,
+  apply,
+  close,
+}: {
+  items: Item[];
+  close: () => void;
+  apply: (items: Item[], text: string) => void;
+}) {
+  const today = dayItems(items, TODAY);
+  const demo = today.find(
+    (i) =>
+      i.id === "demo" &&
+      i.start !== null &&
+      i.end !== null &&
+      !i.completed &&
+      i.kind === "task",
+  );
+  const proposed = demo
+    ? { ...demo, start: demo.start! + 30, end: demo.end! + 30 }
+    : null;
+  const blocked =
+    proposed && (proposed.end > 1440 || conflicts(items, proposed).length > 0);
+  return (
+    <div className="proposal">
+      <span className="note">Simulated MCP request · Monday, March 1</span>
+      <h3>“I’m running 30 minutes late.”</h3>
+      {demo && proposed && !blocked ? (
+        <>
+          <p>Move the evening task back by 30 minutes.</p>
+          <article>
+            <b>{demo.title}</b>
+            <div>
+              {time(demo.start!)} <ArrowRight size={15} />{" "}
+              <strong>{time(proposed.start)}</strong> – {time(proposed.end)}
+            </div>
+          </article>
+          <b className="flex items-center gap-2">
+            <LockKeyhole size={15} /> Staying fixed
+          </b>
+          {today
+            .filter(
+              (i) => i.kind === "event" && i.start !== null && i.start >= NOW,
+            )
+            .map((i) => (
+              <div className="fixed-plan" key={i.id}>
+                <span>{i.title}</span>
+                {time(i.start!)}
+              </div>
+            ))}
+        </>
+      ) : (
+        <p>
+          No safe change to suggest. The evening task was moved, completed, or
+          removed, or another block is in the way.
+        </p>
+      )}
+      <div className="flex justify-end gap-2 mt-6">
+        <button className="btn" onClick={close}>
+          Dismiss
+        </button>
+        {proposed && !blocked && (
+          <button
+            className="btn primary"
+            onClick={() =>
+              apply(
+                items.map((i) => (i.id === proposed.id ? proposed : i)),
+                "Applied agent suggestion",
+              )
+            }
+          >
+            Accept change
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

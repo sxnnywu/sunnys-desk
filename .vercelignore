@@ -1,0 +1,8 @@
+.desk-private/
+.env*
+*.desk-backup.json
+test-results/
+playwright-report/
+.git/
+docs/
+tests/

@@ -1,0 +1,43 @@
+{
+  "name": "sunnys-desk",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack --hostname 127.0.0.1 --port 3217",
+    "build": "next build --webpack",
+    "start": "next start --hostname 127.0.0.1",
+    "test": "node --experimental-strip-types --test lib/*.test.ts",
+    "check": "tsc --noEmit",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/caveat": "^5.3.1",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/lora": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "@fontsource-variable/playfair-display": "^5.3.1",
+    "@fontsource/dm-serif-display": "^5.3.1",
+    "@fontsource/space-mono": "^5.3.1",
+    "@vercel/blob": "^3.0.0",
+    "google-auth-library": "^11.4.1",
+    "jose": "^6.3.1",
+    "lucide-react": "^1.94.0",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "postcss": "^8",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "typescript": "^5.9.3"
+  },
+  "type": "module"
+}

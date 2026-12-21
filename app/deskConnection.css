@@ -1,0 +1,72 @@
+.desk-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  color: #383039;
+  background: #fffdfd;
+  font:
+    450 15px/1.6 "DM Sans Variable",
+    sans-serif;
+}
+.desk-gate section {
+  max-width: 365px;
+}
+.desk-gate svg {
+  margin: 0 auto 15px;
+  color: #915955;
+  fill: #ffdcab;
+}
+.desk-gate h1 {
+  font:
+    530 42px/1.15 "Newsreader Variable",
+    Georgia,
+    serif;
+  letter-spacing: -0.045em;
+}
+.desk-gate p {
+  margin: 12px auto;
+  color: #726970;
+}
+.desk-google {
+  display: grid;
+  justify-content: center;
+  margin-top: 24px;
+}
+.desk-gate button,
+.desk-problem button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.desk-problem {
+  position: fixed;
+  z-index: 20;
+  bottom: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 650px;
+  width: calc(100% - 22px);
+  box-shadow: 0 6px 22px #42252718;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: #fff3df;
+  color: #523a2c;
+  font-size: 14px;
+}
+.desk-problem button {
+  font-weight: 600;
+}
+.desk-restore {
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 14px;
+  font-size: 14px;
+}
+.desk-restore p {
+  margin-bottom: 10px;
+}

@@ -1,0 +1,295 @@
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { conflicts, duration, label, time, type Item } from "../lib/planner";
+import { displayEnd } from "../lib/calendarBlocks";
+import type { PlannerProps } from "./Planner";
+import "./calendarGestures.css";
+
+type Point = { x: number; y: number };
+type Drag = {
+  item: Item;
+  resize: boolean;
+  offset: number;
+  origin: HTMLElement | null;
+};
+type Target = { element: HTMLElement; item: Item };
+type Preview = Point & { drag: Drag; target: Target | null };
+
+const snap = (value: number) => Math.round(value / 15) * 15;
+const firstMinute = (lane: HTMLElement) => Number(lane.dataset.firstMinute);
+
+function minuteAt(lane: HTMLElement, y: number) {
+  const rect = lane.getBoundingClientRect();
+  const first = firstMinute(lane);
+  return first + ((y - rect.top) / rect.height) * (1440 - first);
+}
+
+// Hit-test the visible surface, including sticky dates. Pointer capture keeps
+// the pointer's event target constant even while crossing columns.
+function destination(
+  root: HTMLElement,
+  drag: Drag,
+  point: Point,
+): Target | null {
+  const { item, resize, offset, origin } = drag;
+  const hit = document.elementFromPoint(point.x, point.y);
+  if (!hit || !root.contains(hit)) return null;
+  const day = hit.closest<HTMLElement>("[data-calendar-date]");
+  if (!resize && day)
+    return { element: day, item: { ...item, date: day.dataset.calendarDate! } };
+
+  const lane = hit.closest<HTMLElement>("[data-calendar-lane]");
+  if (!lane) return null;
+  const minute = minuteAt(lane, point.y) - offset;
+  if (resize && origin) {
+    const end = Math.min(1440, Math.max(item.start! + 15, snap(minute)));
+    return { element: origin, item: { ...item, end } };
+  }
+  const first = firstMinute(lane);
+  if (item.start !== null && item.end === null) {
+    const start =
+      origin && Math.abs(minute - item.start) < 7.5
+        ? item.start
+        : Math.max(first, Math.min(1425, snap(minute)));
+    return {
+      element: lane,
+      item: { ...item, date: lane.dataset.calendarLane!, start },
+    };
+  }
+  const length =
+    item.start !== null && item.end !== null
+      ? item.end - item.start
+      : (item.minutes ?? 30);
+  if (length > 1440 - first) return null;
+  const start = Math.max(first, Math.min(1440 - length, snap(minute)));
+  return {
+    element: lane,
+    item: {
+      ...item,
+      date: lane.dataset.calendarLane!,
+      start,
+      end: start + length,
+    },
+  };
+}
+
+// Scroll just inside the viewport edges, without turning a date drop into a
+// time drop. Read the live grid each frame so Fit and zoom use the same math.
+function scrollGrid(lane: HTMLElement, point: Point) {
+  const area = lane.closest<HTMLElement>(".calendar-overflow")!;
+  const dates = area.querySelector(".day-heads")!.getBoundingClientRect();
+  const gutter = area.querySelector(".hour-labels")!.getBoundingClientRect();
+  const rect = area.getBoundingClientRect();
+  const speed = (near: number, far: number) =>
+    Math.round((Math.max(0, 24 - far) - Math.max(0, 24 - near)) / 3);
+  const dy = speed(point.y - dates.bottom, rect.bottom - point.y);
+  const dx = speed(
+    point.x - Math.max(rect.left, gutter.right),
+    rect.right - point.x,
+  );
+  if (dy || dx) area.scrollBy(dx, dy);
+}
+
+function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
+  const { x, y, drag, target } = preview;
+  const item = target?.item ?? drag.item;
+  const timed = item.start !== null && item.end !== null;
+  const overlap = target && conflicts(items, item).length > 0;
+  const lane = target?.element.dataset.calendarLane ? target.element : null;
+  const first = lane ? firstMinute(lane) : 0;
+  const position = ((item.start! - first) / (1440 - first)) * 100;
+  const status = !target
+    ? drag.resize
+      ? "Release to cancel"
+      : "Drop on a date or time"
+    : label(item.date) +
+      (item.start === null
+        ? " · Anytime"
+        : " · " + time(item.start) + (timed ? " – " + time(item.end!) : ""));
+  return (
+    <>
+      {target &&
+        createPortal(
+          lane ? (
+            <div
+              aria-hidden="true"
+              data-cat={item.category}
+              data-overlap={overlap || undefined}
+              className={"calendar-ghost" + (timed ? "" : " calendar-point")}
+              style={{
+                top: position + "%",
+                height:
+                  ((displayEnd(item, items) - item.start!) / (1440 - first)) *
+                    100 +
+                  "%",
+              }}
+            >
+              {item.short || item.title}
+            </div>
+          ) : (
+            <i aria-hidden="true" className="calendar-date-target" />
+          ),
+          target.element,
+        )}
+      <div
+        role="status"
+        className="calendar-drag-hint"
+        data-overlap={overlap || undefined}
+        style={{
+          left:
+            "clamp(min(138px, 50vw), " + x + "px, max(100vw - 138px, 50vw))",
+          top: y < 96 ? y + 22 : y - 22,
+          translate: y < 96 ? "-50% 0" : "-50% -100%",
+        }}
+      >
+        <strong>{item.title}</strong>
+        {target && timed && <span> · {duration(item.end! - item.start!)}</span>}
+        {overlap && <b> · Overlap</b>}
+        <div>{status}</div>
+      </div>
+    </>
+  );
+}
+
+export default function CalendarGestures({
+  area,
+  p,
+}: {
+  area: RefObject<HTMLDivElement | null>;
+  p: PlannerProps;
+}) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const planner = useEffectEvent(() => p);
+
+  useEffect(() => {
+    const grid = area.current;
+    if (!grid || p.preview) return;
+    const root = grid.closest<HTMLElement>(".tl-split") ?? grid;
+    let cleanup: (() => void) | undefined;
+
+    function down(e: PointerEvent) {
+      if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element))
+        return;
+      const source = e.target.closest<HTMLElement>("[data-calendar-source]");
+      if (!source || !root.contains(source)) return;
+      const origin = source.closest<HTMLElement>("[data-calendar-lane]");
+      // Keep the list naturally scrollable on a phone. Drag from its icon.
+      if (e.pointerType === "touch" && !origin && !e.target.closest(".tl-icon"))
+        return;
+      const item = planner().items.find(
+        (i) => i.id === source.dataset.calendarSource,
+      );
+      if (!item || (item.kind !== "task" && item.kind !== "flex")) return;
+      cleanup?.();
+      const resize = !!e.target.closest(".calendar-resize");
+      const drag: Drag = {
+        item,
+        origin,
+        resize,
+        // The original compact themes place the start at the pointer.
+        // Timeline keeps the grabbed point under the pointer as it moves.
+        offset:
+          origin &&
+          (resize || planner().theme === "timeline" || item.end === null)
+            ? minuteAt(origin, e.clientY) -
+              (resize ? displayEnd(item, planner().items) : item.start!)
+            : 0,
+      };
+      const controller = new AbortController();
+      const options = { signal: controller.signal, capture: true };
+      let active = false;
+      let frame = 0;
+      let point = { x: e.clientX, y: e.clientY };
+      const cancel = () => {
+        controller.abort();
+        cancelAnimationFrame(frame);
+        delete source.dataset.moving;
+        delete root.dataset.dragging;
+        if (active) setPreview(null);
+        cleanup = undefined;
+      };
+      cleanup = cancel;
+      const update = () => {
+        const target = destination(root, drag, point);
+        setPreview({ ...point, drag, target });
+        if (target?.element.dataset.calendarLane)
+          scrollGrid(target.element, point);
+        else if (
+          !origin &&
+          !target &&
+          point.y >= 0 &&
+          point.y < 60 &&
+          root.getBoundingClientRect().top < 0
+        )
+          // On a phone or a long list the target dates can be above the fold.
+          window.scrollBy(0, -10);
+      };
+      // Also refresh when scrolling under a stationary pointer, including
+      // wheel/trackpad input. Edge scrolling stops when the viewport stops.
+      const scheduleUpdate = () => {
+        if (!active) return;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(update);
+      };
+      const move = (event: PointerEvent) => {
+        if (event.pointerId !== e.pointerId) return;
+        point = { x: event.clientX, y: event.clientY };
+        if (!active) {
+          if (Math.hypot(point.x - e.clientX, point.y - e.clientY) < 5) return;
+          active = true;
+          // Capture on a neutral ancestor so a release (even after Escape)
+          // never dispatches an edit click on the button or the drop lane.
+          root.setPointerCapture(event.pointerId);
+          source.dataset.moving = "";
+          root.dataset.dragging = resize ? "resize" : "move";
+        }
+        scheduleUpdate();
+      };
+      const finish = (event: PointerEvent) => {
+        if (event.pointerId !== e.pointerId) return;
+        const next =
+          active &&
+          destination(root, drag, { x: event.clientX, y: event.clientY })?.item;
+        cancel();
+        if (
+          next &&
+          (next.start !== item.start ||
+            next.end !== item.end ||
+            next.date !== item.date)
+        )
+          planner().move(next);
+      };
+      window.addEventListener("pointermove", move, options);
+      window.addEventListener("pointerup", finish, options);
+      window.addEventListener("pointercancel", cancel, options);
+      window.addEventListener("scroll", scheduleUpdate, options);
+      // Ignore the previous button losing focus when pointerdown focuses
+      // the drag source. Only leaving the browser should cancel the gesture.
+      window.addEventListener("blur", cancel, { signal: controller.signal });
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }
+        },
+        options,
+      );
+    }
+    root.addEventListener("pointerdown", down);
+    return () => {
+      cleanup?.();
+      root.removeEventListener("pointerdown", down);
+    };
+  }, [area, p.preview]);
+
+  return (
+    preview &&
+    createPortal(
+      <DropPreview preview={preview} items={p.items} />,
+      area.current!.closest(".desk")!,
+    )
+  );
+}

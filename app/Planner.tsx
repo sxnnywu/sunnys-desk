@@ -1,0 +1,939 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import {
+  CalendarDays,
+  CalendarRange,
+  Clock3,
+  NotebookPen,
+  ChevronDown,
+  SlidersHorizontal,
+  Maximize2,
+  Minimize2,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Check,
+  Ellipsis,
+  Moon,
+  Sparkles,
+  ArrowUpRight,
+  ArrowRight,
+  History,
+  Timer,
+  Sunrise,
+  List,
+  ArrowUp,
+  CircleAlert,
+  CalendarClock,
+  LockKeyhole,
+  Coffee,
+} from "lucide-react";
+import {
+  type Item,
+  addDays,
+  monday,
+  dayItems,
+  clockTitle,
+  LIVE_CLOCK,
+  NOW,
+  TODAY,
+  time,
+  duration,
+  label,
+  capacity,
+  conflicts,
+} from "../lib/planner";
+import { localTimestamp } from "../lib/clock";
+import { IconBtn, catIcon } from "./ui";
+import Artwork from "./Artwork";
+import CalendarGestures from "./CalendarGestures";
+import { calendarBlocks } from "../lib/calendarBlocks";
+import type { ThemeId, TaskEditor } from "./themes";
+
+export type Panel =
+  | "shortcuts"
+  | "repeats"
+  | "filter"
+  | "new"
+  | "edit"
+  | "jump"
+  | "available"
+  | "routines"
+  | "log"
+  | "earlier"
+  | "assistant"
+  | "settings"
+  | "gallery";
+export type Filter = "All items" | "Remaining" | "Tasks" | "Events";
+export type View = {
+  items: Item[];
+  date: string;
+  filter: Filter;
+  selected: string;
+  expanded: boolean;
+  weekTab: boolean;
+};
+type Props = View & {
+  itemsFor: (date: string) => Item[];
+  split?: {
+    editor: TaskEditor;
+    chooseEditor: (editor: TaskEditor) => void;
+    category: string;
+    chooseCategory: (category: string) => void;
+    inline?: { id: string; form: ReactNode };
+  };
+  theme: ThemeId;
+  preview?: boolean;
+  open: (
+    panel: Panel,
+    args?: { item?: Item; date?: string; minute?: number; focusTime?: boolean },
+  ) => void;
+  focusDay: (d: string) => void;
+  onSelect: (id: string) => void;
+  toggle: (item: Item) => void;
+  expand: () => void;
+  tab: (week: boolean) => void;
+  move: (item: Item) => void;
+  add: (date: string, title: string) => void;
+};
+const thisWeek = (date: string) =>
+  Array.from({ length: 7 }, (_, i) => addDays(monday(date), i));
+export type PlannerProps = Props;
+export const isNow = (item: Item) =>
+  item.date === TODAY &&
+  item.start !== null &&
+  item.end !== null &&
+  item.start <= NOW &&
+  item.end > NOW;
+function Greeting({
+  items,
+  theme,
+  open,
+}: Pick<Props, "items" | "theme" | "open">) {
+  const today = dayItems(items, TODAY).filter((i) => i.start !== null);
+  const current = today.filter(isNow);
+  const upcoming = today.filter((i) => i.start! > NOW && i.kind !== "routine");
+  const next = upcoming[0];
+  const later =
+    upcoming.find((i) => i.kind === "event" && i !== next) ?? upcoming[1];
+  const { gaps } = capacity(items, TODAY);
+  const largest = Math.max(0, ...gaps.map((g) => g.end - g.start));
+  const now = current[0];
+  const clock = (t: number) => time(t).replace(":00", "");
+  const showItem = (item?: Item) =>
+    item
+      ? open(item.kind === "routine" ? "routines" : "edit", {
+          item,
+          date: item.date,
+        })
+      : open("available", { date: TODAY });
+  const nowTitle =
+    current.length > 1
+      ? "Plans overlap"
+      : (now?.title ??
+        "Free for " + duration(gaps[0] ? gaps[0].end - gaps[0].start : 0));
+  return (
+    <div className="greeting">
+      <div className="hello">
+        <div className="dateline">
+          <button onClick={() => open("jump")}>
+            <CalendarDays size={16} />
+            {label(TODAY, {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+            })}
+          </button>
+          <span>·</span>
+          <span className="clock" title={clockTitle()}>
+            <Clock3 size={15} />
+            {time(NOW)}
+          </span>
+        </div>
+        <h1>
+          Good {NOW < 720 ? "morning" : NOW < 1080 ? "afternoon" : "evening"},{" "}
+          <em>
+            Sunny
+            <svg
+              className="underline-mark"
+              viewBox="0 0 150 15"
+              fill="none"
+              preserveAspectRatio="none"
+            >
+              <path
+                d="M3 11Q62 -1 146 6Q109 6 68 13"
+                stroke="var(--accent)"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </em>
+          <svg
+            className="heart"
+            viewBox="0 0 50 48"
+            fill="var(--accent)"
+            stroke="currentColor"
+            strokeWidth="2.25"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          >
+            <path d="M22 41C16 33 0 18 6 10Q13 1 24 19C26 8 39 -2 44 9C50 20 31 33 22 41Z" />
+          </svg>
+        </h1>
+        <div className="glance">
+          <button onClick={() => showItem(now)}>
+            <span>
+              <i />
+              Now{current.length === 1 ? " · until " + clock(now.end!) : ""}
+            </span>
+            <strong title={current.map((i) => i.title).join(" + ")}>
+              {nowTitle}
+            </strong>
+          </button>
+          <button onClick={() => showItem(next)}>
+            <span>
+              <i />
+              Next{next ? " · in " + duration(next.start! - NOW) : ""}
+            </span>
+            <strong>{next?.title ?? "Open time"}</strong>
+          </button>
+          <button onClick={() => showItem(later)}>
+            <span>
+              <i />
+              Later{later ? " · " + clock(later.start!) : ""}
+            </span>
+            <strong>{later?.title ?? "Open time"}</strong>
+          </button>
+          <button onClick={() => open("available", { date: TODAY })}>
+            <span>
+              <i />
+              Largest gap
+            </span>
+            <strong>
+              {duration(largest)} free <ArrowUpRight size={14} />
+            </strong>
+          </button>
+        </div>
+      </div>
+      <Artwork theme={theme} />
+    </div>
+  );
+}
+
+export function DayRow({ item, p }: { item: Item; p: Props }) {
+  const current = isNow(item),
+    done = !!item.completed,
+    task = item.kind === "task",
+    routine = item.kind === "routine";
+  const clash = conflicts(p.items, item).length > 0;
+  const Icon = catIcon(item.category);
+  const edit = () =>
+    p.open(routine ? "routines" : "edit", { item, date: item.date });
+  return (
+    <div
+      className={
+        "day-row " +
+        (current ? "current " : "") +
+        (done ? "done " : "") +
+        (p.selected === item.id ? "chosen" : "")
+      }
+      data-cat={item.category}
+      onMouseEnter={() => p.onSelect(item.id)}
+      onMouseLeave={() => p.onSelect("")}
+      onFocus={() => p.onSelect(item.id)}
+      onBlur={() => p.onSelect("")}
+    >
+      {task ? (
+        <button
+          className="tick"
+          role="checkbox"
+          aria-checked={done}
+          aria-label={(done ? "Reopen " : "Complete ") + item.title}
+          onClick={() => p.toggle(item)}
+        >
+          <span>{done && <Check size={13} strokeWidth={3} />}</span>
+        </button>
+      ) : (
+        <button
+          className="tick"
+          onClick={edit}
+          aria-label={
+            (routine ? "Protected time" : "Fixed event") + " · " + item.title
+          }
+        >
+          {routine ? (
+            <Moon size={17} />
+          ) : item.kind === "flex" ? (
+            <Coffee size={16} />
+          ) : (
+            <CalendarDays size={16} />
+          )}
+        </button>
+      )}
+      <button
+        className="row-time"
+        onClick={edit}
+        title={
+          item.start === null
+            ? "Set time"
+            : time(item.start) +
+              (item.end === null ? "" : " – " + time(item.end))
+        }
+      >
+        {item.start === null ? "Anytime" : time(item.start)}
+      </button>
+      <button onClick={edit} className="row-title" title={item.title}>
+        <span>
+          {item.title}
+          {item.companion && " + " + item.companion}
+        </span>
+        {clash && <CircleAlert color="var(--alert)" size={15} />}
+        {current && <small>Now</small>}
+        {item.due && (
+          <small>
+            Due{" "}
+            {item.due === TODAY
+              ? "today"
+              : label(item.due, { month: "short", day: "numeric" })}
+          </small>
+        )}
+      </button>
+      <button onClick={edit} className="category" aria-label={item.category}>
+        <Icon size={13} />
+        {item.category}
+      </button>
+      {p.theme === "notebook" && (
+        <button className="nb-duration" onClick={edit}>
+          {item.start !== null && item.end !== null
+            ? duration(item.end - item.start)
+            : "—"}
+        </button>
+      )}
+      <IconBtn icon={Ellipsis} label={"Edit " + item.title} onClick={edit} />
+    </div>
+  );
+}
+
+export function filteredRows(
+  items: Item[],
+  date: string,
+  filter: Filter,
+  includeReservations = false,
+) {
+  return dayItems(items, date).filter((i) => {
+    if (!includeReservations && i.kind === "flex" && i.start === null)
+      return false;
+    if (i.kind === "routine" && i.id !== "wind-" + date) return false;
+    if (filter === "Remaining")
+      return (
+        !i.completed &&
+        !(
+          date <= TODAY &&
+          i.end !== null &&
+          (date < TODAY || i.end <= NOW) &&
+          i.kind !== "task"
+        )
+      );
+    if (filter === "Tasks") return i.kind === "task";
+    if (filter === "Events") return i.kind === "event";
+    return true;
+  });
+}
+
+function Day({ date, p }: { date: string; p: Props }) {
+  const [fold, setFold] = useState(false),
+    [typing, setTyping] = useState(false);
+  const rows = filteredRows(p.items, date, p.filter);
+  const heading =
+    date === TODAY
+      ? "Today"
+      : date === addDays(TODAY, 1)
+        ? "Tomorrow"
+        : label(date, { weekday: "long" });
+  return (
+    <section className="day-group">
+      <div className="day-label">
+        <button aria-expanded={!fold} onClick={() => setFold(!fold)}>
+          <ChevronDown
+            size={16}
+            style={{ transform: fold ? "rotate(-90deg)" : "" }}
+          />
+          <strong className={date === TODAY ? "today-mark" : ""}>
+            {heading}
+          </strong>
+          <span>
+            {label(date, {
+              weekday:
+                date <= addDays(TODAY, 1) && date >= TODAY
+                  ? "short"
+                  : undefined,
+              month: "short",
+              day: "numeric",
+            })}
+          </span>
+        </button>
+        <div className="ml-auto flex items-center gap-1">
+          <IconBtn
+            icon={Sunrise}
+            label={"Daily routines for " + label(date)}
+            onClick={() => p.open("routines", { date })}
+          />
+          <IconBtn
+            icon={Plus}
+            label={"Add to " + label(date)}
+            onClick={() => p.open("new", { date })}
+          />
+        </div>
+      </div>
+      {!fold && (
+        <>
+          {rows.map((item) => (
+            <DayRow key={item.id} item={item} p={p} />
+          ))}
+          {typing ? (
+            <form
+              className="inline-add"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const field = e.currentTarget.elements.namedItem(
+                  "task",
+                ) as HTMLInputElement;
+                if (field.value.trim()) {
+                  p.add(date, field.value.trim());
+                  field.value = "";
+                } else setTyping(false);
+              }}
+            >
+              <Plus size={16} />
+              <input
+                placeholder="Task name"
+                name="task"
+                aria-label="Task name"
+                autoFocus
+                onBlur={() => setTyping(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setTyping(false);
+                }}
+              />
+              <span>Enter to save</span>
+            </form>
+          ) : (
+            <button className="inline-add" onClick={() => setTyping(true)}>
+              <Plus size={15} />
+              {rows.length ? "Add item" : "Nothing here · Add item"}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Daybook({ p }: { p: Props }) {
+  const list = useRef<HTMLDivElement>(null);
+  const count = Math.round(
+    (Date.parse(addDays(monday(p.date), 7)) - Date.parse(p.date)) / 86400000,
+  );
+  useEffect(() => {
+    list.current?.scrollTo({ top: 0 });
+  }, [p.date, p.filter]);
+  return (
+    <section className="paper daybook">
+      <div className="pane-head">
+        <h2>
+          <NotebookPen />
+          Daybook
+        </h2>
+        <div className="tools">
+          <button className="btn small" onClick={() => p.open("filter")}>
+            <SlidersHorizontal size={14} />
+            {p.filter}
+            <ChevronDown size={14} />
+          </button>
+          <span className="divider" />
+          <IconBtn
+            icon={CalendarClock}
+            label="Jump to date"
+            onClick={() => p.open("jump")}
+          />
+        </div>
+      </div>
+      <div className="day-list" ref={list} key={p.preview ? "preview" : "main"}>
+        {Array.from(
+          { length: p.preview ? Math.min(2, count) : count },
+          (_, i) => {
+            const d = addDays(p.date, i);
+            return <Day date={d} key={d} p={p} />;
+          },
+        )}
+        <button
+          className="next-week"
+          onClick={() => p.focusDay(addDays(p.date, count))}
+        >
+          Next week <ArrowRight size={15} />
+        </button>
+      </div>
+      <Availability p={p} />
+    </section>
+  );
+}
+export function Availability({ p }: { p: Props }) {
+  const cap = capacity(p.items, p.date);
+  const reserved = dayItems(p.items, p.date).filter(
+    (x) => x.kind === "flex" && x.start === null,
+  );
+  return (
+    <button className="availability" onClick={() => p.open("available")}>
+      <Clock3 size={17} />
+      <b>
+        {duration(Math.abs(cap.free))} {cap.free < 0 ? "short" : "unclaimed"}
+      </b>
+      <span>
+        {cap.reserved
+          ? duration(cap.reserved) + " reserved"
+          : cap.gaps.length + " open gaps"}
+        {reserved.length > 0
+          ? " · " + reserved.map((r) => r.title).join(" & ")
+          : ""}
+      </span>
+      <ChevronRight size={17} />
+    </button>
+  );
+}
+const tiny: Record<string, string> = {
+  Workout: "Gym",
+  Design: "UX",
+  Lunch: "Meal",
+  LinkedIn: "Post",
+  "Oro call": "Oro",
+  Dinner: "Dine",
+  Unwind: "Rest",
+  Pilates: "Fit",
+  Coffee: "Café",
+  Books: "Read",
+  Pottery: "Clay",
+  Dentist: "Appt",
+  Research: "Read",
+  Brunch: "Eat",
+  Museum: "Art",
+  Movie: "Film",
+  Market: "Shop",
+  Family: "Call",
+};
+function blockTime(start: number, end: number | null) {
+  const compact = (minute: number) =>
+    time(minute).replace(":00", "").replace(" ", "").toLowerCase();
+  if (end === null) return compact(start);
+  const from = compact(start);
+  const to = compact(end);
+  return (
+    (from.slice(-2) === to.slice(-2) ? from.slice(0, -2) : from) + "–" + to
+  );
+}
+
+export function Calendar({ p }: { p: Props }) {
+  const week = thisWeek(p.date);
+  const currentWeek = week.includes(TODAY);
+  const full = p.expanded;
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const first = full
+    ? 0
+    : Math.min(
+        // An early-morning clock belongs on the grid, above the usual 8 AM start.
+        currentWeek ? Math.min(8, Math.floor(NOW / 60)) : 8,
+        ...p.items
+          .filter(
+            (i) =>
+              week.includes(i.date) && i.kind !== "routine" && i.start != null,
+          )
+          .map((i) => Math.floor(i.start! / 60)),
+      );
+  const hours = 24 - first;
+  useLayoutEffect(() => {
+    const area = scrollArea.current;
+    const grid = area?.querySelector<HTMLElement>(".calendar-body");
+    const dates = area?.querySelector<HTMLElement>(".day-heads");
+    if (!area || !grid || !dates) return;
+    if (!full) area.scrollLeft = 0;
+    if (p.theme !== "timeline") {
+      const initial = LIVE_CLOCK && currentWeek ? Math.max(0, NOW / 60 - 2) : 7;
+      area.scrollTop = full ? (grid.clientHeight / 24) * initial : 0;
+      return;
+    }
+
+    // Start near now. Zoom around the time the user is viewing, including
+    // when the Style panel changes the available space on a narrow screen.
+    let lastHeight = 0;
+    let lastViewport = 0;
+    let center = NOW / 60 - first;
+    const rememberCenter = () => {
+      // Shrinking the grid can clamp scrollTop before the resize callback.
+      if (lastHeight && Math.abs(grid.clientHeight - lastHeight * hours) < 1)
+        center = (area.scrollTop + lastViewport / 2) / lastHeight;
+    };
+    const alignHours = () => {
+      const height = grid.getBoundingClientRect().height / hours;
+      const viewport =
+        area.clientHeight -
+        dates.offsetHeight -
+        parseFloat(getComputedStyle(grid).marginTop);
+      if (
+        !height ||
+        viewport <= 0 ||
+        (height === lastHeight && viewport === lastViewport)
+      )
+        return;
+      const visibleHours = viewport / height;
+      if (!lastHeight || lastHeight * hours <= lastViewport + 1) {
+        // Start at the first hour if the current block will still be in view.
+        const now = NOW / 60 - first;
+        const start =
+          now + 1 <= visibleHours ? 0 : Math.floor(now - visibleHours / 2);
+        area.scrollTop = Math.max(0, start) * height;
+      } else {
+        area.scrollTop = center * height - viewport / 2;
+      }
+      lastHeight = height;
+      lastViewport = viewport;
+      rememberCenter();
+    };
+    alignHours();
+    area.addEventListener("scroll", rememberCenter);
+    const observer = new ResizeObserver(alignHours);
+    observer.observe(area);
+    observer.observe(grid);
+    observer.observe(dates);
+    return () => {
+      area.removeEventListener("scroll", rememberCenter);
+      observer.disconnect();
+    };
+  }, [p.theme, full, hours, first, currentWeek, TODAY]);
+  // Opening a row should reveal its matching block without scrolling the page.
+  // Hovering and typing in the inline form leave the user's scroll alone.
+  const editingId = p.split?.inline?.id;
+  useLayoutEffect(() => {
+    const area = scrollArea.current;
+    if (!editingId || !area) return;
+    const block = area.querySelector<HTMLElement>(".block-event.linked");
+    const header = area.querySelector(".day-heads");
+    if (!block || !header) return;
+    const rect = block.getBoundingClientRect();
+    const top = header.getBoundingClientRect().bottom;
+    const bottom = area.getBoundingClientRect().bottom;
+    if (rect.top < top || rect.bottom > bottom) {
+      area.scrollTop +=
+        rect.top - top - Math.max(0, (bottom - top - rect.height) / 2);
+    }
+  }, [editingId]);
+  const days = week.map((date) =>
+    dayItems(p.items, date).filter(
+      (i) =>
+        i.start !== null &&
+        (i.end === null ? i.start >= first * 60 : i.end > first * 60),
+    ),
+  );
+  const blocks = days.map((day) => calendarBlocks(day, first * 60));
+  return (
+    <section className={"paper week-pane" + (full ? " expanded" : "")}>
+      {(p.theme !== "calendar" || full) && (
+        <div className="pane-head">
+          <h2>
+            <CalendarRange />
+            {currentWeek ? "This week" : "Week"}{" "}
+          </h2>
+          <button className="week-range" onClick={() => p.open("jump")}>
+            {label(week[0], { month: "short", day: "numeric" })} –{" "}
+            {label(week[6], {
+              month:
+                week[6].slice(0, 7) === week[0].slice(0, 7)
+                  ? undefined
+                  : "short",
+              day: "numeric",
+            })}
+            <ChevronDown size={13} />
+          </button>
+          <div className="tools">
+            <IconBtn
+              icon={ChevronLeft}
+              label="Previous week"
+              onClick={() => p.focusDay(addDays(p.date, -7))}
+            />
+            <button className="btn small" onClick={() => p.focusDay(TODAY)}>
+              Today
+            </button>
+            <IconBtn
+              icon={ChevronRight}
+              label="Next week"
+              onClick={() => p.focusDay(addDays(p.date, 7))}
+            />
+            <span className="divider" />
+            <IconBtn
+              icon={full ? Minimize2 : Maximize2}
+              label={full ? "Back to daybook" : "Expand week"}
+              onClick={p.expand}
+            />
+          </div>
+        </div>
+      )}
+      <CalendarGestures area={scrollArea} p={p} />
+      <div className="calendar-overflow" ref={scrollArea}>
+        <div className="calendar">
+          <div className="day-heads">
+            <span />
+            {week.map((date) => (
+              <button
+                key={date}
+                onClick={() => {
+                  p.focusDay(date);
+                  if (full) p.expand();
+                  else p.tab(false);
+                }}
+                className={
+                  (date === TODAY ? "is-today " : "") +
+                  (date === p.date ? "is-active" : "")
+                }
+                title={label(date)}
+                data-calendar-date={date}
+                aria-current={date === TODAY ? "date" : undefined}
+                aria-label={label(date)}
+              >
+                <span>{label(date, { weekday: "short" })}</span>
+                <b>{Number(date.slice(-2))}</b>
+              </button>
+            ))}
+          </div>
+          <div
+            className="calendar-body"
+            style={{ "--hours": hours } as CSSProperties}
+          >
+            <div className="hour-labels">
+              {Array.from({ length: hours }, (_, i) => (
+                <span key={i} style={{ top: (i / hours) * 100 + "%" }}>
+                  {time((i + first) * 60).replace(":00", "")}
+                </span>
+              ))}
+            </div>
+            {week.map((date, n) => (
+              <div
+                key={date}
+                className={"lane " + (date === p.date ? "focused" : "")}
+                data-calendar-lane={date}
+                data-first-minute={first * 60}
+                onClick={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const minute =
+                    first * 60 +
+                    Math.floor(
+                      ((e.clientY - rect.top) / rect.height) * hours * 2,
+                    ) *
+                      30;
+                  p.open("new", { date, minute });
+                }}
+              >
+                {blocks[n].map(({ item, start, end, width, left }) => {
+                  const point = item.end === null;
+                  const position = ((start - first * 60) / (hours * 60)) * 100;
+                  const movable = item.kind === "task" || item.kind === "flex";
+                  const warning = !point && conflicts(days[n], item).length > 0;
+                  return (
+                    <button
+                      key={item.id}
+                      data-cat={item.category}
+                      title={
+                        item.title +
+                        " · " +
+                        time(item.start!) +
+                        (point ? "" : " – " + time(end))
+                      }
+                      aria-label={"Open " + item.title + " on " + label(date)}
+                      data-preview-duration={point || undefined}
+                      aria-description={
+                        item.category +
+                        " · " +
+                        time(item.start!) +
+                        (point
+                          ? " · Start only, duration preview"
+                          : " – " + time(end))
+                      }
+                      className={
+                        "block-event " +
+                        item.kind +
+                        (p.split?.category && p.split.category !== item.category
+                          ? " other-category"
+                          : "") +
+                        (point ? " calendar-point" : "") +
+                        (end - start <= 35 ? " short" : "") +
+                        (item.id === p.selected ? " linked" : "") +
+                        (warning ? " conflict" : "")
+                      }
+                      style={{
+                        top: `min(calc(${position}% + 1px), calc(100% - 16px))`,
+                        height: `calc(${((end - start) / (hours * 60)) * 100}% - 2px)`,
+                        width: `calc(${width}% - 3px)`,
+                        left: `calc(${left}% + 1px)`,
+                      }}
+                      data-calendar-source={movable ? item.id : undefined}
+                      onFocus={() => p.onSelect(item.id)}
+                      onBlur={() => p.onSelect("")}
+                      onMouseEnter={() => p.onSelect(item.id)}
+                      onMouseLeave={() => p.onSelect("")}
+                      onClick={() => {
+                        p.focusDay(date);
+                        p.open(item.kind === "routine" ? "routines" : "edit", {
+                          item,
+                          date,
+                        });
+                      }}
+                    >
+                      {p.theme === "timeline" ? (
+                        <span className="block-copy">
+                          <span className="wide-title">
+                            {warning ? "! " : ""}
+                            {item.title}
+                          </span>
+                          <small className="block-time">
+                            {blockTime(item.start!, item.end)}
+                          </small>
+                        </span>
+                      ) : (
+                        <span className="wide-title">
+                          {warning ? "! " : ""}
+                          {full ? item.title : item.short || item.title}
+                        </span>
+                      )}
+                      {!full && p.theme === "calendar" && (
+                        <span className="cal-long">
+                          {warning ? "! " : ""}
+                          {item.title}
+                        </span>
+                      )}
+                      {!full && p.theme !== "timeline" && (
+                        <span className="tiny-title">
+                          {warning ? "! " : ""}
+                          {tiny[item.short || ""] || item.short || item.title}
+                        </span>
+                      )}
+                      {p.theme !== "timeline" && full && end - start >= 60 && (
+                        <small>
+                          {time(item.start!)}
+                          {!point && " – " + time(end)}
+                        </small>
+                      )}
+                      {full && !point && item.kind === "event" && (
+                        <LockKeyhole size={12} />
+                      )}
+                      {movable && (
+                        <i className="calendar-resize" title="Drag to resize" />
+                      )}
+                    </button>
+                  );
+                })}
+                {date === TODAY && (
+                  <time
+                    className="time-marker"
+                    aria-label={"Now · " + time(NOW)}
+                    dateTime={localTimestamp({ today: TODAY, now: NOW })}
+                    style={{
+                      top: ((NOW - first * 60) / (hours * 60)) * 100 + "%",
+                    }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {full && (
+        <div className="cal-help">
+          Select any gap to add an item. Drag tasks to move or pull the lower
+          edge to resize.
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function Planner(p: Props) {
+  return (
+    <>
+      <Greeting theme={p.theme} items={p.items} open={p.open} />
+      <div className="mobile-controls">
+        <button
+          className={!p.weekTab ? "active" : ""}
+          onClick={() => p.tab(false)}
+        >
+          <List size={16} />
+          Daybook
+        </button>
+        <button
+          className={p.weekTab ? "active" : ""}
+          onClick={() => p.tab(true)}
+        >
+          <CalendarRange size={16} />
+          Week
+        </button>
+        <button onClick={() => p.open("log")}>
+          <Timer size={16} />
+          Log
+        </button>
+      </div>
+      {p.date !== TODAY && !p.expanded && (
+        <div className="back-today">
+          <button onClick={() => p.focusDay(TODAY)}>
+            <ArrowUp size={14} />
+            Back to today
+          </button>
+          <button onClick={() => p.open("jump")}>
+            {label(p.date, { month: "long", day: "numeric", year: "numeric" })}
+            <ChevronDown size={14} />
+          </button>
+        </div>
+      )}
+      <div
+        className={
+          "columns" +
+          (p.expanded ? " full" : "") +
+          (p.weekTab ? " week-tab" : "")
+        }
+      >
+        <Daybook p={p} />
+        <Calendar p={p} />
+      </div>
+      <PlannerFooter p={p} />
+    </>
+  );
+}
+export function PlannerFooter({ p }: { p: Props }) {
+  return (
+    <footer>
+      <button onClick={() => p.open("log")}>
+        <Timer size={16} />
+        Quick log
+      </button>
+      <button onClick={() => p.open("earlier")}>
+        <History size={16} />
+        Earlier tasks
+      </button>
+      <button onClick={() => p.open("routines")}>
+        <Sunrise size={16} />
+        Routines
+      </button>
+      {!LIVE_CLOCK && (
+        <button onClick={() => p.open("assistant")}>
+          <Sparkles size={16} />
+          Try agent demo
+        </button>
+      )}
+      <span>{LIVE_CLOCK ? clockTitle() : "Fictional week · Local only"}</span>
+    </footer>
+  );
+}

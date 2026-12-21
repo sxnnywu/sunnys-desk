@@ -1,0 +1,328 @@
+.cal-layout {
+  --agenda-width: clamp(258px, 21cqw, 332px);
+  --week-h: clamp(618px, calc(100dvh - 174px), 964px);
+}
+.sample .cal-layout {
+  --week-h: 625px;
+}
+.cal-header,
+.cal-browse,
+.cal-header h1 button,
+.cal-agenda-title,
+.cal-open,
+.cal-agenda li,
+.cal-agenda > button {
+  display: flex;
+  align-items: center;
+}
+.cal-header {
+  height: 93px;
+  gap: 24px;
+}
+.cal-header h1 button {
+  gap: 9px;
+  font: 640 clamp(26px, 2.4cqw, 36px)/1.25 var(--display);
+  letter-spacing: -0.045em;
+}
+.cal-header h1 em {
+  font-weight: 370;
+  color: var(--muted);
+  font-style: normal;
+}
+.cal-header h1 svg {
+  margin-left: 4px;
+  color: var(--muted);
+}
+.cal-header .cal-mobile {
+  display: none;
+}
+.cal-browse {
+  font-size: 13px;
+  font-weight: 510;
+  gap: 5px;
+}
+.cal-header > span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cal-header .cal-toggle[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--on-accent);
+  border: 1px solid transparent;
+}
+.cal-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cal-layout .week-pane {
+  --pad: 0;
+  border: none;
+  box-shadow: none;
+  height: var(--week-h);
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+.cal-layout .calendar-overflow {
+  padding: 0;
+}
+.cal-layout .day-heads {
+  height: 66px;
+  padding-bottom: 2px;
+}
+.cal-layout .day-heads button {
+  flex-direction: row;
+  gap: 7px;
+  justify-content: center;
+}
+.cal-layout .day-heads button span {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 460;
+}
+.cal-layout .day-heads button b {
+  font-size: 16px;
+}
+.cal-layout .block-event {
+  border: 0;
+  justify-content: center;
+  padding: 0 9px;
+  font: 500 clamp(11px, 0.94cqw, 14px)/1.2 var(--sans);
+  border-radius: 5px;
+}
+.cal-layout .block-event span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-layout .block-event:not(.short) {
+  padding-block: 0;
+}
+.cal-layout .block-event.routine {
+  font-weight: 430;
+}
+.cal-layout .time-marker {
+  height: 1px;
+  left: 0;
+  right: 0;
+}
+.cal-layout .time-marker:before {
+  width: 7px;
+  height: 7px;
+  top: -3px;
+}
+.cal-layout .cal-long {
+  display: none;
+}
+.cal-agenda {
+  border-top: 1px solid var(--line);
+  display: none;
+  overflow: auto;
+  height: var(--week-h);
+  scrollbar-width: thin;
+}
+.cal-agenda-title {
+  height: 48px;
+  padding-top: 14px;
+  gap: 2px;
+}
+.cal-agenda-title h2 {
+  font: 620 17px/1.3 var(--sans);
+  letter-spacing: -0.035em;
+  margin-right: auto;
+}
+.cal-agenda .ib {
+  width: 27px;
+  height: 27px;
+}
+.cal-agenda .ib:last-child {
+  margin-right: -4px;
+}
+.cal-agenda button:hover {
+  color: var(--ink);
+}
+.cal-agenda > button {
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  padding-block: 5px;
+}
+.cal-agenda ol {
+  margin-top: 17px;
+}
+.cal-agenda li {
+  gap: 12px;
+  color: var(--tone);
+  padding: 11px 10px 11px 2px;
+}
+.cal-agenda li.live,
+.cal-agenda li:hover {
+  background: color-mix(in srgb, var(--tint) 44%, var(--bg));
+  border-radius: 6px;
+}
+.cal-agenda li > button:first-child {
+  margin-left: 6px;
+  flex: none;
+}
+.cal-agenda .cal-tick {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+}
+.cal-tick[aria-checked="true"] {
+  background: var(--edge);
+  color: var(--paper);
+}
+.cal-tick[aria-checked="true"] + button span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.cal-agenda li > button:last-child {
+  flex: auto;
+  text-align: left;
+  min-width: 0;
+}
+.cal-agenda li span {
+  display: block;
+  font-size: 14px;
+  font-weight: 520;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cal-agenda li small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cal-agenda li b {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--tone);
+  margin-left: 9px;
+}
+@container desk (min-width:781px) {
+  .with-agenda .cal-split {
+    grid-template-columns: minmax(0, 1fr) var(--agenda-width);
+    gap: 3cqw;
+  }
+  .with-agenda .cal-agenda {
+    display: block;
+  }
+  .cal-layout .calendar .block-event .tiny-title {
+    display: none;
+  }
+  .cal-layout .calendar .block-event .wide-title {
+    display: block;
+  }
+  .cal-layout:not(.with-agenda) .calendar .block-event .cal-long {
+    display: block;
+  }
+  .cal-layout:not(.with-agenda) .calendar .block-event .wide-title {
+    display: none;
+  }
+}
+@container desk (min-width:1260px) {
+  .cal-layout .calendar .block-event .cal-long {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cal-layout .calendar .block-event .wide-title {
+    display: none;
+  }
+  .cal-layout .calendar .block-event.short .cal-long {
+    white-space: nowrap;
+  }
+}
+@container desk (max-width:1040px) {
+  .cal-layout .day-heads button {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .cal-layout .day-heads button span {
+    font-size: 11px;
+  }
+  .cal-layout .calendar {
+    --gutter: 39px;
+  }
+  .cal-layout .block-event {
+    padding-inline: 4px;
+  }
+  .cal-layout .hour-labels span {
+    font-size: 10px;
+    right: 7px;
+  }
+}
+@container desk (max-width:780px) {
+  .cal-header {
+    height: 72px;
+    gap: 9px;
+    justify-content: space-between;
+  }
+  .cal-header .cal-toggle,
+  .cal-header > span {
+    display: none;
+  }
+  .cal-header .cal-mobile {
+    display: flex;
+  }
+  .cal-header h1 button {
+    font-size: clamp(17px, 5cqw, 24px);
+    gap: 5px;
+  }
+  .cal-header h1 svg {
+    margin: 0;
+    width: 12px;
+  }
+  .cal-header .cal-browse {
+    font-size: 12px;
+    gap: 1px;
+  }
+  .cal-browse .ib {
+    width: 26px;
+  }
+  .cal-header .btn {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .cal-layout .calendar {
+    --gutter: 34px;
+  }
+  .cal-layout .hour-labels span {
+    font-size: 9px;
+    right: 4px;
+  }
+  .cal-layout .block-event {
+    font-size: 10px;
+    padding-inline: 2px;
+  }
+  .cal-layout .day-heads button span {
+    font-size: 10px;
+  }
+  .cal-layout.show-day .week-pane {
+    display: none;
+  }
+  .cal-layout.show-day .cal-agenda {
+    display: block;
+    height: auto;
+  }
+}
+@container desk (max-width:370px) {
+  .cal-header h1 em,
+  .cal-header .cal-mobile svg {
+    display: none;
+  }
+}
+@container desk (max-width:780px) {
+  .cal-header > .ib {
+    display: none;
+  }
+}
+.cal-layout .week-pane .block-event:not(.short) {
+  padding-block: 0;
+}

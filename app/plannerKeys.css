@@ -1,0 +1,60 @@
+.pk-help {
+  color: var(--ink);
+  font: 450 14px/1.5 var(--sans);
+}
+.pk-actions,
+.pk-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pk-actions {
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.pk-actions .btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.pk-actions span {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: auto;
+}
+.pk-keys {
+  border-top: 1px solid var(--line);
+  padding-block: 5px;
+}
+.pk-keys span {
+  margin-right: auto;
+}
+.pk-keys kbd {
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: 530 12px/1.5 var(--sans);
+  white-space: nowrap;
+}
+.pk-help .note {
+  margin: 14px 0 0;
+}
+.tl-split [data-row-id]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 9px;
+}
+.tl-repeat {
+  color: var(--muted);
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-left: 5px;
+}
+.tl-split .tl-bottom .pk-hint {
+  padding: 6px;
+}
+@container (max-width: 420px) {
+  .tl-split .tl-bottom .pk-hint {
+    display: none;
+  }
+}

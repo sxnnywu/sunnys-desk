@@ -1,0 +1,387 @@
+.fd-page {
+  margin: 0 auto;
+  width: min(100%, 846px);
+  padding: clamp(18px, 2.1cqw, 40px) 0 32px;
+  --subtle: color-mix(in srgb, var(--ink) 5%, var(--bg));
+}
+.fd-controls,
+.fd-nav,
+.fd-controls button,
+.fd-actions,
+.fd-actions button,
+.fd-meta,
+.fd-heading,
+.fd-free,
+.fd-queue li,
+.fd-item,
+.fd-item > span,
+.fd-agenda summary,
+.fd-shortcuts,
+.fd-shortcuts button,
+.fd-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fd-controls {
+  color: var(--muted);
+  font-weight: 480;
+  letter-spacing: -0.015em;
+}
+.fd-date {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 580;
+  padding: 6px 0;
+}
+.fd-date span + span {
+  display: none;
+}
+.fd-clock {
+  margin-left: 6px;
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+  line-height: 1;
+}
+.fd-nav,
+.fd-free {
+  margin-left: auto;
+}
+.fd-nav {
+  gap: 1px;
+}
+.fd-nav button {
+  min-height: 32px;
+}
+.fd-nav button:not(.ib) {
+  padding: 0 10px;
+  border-radius: 8px;
+}
+.fd-nav button:last-child {
+  margin-left: 7px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.fd-nav button:hover,
+.fd-shortcuts button:hover {
+  background: var(--subtle);
+  color: var(--ink);
+}
+.fd-now {
+  text-align: center;
+  padding: clamp(28px, 3.3cqw, 62px) 0 clamp(45px, 4.5cqw, 80px);
+}
+.fd-dial {
+  width: clamp(140px, 12.8cqw, 196px);
+  margin: 0 auto clamp(16px, 1.6cqw, 30px);
+  position: relative;
+  color: #372c3d;
+  aspect-ratio: 1;
+}
+.fd-dial svg {
+  width: 100%;
+  height: 100%;
+}
+.fd-minutes {
+  position: absolute;
+  inset: 8%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 40% 18%, #fffbee 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 26%, #ffd2aa 5%, transparent 57%),
+    radial-gradient(ellipse at 15% 70%, #e1d5ff 10%, transparent 69%),
+    radial-gradient(ellipse at 74% 70%, #ffc8d6 12%, transparent 73%), #ffedec;
+  box-shadow:
+    inset 1px 2px 7px #fff9,
+    inset -1px -2px 7px #f4caef7a;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 490;
+}
+.fd-minutes b {
+  font-size: clamp(40px, 3.5cqw, 55px);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.07em;
+}
+.fd-minutes b.fd-long {
+  font-size: clamp(22px, 1.9cqw, 27px);
+}
+.fd-minutes svg {
+  width: 32px;
+  height: 32px;
+}
+.fd-now h1 {
+  font-size: clamp(40px, 4.25cqw, 68px);
+  letter-spacing: -0.05em;
+  font-weight: 520;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  line-height: 1.1;
+}
+.fd-now h1.fd-smaller {
+  font-size: clamp(30px, 3.2cqw, 52px);
+}
+.fd-now h1 button {
+  letter-spacing: inherit;
+  max-width: 100%;
+  text-wrap: balance;
+}
+.fd-now h1 button:hover {
+  color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+}
+.fd-meta {
+  justify-content: center;
+  color: var(--muted);
+  margin-top: 12px;
+  font-size: 15px;
+}
+.fd-meta i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--edge);
+}
+.fd-actions {
+  justify-content: center;
+  margin-top: 24px;
+  gap: 10px;
+}
+.fd-actions button {
+  border-radius: 24px;
+  padding: 0 18px;
+  min-height: 39px;
+  font-weight: 530;
+  border: 1px solid var(--line);
+}
+.fd-actions button:hover {
+  background: var(--subtle);
+}
+.fd-actions .fd-fill {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.fd-actions .fd-fill:hover {
+  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
+}
+.fd-agenda,
+.fd-now .fd-queue {
+  width: min(100%, 624px);
+  margin: auto;
+}
+.fd-now .fd-queue {
+  margin-top: 24px;
+}
+.fd-heading {
+  color: var(--muted);
+  padding-bottom: 10px;
+  gap: 4px;
+}
+.fd-heading h2 {
+  color: var(--ink);
+  font-weight: 580;
+  font-size: 20px;
+  letter-spacing: -0.035em;
+}
+.fd-heading .ib svg {
+  width: 15px;
+}
+.fd-heading button {
+  font-weight: 490;
+  font-size: 13px;
+  gap: 5px;
+}
+.fd-heading button:hover,
+.fd-date:hover,
+.fd-empty:hover,
+.fd-agenda summary:hover {
+  color: var(--ink);
+}
+.fd-queue li {
+  border-top: 1px solid var(--rule);
+  gap: 12px;
+}
+.fd-item {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 9px 0;
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+.fd-item > span {
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+.fd-item strong {
+  font-weight: 520;
+  overflow-wrap: anywhere;
+}
+.fd-item small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.fd-item time {
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.fd-item:hover time {
+  color: var(--ink);
+}
+.fd-done strong {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.fd-box,
+.fd-category,
+.fd-box span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--tone);
+}
+.fd-box {
+  height: 40px;
+  background: none;
+}
+.fd-box span {
+  border: 1.4px solid var(--edge);
+  background: transparent;
+  width: 19px;
+  height: 19px;
+}
+.fd-box:hover span,
+.fd-done .fd-box span {
+  background: var(--tint);
+}
+.fd-empty,
+.fd-agenda summary {
+  padding: 15px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fd-agenda summary {
+  cursor: pointer;
+  width: fit-content;
+  list-style: none;
+}
+.fd-agenda summary::-webkit-details-marker {
+  display: none;
+}
+.fd-agenda details[open] summary svg {
+  transform: rotate(-180deg);
+}
+.fd-shortcuts {
+  margin: 32px auto 0;
+  justify-content: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.fd-shortcuts button {
+  padding: 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+@media (max-height: 825px) {
+  @container desk (min-width: 781px) {
+    .fd-now {
+      padding: 22px 0 36px;
+    }
+    .fd-dial {
+      max-width: 155px;
+    }
+  }
+}
+@container desk (max-width: 780px) {
+  .fd-date {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .fd-controls {
+    gap: 4px;
+  }
+  .fd-nav button:last-child {
+    margin-left: 4px;
+    min-height: 36px;
+  }
+  .fd-now {
+    padding: 28px 0 42px;
+  }
+  .fd-now h1 {
+    font-size: clamp(30px, 7.6cqw, 40px);
+  }
+  .fd-item {
+    font-size: 14px;
+  }
+  .fd-item time,
+  .fd-meta {
+    font-size: 13px;
+  }
+  .fd-queue li {
+    gap: 8px;
+  }
+  .fd-queue li .fd-item {
+    min-height: 54px;
+  }
+  .fd-actions button {
+    min-height: 42px;
+  }
+}
+@container desk (max-width: 530px) {
+  .fd-date span:first-child {
+    display: none;
+  }
+  .fd-date span + span {
+    display: inline;
+  }
+  .fd-nav button:last-child span {
+    display: none;
+  }
+  .fd-nav button:not(.ib) {
+    padding: 0 7px;
+  }
+  .fd-clock {
+    margin-left: 1px;
+    padding-left: 8px;
+    font-size: 12px;
+  }
+  .fd-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 2px;
+    margin-top: 22px;
+  }
+  .fd-item time {
+    font-size: 12px;
+  }
+}
+@container desk (max-width: 394px) {
+  .fd-controls {
+    flex-wrap: wrap;
+  }
+  .fd-nav {
+    gap: 0;
+  }
+  .fd-heading {
+    flex-wrap: wrap;
+  }
+  .fd-heading h2 {
+    font-size: 18px;
+  }
+  .fd-heading button {
+    font-size: 12px;
+  }
+}

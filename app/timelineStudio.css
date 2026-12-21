@@ -1,0 +1,710 @@
+.ts-studio {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "bar" "canvas";
+  grid-template-rows: 58px auto;
+  --ts-max: 744px;
+}
+.timeline-canvas {
+  grid-area: canvas;
+  container: timeline / inline-size;
+  min-width: 0;
+}
+.ts-bar {
+  grid-area: bar;
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--bg);
+}
+.ts-bar-inner,
+.ts-modes,
+.ts-modes button,
+.ts-style {
+  display: flex;
+  align-items: center;
+}
+.ts-bar-inner {
+  height: 58px;
+  max-width: var(--ts-max);
+  margin: auto;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ts-studio:is([data-mode="split"], [data-mode="week"]) .ts-bar-inner {
+  max-width: none;
+}
+.timeline-canvas .new-week {
+  padding-top: 8px;
+}
+.timeline-canvas .calendar-overflow {
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  scroll-padding-top: var(--split-dates, 76px);
+}
+.timeline-canvas .calendar {
+  height: auto;
+}
+.timeline-canvas .calendar .day-heads {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--paper);
+}
+.timeline-canvas .calendar-body {
+  margin-top: 8px;
+  flex: none;
+  height: calc(var(--hours) * var(--hour-height));
+}
+/* Fit keeps a readable minimum on phones and in the full 24-hour week. */
+.ts-studio[data-fit-calendar] .calendar {
+  min-height: 100%;
+}
+.ts-studio[data-fit-calendar] .calendar-body {
+  height: auto;
+  flex: 1 0 calc(var(--hours) * 24px);
+}
+.timeline-canvas .calendar .block-event {
+  container: event / size;
+  font-family: var(--sans);
+  font-size: var(--calendar-text);
+  line-height: 1.18;
+  font-weight: 610;
+  letter-spacing: -0.01em;
+  border: none;
+  border-radius: 5px;
+  padding: 4px 5px;
+  overflow: clip;
+}
+.timeline-canvas .calendar .block-event:not(.routine),
+.timeline-canvas .calendar-ghost {
+  background: color-mix(
+    in srgb,
+    var(--edge) calc(32% + var(--strength)),
+    var(--paper)
+  );
+  color: color-mix(in srgb, var(--edge) 15%, var(--ink));
+}
+.timeline-canvas .calendar .block-event.short {
+  padding-block: 1px;
+  justify-content: center;
+}
+.timeline-canvas .calendar .block-event:is(.linked, :hover) {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--edge) 78%, var(--ink));
+}
+.timeline-canvas .calendar .block-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+  font-weight: inherit;
+}
+.timeline-canvas .calendar .block-event:not(.short) .block-copy {
+  position: sticky;
+  top: calc(var(--date-height, 76px) + 4px);
+}
+.timeline-canvas .calendar .block-event .wide-title {
+  font-weight: inherit;
+}
+.timeline-canvas .calendar .block-time {
+  display: none;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+  font-size: min(11px, var(--calendar-text));
+  line-height: 1.15;
+  font-weight: 475;
+  font-variant-numeric: tabular-nums;
+}
+/* Use the actual space inside the block, including after zooming and
+   when two items share a day column. Keep titles ahead of time labels. */
+@container event (height >= 2.36em) {
+  .timeline-canvas .calendar .block-event .wide-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+@container event (width < 4.5em) {
+  .timeline-canvas .calendar .block-event .wide-title {
+    font-size: 0.96em;
+    letter-spacing: -0.025em;
+    text-overflow: ellipsis;
+  }
+}
+@container event (height >= 3.85em) and (width >= 3.4em) {
+  .timeline-canvas .calendar .block-event .block-time {
+    display: block;
+  }
+}
+@container event (height >= 5.2em) {
+  .timeline-canvas .calendar .block-event .wide-title {
+    -webkit-line-clamp: 3;
+  }
+}
+@container event (width < 6em) {
+  .timeline-canvas .calendar .block-event:not(.calendar-point) .block-time {
+    display: none;
+  }
+}
+.ts-modes {
+  background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  border-radius: 9px;
+  padding: 3px;
+  gap: 2px;
+}
+.ts-modes button,
+.ts-style {
+  height: 30px;
+  gap: 7px;
+  justify-content: center;
+  padding: 0 13px;
+  white-space: nowrap;
+  line-height: 1.1;
+  font-weight: 520;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.ts-modes button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 1px 3px #15131617,
+    0 0 0 1px #15131606;
+  font-weight: 610;
+}
+.ts-modes button:hover {
+  color: var(--ink);
+}
+.ts-style {
+  height: 33px;
+  background: var(--soft);
+  color: var(--on-accent);
+  font-weight: 560;
+  border-radius: 8px;
+}
+.ts-style:hover,
+.ts-style[aria-expanded="true"] {
+  background: var(--accent);
+}
+.timeline-canvas > .tl:not(.tl-flow) {
+  padding-top: clamp(12px, 1.65cqw, 26px);
+}
+.tl-past button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-left: calc(var(--indent) + 2px);
+  border-radius: 6px;
+}
+.tl-past button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.tl-past button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+@container desk (max-width:550px) {
+  .ts-modes button,
+  .ts-style {
+    font-size: 12px;
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .ts-modes button svg {
+    display: none;
+  }
+}
+@container desk (max-width:370px) {
+  .ts-modes button,
+  .ts-style {
+    padding-inline: 7px;
+  }
+}
+/* Keep the controls readable while the planner itself changes type. */
+.ts-studio {
+  --panel-font: "DM Sans Variable", sans-serif;
+}
+.ts-bar,
+.ts-panel {
+  font-family: var(--panel-font);
+}
+.ts-editing {
+  grid-template-areas: "bar panel" "canvas panel";
+  grid-template-columns: minmax(0, 1fr) 286px;
+  column-gap: clamp(22px, 3cqw, 58px);
+}
+.ts-panel {
+  grid-area: panel;
+  position: sticky;
+  top: 12px;
+  z-index: 7;
+  margin-top: 14px;
+  min-width: 0;
+  max-height: calc(100dvh - 86px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 19px;
+  box-shadow:
+    0 6px 32px rgb(42 31 57 / 4%),
+    0 1px 3px rgb(48 35 63 / 3%);
+  --ts-faded: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  --ts-stroke: color-mix(in srgb, var(--ink) 11%, var(--paper));
+}
+.ts-panel-title,
+.ts-panel-footer,
+.ts-panel-title button,
+.ts-panel-footer button,
+.ts-setting > span,
+.ts-shades,
+.ts-sections {
+  display: flex;
+  align-items: center;
+}
+.ts-panel-title {
+  gap: 8px;
+}
+.ts-panel-title h2 {
+  margin-right: auto;
+  font: 650 16px/1.4 var(--panel-font);
+  letter-spacing: -0.025em;
+}
+.ts-panel-title button,
+.ts-panel-footer button {
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 5px;
+  border-radius: 6px;
+}
+.ts-panel .ts-close {
+  margin-right: -6px;
+}
+.ts-panel-title button:hover,
+.ts-panel-footer button:first-child:enabled:hover {
+  background: var(--ts-faded);
+  color: var(--ink);
+}
+.ts-sections {
+  display: none;
+}
+.ts-setting {
+  margin-block: 19px;
+}
+.ts-setting > span {
+  margin-bottom: 9px;
+  font-size: 12.5px;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  font-weight: 570;
+  justify-content: space-between;
+}
+.ts-setting small {
+  font-weight: 450;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ts-hours > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ts-hours small {
+  font-variant-numeric: tabular-nums;
+}
+.ts-hours input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  cursor: pointer;
+  --track: var(--accent);
+  --knob: var(--focus);
+  appearance: none;
+  background: linear-gradient(
+      to right,
+      var(--track) var(--fill),
+      var(--ts-stroke) var(--fill)
+    )
+    center / 100% 4px no-repeat;
+  border-radius: 6px;
+}
+.ts-hours input::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--knob);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 1px 3px #30293620;
+}
+.ts-hours input::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--knob);
+  border-radius: 50%;
+  background: var(--paper);
+}
+.ts-hours button {
+  min-width: 42px;
+  height: 27px;
+  border: 1px solid var(--ts-stroke);
+  font-size: 12px;
+  font-weight: 530;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.ts-hours button:hover,
+.ts-hours button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.ts-hours:has([aria-pressed="true"]) input {
+  --track: var(--ts-stroke);
+  --knob: var(--muted);
+}
+@media (forced-colors: active) {
+  .ts-hours input,
+  .ts-hours input::-webkit-slider-thumb {
+    appearance: auto;
+  }
+}
+.ts-presets,
+.ts-fonts,
+.ts-buttons {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ts-presets {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.ts-presets button {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 480;
+}
+.ts-presets button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 620;
+}
+.ts-presets b {
+  display: grid;
+  place-items: center;
+  height: 47px;
+  border-radius: 8px;
+  margin-bottom: 5px;
+  background: color-mix(in srgb, var(--accent) 52%, white);
+  color: var(--on-accent);
+  font: 520 23px/1 var(--display);
+  letter-spacing: -0.04em;
+}
+.ts-presets button[aria-pressed="true"] b,
+.ts-shades button[aria-pressed="true"] {
+  outline: 1.3px solid var(--focus);
+  outline-offset: 2px;
+}
+.ts-presets b[data-type="Newsreader"] {
+  padding-top: 0.12em;
+}
+.ts-panel [data-type="Fraunces"] {
+  --display: "Fraunces Variable", serif;
+}
+.ts-fonts {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ts-fonts button {
+  border-radius: 7px;
+  border: 1px solid var(--ts-stroke);
+  height: 35px;
+  font: 470 16px/1.1 var(--display);
+  letter-spacing: -0.025em;
+}
+.ts-fonts button[data-type="Newsreader"] {
+  padding-top: 0.12em;
+}
+.ts-fonts button[data-type="Sans"],
+.ts-fonts button[data-type="Bricolage"] {
+  font-size: 14px;
+}
+.ts-fonts button[data-type="Caveat"] {
+  font-size: 20px;
+}
+.ts-fonts button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--focus);
+  color: var(--on-accent);
+}
+.ts-buttons,
+.ts-sections {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--ts-faded);
+}
+.ts-buttons button,
+.ts-sections button {
+  height: 29px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 520;
+}
+.ts-buttons button[aria-pressed="true"],
+.ts-sections button[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 1px 3px #14131318;
+  color: var(--ink);
+  font-weight: 600;
+}
+.ts-fonts button:hover,
+.ts-buttons button:hover,
+.ts-sections button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.ts-shades {
+  justify-content: space-between;
+  padding: 3px 2px;
+}
+.ts-shades button {
+  border-radius: 50%;
+  height: 25px;
+  width: 25px;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  border: 1px solid #12131405;
+}
+.ts-shades button:hover,
+.ts-presets button:hover b {
+  transform: translateY(-1px);
+  box-shadow: 0 1px 4px #20212418;
+}
+.ts-panel-footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+.ts-panel-footer button:last-child {
+  padding: 8px 21px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 570;
+  font-size: 13px;
+}
+.desk[data-body="System"] {
+  --sans: system-ui, sans-serif;
+}
+.desk[data-body="Bricolage"] {
+  --sans: "Bricolage Grotesque Variable", sans-serif;
+}
+.desk[data-strength="Light"] {
+  --strength: 15%;
+  --depth: 32%;
+}
+.desk[data-strength="Rich"] {
+  --strength: 52%;
+  --depth: 28%;
+}
+[data-theme="timeline"] .tl-now .tl-icon {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 3.5px var(--accent),
+    0 0 0 6px var(--bg);
+}
+[data-theme="timeline"] .tl-live {
+  background: color-mix(in srgb, var(--accent) 52%, var(--paper));
+  color: var(--on-accent);
+}
+[data-theme="timeline"] .tl-live::before {
+  background: var(--focus);
+}
+[data-theme="timeline"] .tl-flow-date :is(h1, h2),
+[data-theme="timeline"] .tl-head h1 {
+  font-family: var(--display);
+}
+[data-theme="timeline"] .tl-head h1 button {
+  letter-spacing: inherit;
+}
+[data-theme="timeline"]:is(
+    [data-type="Sans"],
+    [data-type="Bricolage"],
+    [data-type="System"]
+  )
+  .tl
+  :is(h1, h2) {
+  font-weight: 630;
+}
+[data-theme="timeline"]:is(
+    [data-type="Sans"],
+    [data-type="Bricolage"],
+    [data-type="System"]
+  )
+  .tl
+  em {
+  font-weight: 500;
+  font-style: normal;
+}
+[data-theme="timeline"][data-type="Caveat"] .tl :is(h1, h2) {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+@container desk (1060px < width < 1260px) {
+  .ts-editing[data-mode="split"] {
+    grid-template-columns: minmax(0, 1fr) 257px;
+    column-gap: 18px;
+  }
+  .ts-editing[data-mode="split"] .ts-panel {
+    padding-inline: 13px;
+  }
+}
+@container desk (max-width:1060px) {
+  .ts-editing {
+    grid-template-areas: "bar" "panel" "canvas";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 58px auto auto;
+  }
+  .ts-panel {
+    position: sticky;
+    top: 58px;
+    width: min(744px, 100%);
+    margin: 0 auto 8px;
+    padding: 10px 13px;
+    max-height: 46dvh;
+    box-shadow: 0 2px 8px #20212406;
+  }
+  .ts-panel-title h2 {
+    font-size: 14px;
+  }
+  .ts-sections {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin-top: 7px;
+  }
+  .ts-sections button {
+    height: 26px;
+  }
+  .ts-panel section[data-visible="false"] {
+    display: none;
+  }
+  .ts-settings {
+    max-width: 480px;
+    margin: auto;
+  }
+  .ts-setting {
+    margin: 12px 0 5px;
+  }
+  .ts-setting > span {
+    margin-bottom: 6px;
+  }
+  .ts-fonts {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+  .ts-fonts button {
+    font-size: 14px;
+    height: 31px;
+  }
+  .ts-buttons button {
+    height: 28px;
+  }
+  .ts-panel-footer {
+    display: none;
+  }
+  .ts-presets b {
+    height: 37px;
+  }
+  .ts-panel-title .ts-close {
+    margin-right: -4px;
+  }
+}
+@container desk (max-width:375px) {
+  .ts-fonts button,
+  .ts-fonts button[data-type="Bricolage"] {
+    font-size: 12px;
+  }
+  .ts-fonts button[data-type="Caveat"] {
+    font-size: 17px;
+  }
+  .ts-modes button,
+  .ts-style {
+    font-size: 11.5px;
+    padding-inline: 6px;
+  }
+}
+
+.ts-panel .ts-mobile-revert {
+  display: none;
+}
+.tl-clock,
+.tl-time,
+.tl-week-toggle {
+  white-space: nowrap;
+}
+@media (max-height: 950px) {
+  .ts-panel .ts-setting {
+    margin-block: 14px;
+  }
+  .ts-panel .ts-panel-footer {
+    padding-top: 10px;
+  }
+}
+@media (max-height: 890px) {
+  .ts-panel .ts-setting {
+    margin-block: 11px;
+  }
+  .ts-panel .ts-fonts button {
+    height: 31px;
+  }
+  .ts-panel .ts-presets b {
+    height: 40px;
+  }
+  .ts-panel .ts-panel-footer {
+    padding-top: 8px;
+  }
+}
+@container desk (max-width:1060px) {
+  .ts-studio.ts-editing {
+    --ts-top: var(--ts-panel-height, 0px);
+  }
+  .ts-panel .ts-mobile-revert {
+    display: flex;
+  }
+  .ts-panel .ts-panel-title {
+    gap: 4px;
+  }
+  .ts-panel .ts-setting {
+    margin-block: 10px 5px;
+  }
+}
+.ts-studio[data-mode="continuous"] {
+  overflow-anchor: none;
+}
+@container timeline (max-width:445px) {
+  .timeline-canvas .tl-tools button:first-child span {
+    display: none;
+  }
+  .timeline-canvas .tl-tools button {
+    white-space: nowrap;
+  }
+}

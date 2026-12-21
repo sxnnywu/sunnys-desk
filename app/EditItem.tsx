@@ -1,0 +1,745 @@
+"use client";
+
+import { useState, useLayoutEffect, useRef } from "react";
+import {
+  ChevronDown,
+  ArrowUpRight,
+  CircleCheck,
+  Clock3,
+  LockKeyhole,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import {
+  capacity,
+  conflicts,
+  duration,
+  label,
+  NOW,
+  time,
+  TODAY,
+  type Item,
+} from "../lib/planner";
+import { CategoryField, useCategories } from "./TaskCategories";
+import QuickTask from "./QuickTask";
+import { parseQuickTask, type QuickPatch } from "../lib/quickTask";
+import {
+  repeatFor,
+  isPaused,
+  repeatProblem,
+  seriesProblem,
+  nextDates,
+  type Series,
+  type RepeatAction,
+  type RepeatRule,
+  type RepeatScope,
+} from "../lib/recurrence";
+import Repeat from "./Repeat";
+import type { TaskEditor } from "./themes";
+import "./edit.css";
+
+type Props = {
+  item: Item;
+  series: Series[];
+  itemsFor: (date: string) => Item[];
+  onAction: (action: RepeatAction) => void;
+  focusTime?: boolean;
+  fields?: EditorFields;
+  setFields: (fields: EditorFields) => void;
+  fresh: boolean;
+  save: (
+    item: Item,
+    rule?: RepeatRule,
+    scope?: RepeatScope,
+    more?: boolean,
+  ) => void;
+  remove: (item: Item) => void;
+  variant?: TaskEditor;
+  close: () => void;
+};
+
+const kinds = [
+  { id: "task", name: "Task", Icon: CircleCheck },
+  { id: "event", name: "Fixed event", Icon: LockKeyhole },
+  { id: "flex", name: "Flexible", Icon: Clock3 },
+] as const;
+
+function clock(value: number | null) {
+  if (value === null) return "";
+  return (
+    String(Math.floor(value / 60) % 24).padStart(2, "0") +
+    ":" +
+    String(value % 60).padStart(2, "0")
+  );
+}
+
+function minutes(value: string) {
+  const [h, m] = value.split(":").map(Number);
+  return value ? h * 60 + m : null;
+}
+
+export type EditorFields = ReturnType<typeof fieldsFor>;
+
+function fieldsFor(item: Item, series: Series[]) {
+  return {
+    title: item.title,
+    rule: repeatFor(series, item),
+    scope: "one" as RepeatScope,
+    kind: item.kind,
+    category: item.category,
+    date: item.date,
+    from: clock(item.start),
+    to: clock(item.end),
+    startOnly: item.start !== null && item.end === null,
+    due: item.due ?? "",
+    done: !!item.completed,
+    inProgress: !!item.inProgress,
+    reserved: String(
+      item.minutes ??
+        (item.start !== null && item.end !== null ? item.end - item.start : 20),
+    ),
+  };
+}
+
+function when(item: Item) {
+  const slot =
+    item.start === null
+      ? "untimed"
+      : time(item.start) + (item.end === null ? "" : " – " + time(item.end));
+  return label(item.date) + " · " + slot;
+}
+
+function SourceDetails({ source }: { source: NonNullable<Item["source"]> }) {
+  const url = /^https:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|site|com)\//i.test(
+    source.url,
+  )
+    ? source.url
+    : null;
+  if (!url && !source.notes) return null;
+  return (
+    <div className="ei-source">
+      {url && (
+        <a href={url} target="_blank" rel="noopener noreferrer">
+          Open in Notion <ArrowUpRight size={14} aria-hidden />
+        </a>
+      )}
+      {source.notes && (
+        <details>
+          <summary>Notes from Notion</summary>
+          <p>{source.notes}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export default function EditItem({
+  item,
+  series,
+  itemsFor,
+  focusTime,
+  onAction,
+  fields = fieldsFor(item, series),
+  setFields,
+  fresh,
+  save,
+  remove,
+  variant,
+  close,
+}: Props) {
+  const inline = variant === "inline";
+  const quick = variant === "quick";
+  const panel = variant === "panel";
+  const { names } = useCategories();
+  const { title, kind, category, date, from, to, due, done, reserved } = fields;
+  const { rule, scope, inProgress } = fields;
+  const update = (patch: Partial<EditorFields>) => {
+    const next = { ...fields, ...patch };
+    // Native time inputs can briefly clear while the user retypes a value.
+    if (next.from) next.startOnly = !next.to;
+    setFields(next);
+  };
+  const [details, setDetails] = useState(!quick);
+  const [more, setMore] = useState(
+    !inline || !!due || !!item.source || !!inProgress,
+  );
+  const [literal, setLiteral] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const addAnother = useRef(false);
+  const [approved, setApproved] = useState("");
+  useLayoutEffect(() => {
+    if (inline && !deleting) form.current?.scrollIntoView({ block: "nearest" });
+  }, [inline, deleting]);
+
+  function applyQuick(patch: QuickPatch) {
+    const next: Partial<EditorFields> = { title: patch.title };
+    if (patch.date) next.date = patch.date;
+    if (patch.category) next.category = patch.category;
+    if (patch.minutes) {
+      next.kind = "flex";
+      next.reserved = String(patch.minutes);
+      next.from = "";
+      next.to = "";
+    } else if (patch.start !== undefined && patch.end !== undefined) {
+      next.from = clock(patch.start);
+      next.to = clock(patch.end);
+    }
+    setLiteral(true);
+    update(next);
+    form.current?.querySelector<HTMLInputElement>(".qt input")?.focus();
+  }
+  const suggestion =
+    quick && !literal && title !== item.title
+      ? parseQuickTask(title, date, names)
+      : null;
+
+  const start = minutes(from);
+  // The end of this day is represented by midnight on the clock.
+  const end =
+    to === "00:00" && start !== null && start > 0 ? 1440 : minutes(to);
+  const length = start !== null && end !== null ? end - start : 0;
+  const point = start !== null && end === null;
+  const flex = kind === "flex";
+  const draft: Item = {
+    ...item,
+    title: title.trim(),
+    kind,
+    category,
+    date,
+    start,
+    end,
+    short: title.trim() === item.title ? item.short : undefined,
+    due: kind === "task" && due ? due : undefined,
+    inProgress: kind === "task" && !done && inProgress ? true : undefined,
+    completed:
+      kind === "task" && done
+        ? item.completed || TODAY + "T" + clock(NOW)
+        : undefined,
+    minutes: flex ? Number(reserved) : undefined,
+  };
+
+  function changeStart(value: string) {
+    const next = minutes(value);
+    const span = length > 0 ? length : flex ? Number(reserved) || 20 : 30;
+    update({
+      from: value,
+      to:
+        fields.startOnly || next === null || next + span > 1440
+          ? ""
+          : clock(next + span),
+    });
+  }
+
+  const dateValid =
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
+  const problem = !dateValid
+    ? "Choose a date."
+    : start === null && end !== null
+      ? "Add a start time or clear the end."
+      : end !== null && length <= 0
+        ? "Choose an end after the start, up to midnight."
+        : flex &&
+            (!Number.isInteger(Number(reserved)) ||
+              Number(reserved) <= 0 ||
+              Number(reserved) > 1440)
+          ? "Reserve between 1 and 1,440 minutes."
+          : "";
+  const items = dateValid ? itemsFor(date) : [];
+  const appliesRule = !item.seriesId || scope === "following";
+  const scopeError = seriesProblem(series, draft, scope, items);
+  const recurrenceError =
+    scopeError || (appliesRule ? repeatProblem(rule, date) : "");
+  const overlaps = problem ? [] : conflicts(items, draft);
+  const upcoming =
+    !problem &&
+    !recurrenceError &&
+    appliesRule &&
+    rule &&
+    !isPaused(series, item) &&
+    end !== null
+      ? nextDates(
+          rule,
+          date,
+          3,
+          series.find((s) => s.id === item.seriesId),
+          item.occurrence,
+        ).flatMap((day) =>
+          conflicts(itemsFor(day), { ...draft, date: day }).filter(
+            (other) =>
+              !item.seriesId ||
+              other.seriesId !== item.seriesId ||
+              !!other.completed ||
+              other.exception,
+          ),
+        )
+      : [];
+  const changingFixed =
+    !fresh &&
+    item.kind === "event" &&
+    (date !== item.date ||
+      start !== item.start ||
+      end !== item.end ||
+      kind !== item.kind);
+  const changeKey = JSON.stringify([kind, date, from, to, scope, rule]);
+  const ready =
+    draft.title &&
+    !problem &&
+    !recurrenceError &&
+    (!changingFixed || changeKey === approved);
+  const span = length > 0 ? length : flex ? Number(reserved) : 30;
+  const gaps =
+    panel && dateValid && !fields.startOnly && span > 0
+      ? capacity(
+          items.filter((i) => i.id !== item.id),
+          date,
+        )
+          .gaps.filter(
+            (gap) => gap.end - gap.start >= span && gap.start !== start,
+          )
+          .slice(0, 4)
+      : [];
+
+  if (deleting)
+    return (
+      <div
+        className="ei"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setDeleting(false);
+          }
+        }}
+      >
+        <p>
+          Delete <strong>{item.title}</strong> from {label(item.date)}?
+          {item.seriesId &&
+            " You can remove this occurrence or stop future repeats too. Completed history and other individual changes are kept."}
+        </p>
+        <div className="ei-actions">
+          <button
+            type="button"
+            className="btn"
+            autoFocus
+            onClick={() => setDeleting(false)}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => remove(item)}
+          >
+            {item.seriesId ? "Delete this one" : "Delete item"}
+          </button>
+          {item.seriesId && !item.completed && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onAction("delete")}
+            >
+              Delete this and following
+            </button>
+          )}
+        </div>
+      </div>
+    );
+
+  return (
+    <form
+      className="ei"
+      data-editor={variant}
+      ref={form}
+      aria-label={fresh ? "Add item" : "Edit item"}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.defaultPrevented) return;
+        if (
+          e.key === "Enter" &&
+          (e.metaKey || e.ctrlKey || (inline && e.shiftKey))
+        ) {
+          e.preventDefault();
+          if (e.repeat) return;
+          addAnother.current = inline && e.shiftKey;
+          e.currentTarget.requestSubmit();
+          addAnother.current = false;
+        }
+        if (inline && e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (suggestion) return applyQuick(suggestion);
+        if (ready) save(draft, rule, scope, addAnother.current);
+      }}
+    >
+      {quick ? (
+        <>
+          <QuickTask
+            title={title}
+            setTitle={(title) => {
+              setLiteral(false);
+              update({ title });
+            }}
+            patch={suggestion}
+            keep={() => setLiteral(true)}
+            fresh={fresh}
+          />
+          {!suggestion && (
+            <div className="ei-summary">
+              <button
+                type="button"
+                className="ei-tag"
+                data-cat={category}
+                onClick={() => setDetails(true)}
+              >
+                {category}
+              </button>
+              <span>
+                {dateValid ? label(date) : "Pick a day"} ·{" "}
+                {start !== null
+                  ? time(start) + (end === null ? "" : " – " + time(end))
+                  : flex
+                    ? duration(Number(reserved)) + " flexible"
+                    : "Anytime"}
+              </span>
+              <button
+                type="button"
+                className="ei-more"
+                aria-expanded={details}
+                onClick={() => setDetails(!details)}
+              >
+                Details <ChevronDown size={14} />
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <label className="ei-title">
+          Title
+          <input
+            autoFocus={!inline || !focusTime}
+            required
+            value={title}
+            placeholder="What’s on your mind?"
+            onChange={(e) => update({ title: e.target.value })}
+          />
+        </label>
+      )}
+      {details && (
+        <>
+          <div className="ei-kinds" role="group" aria-label="Item type">
+            {kinds.map(({ id, name, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={kind === id}
+                onClick={() => update({ kind: id })}
+              >
+                <Icon size={15} />
+                {name}
+              </button>
+            ))}
+          </div>
+          {variant && (
+            <p className="ei-explain">
+              {flex
+                ? "Set aside minutes for this day. Pick a slot whenever you like."
+                : point
+                  ? "Only the start is set. The calendar previews up to an hour. Set an end to reserve time."
+                  : kind === "event"
+                    ? "A fixed commitment. You’ll confirm before moving it."
+                    : start === null
+                      ? "Leave times blank for a to-do, or pick a slot to schedule it."
+                      : "A time block you can check off. Its deadline is separate."}
+            </p>
+          )}
+          <div className="ei-pair">
+            <label>
+              Date
+              <input
+                type="date"
+                required
+                min="1900-01-01"
+                max="2100-12-31"
+                value={date}
+                onChange={(e) => update({ date: e.target.value })}
+              />
+            </label>
+            <CategoryField
+              value={category}
+              onChange={(category) => update({ category })}
+            />
+          </div>
+          {flex && (
+            <div className="ei-pair">
+              <label>
+                Reserved minutes
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={1440}
+                  value={reserved}
+                  onChange={(e) => update({ reserved: e.target.value })}
+                />
+              </label>
+              <p>
+                {length > 0
+                  ? duration(Math.max(0, Number(reserved) - length)) +
+                    " left to place."
+                  : "Leave both times blank to keep this flexible."}
+              </p>
+            </div>
+          )}
+          <div>
+            <div className="ei-pair">
+              <label>
+                Start
+                <input
+                  type="time"
+                  autoFocus={inline && focusTime}
+                  value={from}
+                  onChange={(e) => changeStart(e.target.value)}
+                />
+              </label>
+              <label>
+                End
+                <input
+                  type="time"
+                  value={to}
+                  onChange={(e) => update({ to: e.target.value })}
+                />
+              </label>
+            </div>
+            {(from || to) && (
+              <div className="ei-durations">
+                {start !== null && (
+                  <button
+                    type="button"
+                    aria-pressed={point}
+                    onClick={() => update({ to: "" })}
+                  >
+                    Start only
+                  </button>
+                )}
+                {start !== null &&
+                  [15, 30, 60, 120].map((n) => (
+                    <button
+                      type="button"
+                      key={n}
+                      aria-pressed={length === n}
+                      onClick={() => update({ to: clock(start + n) })}
+                      disabled={start + n > 1440}
+                    >
+                      {duration(n)}
+                    </button>
+                  ))}
+                <button type="button" onClick={() => changeStart("")}>
+                  <X size={13} />
+                  Clear time
+                </button>
+              </div>
+            )}
+          </div>
+          {panel && !problem && gaps.length > 0 && (
+            <div className="ei-gaps">
+              <span>
+                <Clock3 size={15} /> Open slots · {duration(span)}
+              </span>
+              <div>
+                {gaps.map((gap) => (
+                  <button
+                    type="button"
+                    key={gap.start}
+                    onClick={() => changeStart(clock(gap.start))}
+                  >
+                    {time(gap.start)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <Repeat
+            original={item}
+            series={series}
+            date={date}
+            kind={kind}
+            rule={rule}
+            onChange={(rule) => update({ rule })}
+            existing={!!item.seriesId}
+            scope={scope}
+            onScope={(scope) =>
+              update({ scope, rule: repeatFor(series, item) })
+            }
+            paused={isPaused(series, item)}
+            onAction={onAction}
+            completed={!!item.completed}
+          />
+          {kind === "task" && inline && !more && (
+            <button
+              className="ei-more"
+              type="button"
+              onClick={() => setMore(true)}
+            >
+              Due date &amp; completion <ChevronDown size={14} />
+            </button>
+          )}
+          {kind === "task" && more && (
+            <div className="ei-pair">
+              <label>
+                Due date <small>Optional</small>
+                <input
+                  type="date"
+                  aria-label="Due date"
+                  min="1900-01-01"
+                  max="2100-12-31"
+                  value={due}
+                  onChange={(e) => update({ due: e.target.value })}
+                />
+              </label>
+              <label>
+                Status
+                <span className="ei-select">
+                  <select
+                    aria-label="Status"
+                    value={
+                      done
+                        ? "completed"
+                        : inProgress
+                          ? "in-progress"
+                          : "not-started"
+                    }
+                    onChange={(e) =>
+                      update({
+                        done: e.target.value === "completed",
+                        inProgress: e.target.value === "in-progress",
+                      })
+                    }
+                  >
+                    <option value="not-started">Not started</option>
+                    <option value="in-progress">In progress</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                  <ChevronDown size={14} aria-hidden />
+                </span>
+              </label>
+            </div>
+          )}
+        </>
+      )}
+      {item.source && <SourceDetails source={item.source} />}
+      {item.kind === "task" &&
+        kind !== "task" &&
+        (item.completed || item.due) && (
+          <p className="ei-notice">
+            Changing the task type clears its{" "}
+            {[item.due && "deadline", item.completed && "completion"]
+              .filter(Boolean)
+              .join(" and ")}
+            .
+          </p>
+        )}
+      {scopeError && (
+        <p role="alert" className="ei-notice">
+          {scopeError}
+        </p>
+      )}
+      {problem && (
+        <p className="ei-notice" role="alert">
+          {problem}
+        </p>
+      )}
+      {!problem && overlaps.length > 0 && (
+        <div className="ei-notice" role="status">
+          <strong>
+            <TriangleAlert size={15} /> Overlapping plans
+          </strong>
+          {overlaps.map((i) => (
+            <p key={i.id}>
+              {i.title} · {time(i.start!)} – {time(i.end!)}
+            </p>
+          ))}
+          <p>Other plans will stay in place.</p>
+        </div>
+      )}
+      {upcoming.length > 0 && (
+        <div role="status" className="ei-notice">
+          <strong>
+            <TriangleAlert size={15} />
+            Overlaps on upcoming dates
+          </strong>
+          {upcoming.map((i) => (
+            <p key={i.id}>
+              {label(i.date)} · {i.title} · {time(i.start!)}
+            </p>
+          ))}
+          <p>Other plans will stay in place.</p>
+        </div>
+      )}
+      {!problem && changingFixed && (
+        <div className="ei-notice">
+          <p>From {when(item)}</p>
+          <p>To {when(draft)}</p>
+          <label className="ei-check">
+            <input
+              type="checkbox"
+              checked={changeKey === approved}
+              onChange={(e) => setApproved(e.target.checked ? changeKey : "")}
+            />
+            {kind === "event"
+              ? "Move this fixed event"
+              : "Remove the fixed time constraint"}
+          </label>
+        </div>
+      )}
+      <div className="ei-actions">
+        {!fresh && (
+          <button
+            className="ei-delete"
+            type="button"
+            onClick={() => setDeleting(true)}
+          >
+            <Trash2 size={15} /> Delete
+          </button>
+        )}
+        {inline && fresh && (
+          <button
+            type="button"
+            className="ei-more"
+            disabled={!ready}
+            title="Shift + Enter"
+            onClick={() => {
+              addAnother.current = true;
+              form.current?.requestSubmit();
+              addAnother.current = false;
+            }}
+          >
+            Add &amp; next
+          </button>
+        )}
+        {inline && (
+          <button className="ei-cancel" type="button" onClick={close}>
+            Cancel
+          </button>
+        )}
+        <button
+          className="btn primary"
+          type="submit"
+          disabled={!ready && !suggestion}
+        >
+          {suggestion
+            ? "Apply details ↵"
+            : overlaps.length || upcoming.length
+              ? "Save with overlap"
+              : fresh
+                ? "Add item"
+                : "Save changes"}
+        </button>
+      </div>
+    </form>
+  );
+}

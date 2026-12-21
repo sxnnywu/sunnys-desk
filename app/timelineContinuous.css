@@ -1,0 +1,176 @@
+.tl.tl-flow {
+  --flow-bar: calc(58px + var(--ts-top, 0px));
+  --flow-strip: 80px;
+  padding-top: 0;
+}
+.tl-flow-strip {
+  position: sticky;
+  z-index: 4;
+  top: var(--flow-bar);
+  height: var(--flow-strip);
+  background: var(--bg);
+  display: grid;
+  align-content: center;
+}
+.tl-flow-strip .tl-dates {
+  width: 100%;
+  margin: 0;
+}
+.tl-flow-strip .tl-day {
+  gap: 3px;
+}
+.tl-flow-strip .tl-day b {
+  width: 32px;
+  height: 32px;
+}
+.tl-flow-day {
+  padding-bottom: 20px;
+}
+.tl-flow-day:last-of-type {
+  min-height: calc(100dvh - var(--flow-strip) - var(--flow-bar) - 60px);
+}
+.tl-flow-date {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  position: sticky;
+  top: calc(var(--flow-strip) + var(--flow-bar));
+  background: var(--bg);
+  z-index: 3;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.tl-flow-date :is(h1, h2) {
+  font: 435 clamp(28px, 5.65cqw, 39px)/1.08 var(--display);
+  letter-spacing: -0.042em;
+  text-align: center;
+  padding-top: 0.1em;
+}
+.tl-flow-date em {
+  font-style: italic;
+  font-weight: 390;
+  margin-left: 0.06em;
+}
+.tl-flow-date :is(h1, h2) button:hover {
+  color: var(--muted);
+}
+.tl-flow-relative,
+.tl-flow-actions,
+.tl-flow-date button,
+.tl-flow-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tl-flow-date button {
+  gap: 5px;
+  min-height: 32px;
+}
+.tl-flow-date :is(h1, h2) button {
+  display: inline;
+}
+.tl-flow-relative,
+.tl-flow-actions {
+  font: 500 13px/1.25 var(--sans);
+  color: var(--muted);
+}
+.tl-flow-relative {
+  justify-self: start;
+}
+.tl-flow-relative small {
+  font-size: inherit;
+}
+.tl-flow-relative > span {
+  margin-left: 9px;
+}
+.tl-flow-actions {
+  justify-self: end;
+  gap: 2px;
+}
+.tl-flow-relative button,
+.tl-flow-actions button {
+  border-radius: 7px;
+  padding: 0 8px;
+}
+.tl-flow-actions button.tl-flow-today,
+.tl-flow-clock {
+  display: none;
+}
+.tl-flow-relative button:hover,
+.tl-flow-actions button:hover,
+.tl-flow-more:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+.tl-flow .tl-tools {
+  padding-block: 2px;
+}
+.tl-flow .tl-add {
+  margin-block: 2px;
+}
+.tl-flow .tl-chain {
+  margin-block: 4px 0;
+}
+.tl-flow-more {
+  gap: 8px;
+  margin: 0 auto;
+  font-weight: 550;
+  font-size: 14px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+@container timeline (max-width: 620px) {
+  .tl.tl-flow {
+    --flow-strip: 72px;
+  }
+  .tl-flow-relative small,
+  .tl-flow-actions button span {
+    display: none;
+  }
+  .tl-flow-relative button,
+  .tl-flow-actions button {
+    padding: 0 6px;
+  }
+  .tl-flow-date {
+    padding-block: 8px;
+  }
+  .tl-flow-date :is(h1, h2) {
+    font-size: clamp(22px, 5.25cqw, 31px);
+  }
+}
+@container timeline (max-width: 438px) {
+  .tl-flow-date {
+    grid-template-columns: 1fr auto;
+    gap: 0;
+    padding-block: 7px;
+  }
+  .tl-flow-relative {
+    display: none;
+  }
+  .tl-flow-actions button.tl-flow-today {
+    display: flex;
+  }
+  .tl-flow-date :is(h1, h2) {
+    text-align: left;
+    font-size: clamp(20px, 6.7cqw, 29px);
+  }
+  .tl-flow-actions {
+    gap: 0;
+  }
+  .tl-flow-actions button {
+    padding: 0 5px;
+  }
+  .tl-flow-day {
+    padding-bottom: 13px;
+  }
+}
+@container timeline (min-width: 310px) and (max-width: 438px) {
+  .tl-flow-clock {
+    display: block;
+    margin-right: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}

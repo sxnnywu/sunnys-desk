@@ -1,0 +1,115 @@
+/* Let list rows scroll normally on a phone and use their icon as a grip. */
+button[data-calendar-source]:not(:disabled) {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.calendar [data-calendar-source],
+[data-calendar-source] .tl-icon {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+[data-calendar-source][data-moving] {
+  opacity: 0.38;
+}
+[data-dragging],
+[data-dragging] * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+[data-dragging="resize"],
+[data-dragging="resize"] * {
+  cursor: ns-resize !important;
+}
+.calendar .block-event i.calendar-resize {
+  position: absolute;
+  inset: auto 0 0;
+  height: min(9px, 32%);
+  cursor: ns-resize;
+  display: grid;
+  place-items: center;
+  background: transparent;
+}
+.calendar .calendar-resize::after {
+  content: "";
+  border-radius: 2px;
+  width: min(40%, 22px);
+  height: 2px;
+  background: currentColor;
+  opacity: 0;
+}
+.expanded .calendar-resize::after,
+.calendar .block-event:is(:hover, :focus-visible) .calendar-resize::after {
+  opacity: 0.45;
+}
+.calendar .block-event .calendar-resize:hover::after {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .calendar .block-event i.calendar-resize {
+    height: min(16px, 36%);
+  }
+  .calendar .calendar-resize::after {
+    opacity: 0.4;
+  }
+}
+
+[data-calendar-date] {
+  position: relative;
+}
+.calendar-ghost,
+.calendar-date-target,
+.calendar-drag-hint {
+  pointer-events: none;
+}
+.calendar-ghost,
+.calendar-date-target {
+  position: absolute;
+  z-index: 6;
+  inset: 0 2px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 2px solid var(--focus);
+}
+.calendar-ghost {
+  bottom: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  padding-inline: 4px;
+  font: 600 var(--calendar-text, 12px)/1.5 var(--sans);
+  text-overflow: ellipsis;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tint) 88%, transparent);
+  outline-color: var(--edge);
+  outline-offset: -1px;
+  box-shadow: 0 3px 12px #0001;
+}
+.calendar-ghost[data-overlap] {
+  outline-color: var(--alert);
+  outline-style: dashed;
+}
+.calendar-drag-hint {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 9px;
+  box-shadow: 0 5px 20px #0002;
+  font: 500 12px/1.5 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.calendar-drag-hint strong {
+  display: inline-block;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-weight: 650;
+}
+.calendar-drag-hint b {
+  color: color-mix(in srgb, var(--alert), var(--paper));
+}

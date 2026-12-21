@@ -1,0 +1,356 @@
+import { DEFAULT_TIME_ZONE, DEMO_CLOCK, type DeskClock } from "./clock.ts";
+
+// Dates are ISO calendar days, times are local minutes since midnight.
+// Seeds are created once at module evaluation, before browser initialization.
+export const DEMO_TODAY = DEMO_CLOCK.today;
+export const DEMO_NOW = DEMO_CLOCK.now;
+export let TODAY = DEMO_TODAY;
+export let NOW = DEMO_NOW;
+export let LIVE_CLOCK = false;
+export let CLOCK_ZONE = DEFAULT_TIME_ZONE;
+
+export function setPlannerClock(clock: DeskClock, live: boolean, zone: string) {
+  if (typeof window === "undefined") return;
+  TODAY = clock.today;
+  NOW = clock.now;
+  LIVE_CLOCK = live;
+  CLOCK_ZONE = zone;
+}
+
+export const clockTitle = () => (LIVE_CLOCK ? CLOCK_ZONE : "Sample clock");
+
+// Category names are shared across all planner views, including custom ones.
+export type Category = string;
+export const categories: Category[] = [
+  "Health",
+  "Personal",
+  "Content",
+  "Work",
+  "Social",
+  "Routine",
+  "Learning",
+];
+
+export type Item = {
+  inProgress?: boolean;
+  source?: {
+    id: string;
+    url: string;
+    start: string;
+    end: string | null;
+    status: string;
+    category: string;
+    notes?: string;
+  };
+  id: string;
+  date: string;
+  title: string;
+  start: number | null;
+  end: number | null;
+  category: Category;
+  kind: "task" | "event" | "routine" | "flex";
+  completed?: string;
+  due?: string;
+  minutes?: number;
+  short?: string;
+  companion?: string;
+  seriesId?: string;
+  occurrence?: string;
+  missed?: "expire" | "catch-up";
+  exception?: boolean;
+};
+
+// UTC arithmetic keeps calendar-day math independent of the device's time zone.
+export function addDays(date: string, n: number): string {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export function monday(date: string): string {
+  const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+  return addDays(date, -((weekday + 6) % 7));
+}
+
+export function label(
+  date: string,
+  opts: Intl.DateTimeFormatOptions = {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  },
+): string {
+  return new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
+    ...opts,
+    timeZone: "UTC",
+  });
+}
+
+export function time(min: number): string {
+  const hour = Math.floor(min / 60) % 24;
+  return `${hour % 12 || 12}:${String(min % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+export function duration(min: number): string {
+  const hours = Math.floor(Math.abs(min) / 60);
+  const minutes = Math.abs(min) % 60;
+  const parts = [];
+  if (hours) parts.push(hours + "h");
+  if (minutes || !hours) parts.push(minutes + "m");
+  return (min < 0 ? "-" : "") + parts.join(" ");
+}
+
+export function dayItems(items: Item[], date: string): Item[] {
+  return items
+    .filter((item) => item.date === date)
+    .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
+}
+
+type Interval = { start: number; end: number };
+
+function timed(item: Item): item is Item & Interval {
+  return item.start !== null && item.end !== null && item.end > item.start;
+}
+
+function compatible(a: Item, b: Item): boolean {
+  // Reading inside the wind-down period is an allowed use of protected time.
+  return (
+    a.id === "wind-" + a.date && b.kind === "flex" && b.category === "Learning"
+  );
+}
+
+export function conflicts(items: Item[], item: Item): Item[] {
+  if (!timed(item)) return [];
+  return items.filter(
+    (other) =>
+      other.id !== item.id &&
+      other.date === item.date &&
+      timed(other) &&
+      other.end > item.start &&
+      other.start < item.end &&
+      !compatible(other, item) &&
+      !compatible(item, other),
+  );
+}
+
+export function capacity(items: Item[], date: string) {
+  const day = dayItems(items, date);
+  const until =
+    day.find((item) => item.id === "wind-" + date)?.start ?? 23 * 60;
+  const morningEnd =
+    day.find((item) => item.id === "morning-" + date)?.end ?? 8 * 60;
+  const from = date < TODAY ? 1440 : date === TODAY ? NOW : morningEnd;
+  const gaps: Interval[] = [];
+  let cursor = from;
+  let reserved = 0;
+  let uncertain = false;
+
+  for (const item of day) {
+    if (item.kind === "flex" && !item.completed && date >= TODAY) {
+      // Credit the full placed portion, even when it falls during wind-down.
+      const placed = timed(item) ? item.end - item.start : 0;
+      if (item.minutes === undefined && !placed) uncertain = true;
+      reserved += Math.max(0, (item.minutes ?? 0) - placed);
+    }
+    if (!timed(item)) {
+      if (
+        (item.start !== null || item.end !== null) &&
+        (item.start ?? 0) < until &&
+        (item.end ?? 1440) > from
+      )
+        uncertain = true;
+      continue;
+    }
+    // Sweep in start order. Advancing to the furthest occupied endpoint
+    // counts overlapping blocks once and keeps the gaps independent.
+    if (item.end <= cursor || item.start >= until) continue;
+    if (cursor < item.start) gaps.push({ start: cursor, end: item.start });
+    cursor = item.end;
+  }
+  if (cursor < until) gaps.push({ start: cursor, end: until });
+  const total = gaps.reduce((sum, gap) => sum + gap.end - gap.start, 0);
+  const committed = Math.max(0, until - from) - total;
+  return {
+    gaps,
+    total,
+    committed,
+    reserved,
+    free: total - reserved,
+    until,
+    uncertain,
+  };
+}
+
+export function routines(date: string): Item[] {
+  const base = { date, kind: "routine", category: "Routine" } as const;
+  return [
+    { ...base, id: "sleep-" + date, title: "Sleep", start: 0, end: 420 },
+    {
+      ...base,
+      id: "morning-" + date,
+      title: "Screen-free morning",
+      short: "Morning",
+      start: 420,
+      end: 480,
+    },
+    {
+      ...base,
+      id: "wind-" + date,
+      title: "Wind down",
+      short: "Unwind",
+      start: 1380,
+      end: 1440,
+    },
+  ];
+}
+
+// Decimal hours keep the sample week easy to read. Only the seeds use them.
+function block(
+  day: number,
+  id: string,
+  start: number,
+  end: number,
+  category: Category,
+  title: string,
+  short: string,
+  kind: Item["kind"] = "task",
+): Item {
+  return {
+    id,
+    date: addDays(TODAY, day),
+    start: start * 60,
+    end: end * 60,
+    category,
+    title,
+    short,
+    kind,
+  };
+}
+
+export const seed: Item[] = [
+  ...Array.from({ length: 8 }, (_, i) =>
+    routines(addDays(TODAY, i - 1)),
+  ).flat(),
+  block(-1, "yesterday", 17, 17.5, "Work", "Send meeting notes", "Notes"),
+
+  {
+    ...block(0, "workout", 8, 9, "Health", "Morning workout", "Workout"),
+    completed: TODAY + "T09:00",
+  },
+  {
+    ...block(0, "design", 10, 12, "Work", "Design review", "Design"),
+    completed: TODAY + "T12:00",
+  },
+  block(0, "lunch", 13, 14, "Personal", "Lunch break", "Lunch", "event"),
+  {
+    ...block(0, "walk", 14.25, 15, "Health", "Walk", "Walk"),
+    companion: "Podcast",
+    completed: TODAY + "T15:00",
+  },
+  block(0, "draft", 15.5, 16.5, "Content", "Draft LinkedIn post", "LinkedIn"),
+  block(0, "oro", 17, 18, "Work", "Oro call", "Oro call", "event"),
+  block(0, "dinner", 19, 20.5, "Social", "Dinner with Mia", "Dinner", "event"),
+  block(0, "demo", 21.5, 22, "Work", "Prep demo", "Demo"),
+  {
+    id: "reading",
+    date: TODAY,
+    kind: "flex",
+    title: "Reading",
+    category: "Learning",
+    start: null,
+    end: null,
+    minutes: 20,
+  },
+  {
+    id: "x",
+    date: TODAY,
+    kind: "flex",
+    title: "X",
+    category: "Content",
+    start: null,
+    end: null,
+    minutes: 25,
+  },
+
+  block(1, "pilates", 9, 10, "Health", "Pilates class", "Pilates", "event"),
+  block(1, "focus", 10.5, 12.5, "Work", "Deep work", "Focus"),
+  block(
+    1,
+    "coffee",
+    13.5,
+    14.5,
+    "Social",
+    "Coffee with Ella",
+    "Coffee",
+    "event",
+  ),
+  block(1, "film", 15, 16.5, "Content", "Film a short video", "Film"),
+  block(1, "book", 18, 19, "Learning", "Book club", "Books", "event"),
+  block(
+    1,
+    "pottery",
+    20,
+    21.5,
+    "Personal",
+    "Pottery class",
+    "Pottery",
+    "event",
+  ),
+
+  block(2, "writing", 8.5, 10.5, "Content", "Write newsletter", "Write"),
+  block(2, "yoga", 11.5, 12.5, "Health", "Yoga", "Yoga"),
+  block(2, "review", 13, 15, "Work", "Oro product review", "Oro", "event"),
+  block(2, "groceries", 16, 17, "Personal", "Get groceries", "Shop"),
+  block(
+    2,
+    "dinner-wed",
+    18,
+    20,
+    "Social",
+    "Dinner with friends",
+    "Dinner",
+    "event",
+  ),
+  {
+    id: "proposal",
+    date: addDays(TODAY, 2),
+    kind: "task",
+    title: "Send proposal",
+    category: "Work",
+    start: null,
+    end: null,
+    due: addDays(TODAY, 2),
+  },
+
+  block(
+    3,
+    "dentist",
+    8.5,
+    9.5,
+    "Personal",
+    "Dentist appointment",
+    "Dentist",
+    "event",
+  ),
+  block(3, "research", 10, 12, "Learning", "Research notes", "Research"),
+  block(3, "editing", 13, 14.5, "Content", "Edit video", "Edit"),
+  block(3, "team", 16.5, 17.5, "Work", "Team sync", "Team", "event"),
+  block(3, "run", 18.5, 19.5, "Health", "Evening run", "Run"),
+
+  block(4, "build", 9.5, 11.5, "Work", "Build prototype", "Build"),
+  block(4, "lunch-fri", 12, 13.5, "Social", "Lunch with Jen", "Lunch", "event"),
+  block(4, "gym", 14.5, 15.5, "Health", "Gym", "Gym"),
+  block(4, "post", 16, 17, "Content", "Schedule posts", "Posts"),
+  block(4, "movie", 19.5, 21.5, "Social", "Movie night", "Movie", "event"),
+
+  block(5, "brunch", 10, 12, "Social", "Brunch with Mira", "Brunch", "event"),
+  block(5, "museum", 13, 15, "Personal", "Visit the museum", "Museum", "event"),
+  block(5, "read", 16.5, 17.5, "Learning", "Read at the park", "Read"),
+  block(5, "party", 19, 22, "Social", "Birthday party", "Party", "event"),
+
+  block(6, "hike", 9, 11, "Health", "Morning hike", "Hike"),
+  block(6, "market", 12.5, 13.5, "Personal", "Farmers market", "Market"),
+  block(6, "study", 15, 16.5, "Learning", "Study session", "Study"),
+  block(6, "plan", 17.5, 18.5, "Work", "Plan next week", "Plan"),
+  block(6, "family", 20, 21, "Social", "Call family", "Family", "event"),
+];

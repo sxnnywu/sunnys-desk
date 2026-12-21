@@ -1,0 +1,58 @@
+.qt {
+  min-width: 0;
+}
+
+.qt label input[type="text"] {
+  height: 46px;
+  padding-inline: 12px;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.qt-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 5px;
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.qt-guide span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.qt-guide b {
+  display: inline-block;
+  max-width: 100%;
+  font-weight: 550;
+}
+
+.qt-guide:has(button) span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.qt-guide button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: min(8px, var(--radius));
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.qt-guide button:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
