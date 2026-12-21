@@ -248,3 +248,33 @@ test("point status and notes fit a narrow editor", async ({ page }) => {
     .poll(() => form.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
     .toBe(true);
 });
+
+test("deleting the next event keeps the visible end through undo, redo and reload", async ({
+  page,
+}) => {
+  const dinner = button(page, "Edit Dinner with Mia");
+  const range = "Carousel cue · 5:23 PM – 7:00 PM";
+  const savedEnd = () =>
+    page.evaluate(
+      (key) =>
+        JSON.parse(localStorage.getItem(key)!).data.items.find(
+          (row: { id: string }) => row.id === "fixture-1",
+        ).end,
+      key,
+    );
+  await expect(cue(page)).toHaveAttribute("title", range);
+  await dinner.click();
+  await button(editor(page), "Delete").click();
+  await button(page, "Delete item").click();
+  await expect(dinner).toHaveCount(0);
+  await expect(cue(page)).toHaveAttribute("title", range);
+  await expect.poll(savedEnd).toBe(1140);
+  await page.keyboard.press("Meta+z");
+  await expect(dinner).toBeVisible();
+  await expect.poll(savedEnd).toBeNull();
+  await page.keyboard.press("Meta+Shift+z");
+  await expect(dinner).toHaveCount(0);
+  await expect.poll(savedEnd).toBe(1140);
+  await page.goto(demo);
+  await expect(cue(page)).toHaveAttribute("title", range);
+});

@@ -1,4 +1,4 @@
-import { addDays, monday, TODAY, type Item } from "./planner.ts";
+import { addDays, effectiveEnd, monday, TODAY, type Item } from "./planner.ts";
 import { withRoutines, type Boundary } from "./boundaries.ts";
 
 export type RepeatRule = {
@@ -263,18 +263,94 @@ export function materialize(
   if (!series.length || !valid(date)) return items;
   const first = monday(date);
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+  const added = missingOccurrences(items, series, days);
+  return added.length ? [...items, ...added] : items;
+}
+
+function missingOccurrences(items: Item[], series: Series[], days: string[]) {
+  if (!series.length || !days.length) return [];
   const occupied = new Set(
     items.filter((i) => i.seriesId).map((i) => i.seriesId + "/" + i.occurrence),
   );
   const added: Item[] = [];
   for (const s of series) {
-    if (s.before && s.before <= first) continue;
     for (const day of days) {
       if (!occupied.has(s.id + "/" + day) && allowed(s, day))
         added.push(occurrence(s, day));
     }
   }
-  return added.length ? [...items, ...added] : items;
+  return added;
+}
+
+// A deletion opens a gap. Keep the previous displayed end only if its
+// anchor disappeared and no remaining start gives the same or earlier end.
+// A repeat may exist only in the calendar projection. Persist only the
+// affected occurrence, never its template or the entire generated week.
+export function preservedEnds(
+  before: Item[],
+  after: Item[],
+  series: Series[] = [],
+) {
+  const ids = new Set(after.map((i) => i.id));
+  const days = new Map<
+    string,
+    { lost: Set<number>; before: Item[]; after: Item[] }
+  >();
+  const pinned = new Map<string, Item>();
+  for (const row of before) {
+    if (ids.has(row.id) || row.start === null || row.kind === "routine")
+      continue;
+    if (!days.has(row.date))
+      days.set(row.date, { lost: new Set(), before: [], after: [] });
+    days.get(row.date)!.lost.add(row.start);
+  }
+  if (!days.size) return pinned;
+  for (const row of before) days.get(row.date)?.before.push(row);
+  for (const row of after) days.get(row.date)?.after.push(row);
+  for (const row of missingOccurrences(after, series, [...days.keys()])) {
+    const day = days.get(row.date)!;
+    day.before.push(row);
+    day.after.push(row);
+  }
+  for (const day of days.values()) {
+    const previous = new Map(day.before.map((row) => [row.id, row]));
+    for (const row of day.after) {
+      const old = previous.get(row.id);
+      if (
+        row.kind === "routine" ||
+        row.google?.source === "import" ||
+        row.end !== null ||
+        row.start === null ||
+        old?.start !== row.start ||
+        old.end !== null
+      )
+        continue;
+      const end = effectiveEnd(old, day.before);
+      if (
+        end === null ||
+        !day.lost.has(end) ||
+        (effectiveEnd(row, day.after) ?? Infinity) <= end
+      )
+        continue;
+      pinned.set(row.id, {
+        ...row,
+        end,
+        ...(row.seriesId && { exception: true }),
+      });
+    }
+  }
+  return pinned;
+}
+
+export function afterRemoval(before: Item[], after: Item[], series?: Series[]) {
+  const pinned = preservedEnds(before, after, series);
+  if (!pinned.size) return after;
+  const result = after.map((row) => {
+    const saved = pinned.get(row.id);
+    pinned.delete(row.id);
+    return saved ?? row;
+  });
+  return result.concat([...pinned.values()]);
 }
 
 // Use the same week, individual exceptions and protected routines when a
@@ -428,6 +504,18 @@ export function changeRepeat(
     });
   }
   const next = series.map((s) => (s === old ? changed : s));
+  if (action === "skip" || action === "delete") {
+    // A later dated item can already exist even if the owner has never
+    // opened its week, so account for a disappearing repeat on that day.
+    const dates = new Set([pivot]);
+    if (action === "delete") {
+      for (const row of updated)
+        if (row.date > pivot && row.start !== null && row.end === null)
+          dates.add(row.date);
+    }
+    const missing = missingOccurrences(items, [old], [...dates]);
+    updated = afterRemoval(items.concat(missing), updated, next);
+  }
   return {
     items: materialize(
       updated,

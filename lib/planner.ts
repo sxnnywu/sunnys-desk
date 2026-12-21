@@ -116,8 +116,8 @@ export function dayItems(items: Item[], date: string): Item[] {
     .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
 }
 
-// Derive this from the whole day's schedule each time. Moving or deleting
-// the next item should update the span without rewriting the original item.
+// Derive this from the whole day's schedule. Deletion saves any end that
+// would lose its anchor before the next render (see afterRemoval).
 export function effectiveEnd(item: Item, items: Item[]): number | null {
   if (item.end !== null || item.start === null || item.kind === "routine")
     return item.end;

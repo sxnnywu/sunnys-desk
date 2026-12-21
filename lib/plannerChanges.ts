@@ -8,7 +8,12 @@ import { clockAt, localTimestamp } from "./clock.ts";
 import { validDesk } from "./deskFormat.ts";
 import { conflicts, effectiveEnd, type Item } from "./planner.ts";
 import { hhmm, isPlannerDate, plannerId, readDay } from "./plannerRead.ts";
-import { changeRepeat, saveRepeat, type Series } from "./recurrence.ts";
+import {
+  preservedEnds,
+  changeRepeat,
+  saveRepeat,
+  type Series,
+} from "./recurrence.ts";
 
 import { sharedFields, storeAway, type Collections } from "./taskPlan.ts";
 type Desk = {
@@ -220,7 +225,7 @@ export function prepareChanges(
     reasons.add("Multiple changes will be applied together.");
   const targets = new Map<
     string,
-    { before: Item | null; after: Item | null }
+    { before: Item | null; after: Item | null; indirect?: true }
   >();
   let { items, series } = desk.data;
   for (const [index, change] of changes.entries()) {
@@ -309,11 +314,36 @@ export function prepareChanges(
     );
   const updated = { ...desk, data: { ...nextData, items, series } };
   const final = daysFor(updated);
+  if (changes.some((c) => c.action === "delete")) {
+    // Compare both projections as a whole, so moving a block between dates
+    // or replacing a deleted anchor in the same request keeps normal auto ends.
+    const previous = [...original.values()].flat();
+    const kept = preservedEnds(previous, [...final.values()].flat());
+    for (const row of kept.values()) {
+      const target = targets.get(row.id);
+      if (target) target.after = row;
+      else
+        targets.set(row.id, {
+          before: previous.find((i) => i.id === row.id)!,
+          after: row,
+          indirect: true,
+        });
+      reasons.add("A previous block keeps its displayed end time.");
+      updated.data.items = saveRepeat(updated.data.items, series, row).items;
+    }
+    if (kept.size)
+      for (const [date, day] of final)
+        final.set(
+          date,
+          day.map((row) => kept.get(row.id) ?? row),
+        );
+  }
   const preview: ChangePreview[] = [];
-  for (const { before, after } of targets.values()) {
+  for (const { before, after, indirect } of targets.values()) {
     preview.push({
       before: before && snapshot(before, original.get(before.date)!),
       after: after && snapshot(after, final.get(after.date)!),
+      ...(indirect && { indirect }),
     });
   }
   for (const [date, day] of final) {

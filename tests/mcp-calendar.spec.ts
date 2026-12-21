@@ -215,3 +215,43 @@ for (const changed of ["time", "incoming Google ID"]) {
     });
   });
 }
+
+test("a reviewed deletion preserves the previous Google block and undo restores auto end", async () => {
+  const previous = {
+    ...task,
+    id: "before",
+    title: "Review",
+    start: 555,
+    end: null,
+    google: published,
+  };
+  const items = [previous, task];
+  await workspace(items, async () => {
+    const change = await submitChange(grant, {
+      requestId: "remove",
+      version: "initial",
+      direct: true,
+      changes: [{ action: "delete", date, id: plannerId(task) }],
+    });
+    expect(change.status).toEqual("pending");
+    expect(change.preview[1]).toMatchObject({
+      indirect: true,
+      before: { end: "10:00", automaticEnd: true },
+      after: { end: "10:00", automaticEnd: false },
+    });
+    expect((await fixture()).document.data.items).toEqual(items);
+    await decideChange(
+      { id: change.id, version: change.version, action: "approve" },
+      [grant],
+    );
+    const approved = await fixture();
+    const remaining = approved.document.data.items;
+    expect(remaining).toEqual([{ ...previous, end: task.start }]);
+    expect(block(remaining[0], remaining)).toEqual(block(previous, items));
+    await decideChange(
+      { id: change.id, version: approved.version, action: "undo" },
+      [grant],
+    );
+    expect((await fixture()).document.data.items).toEqual(items);
+  });
+});

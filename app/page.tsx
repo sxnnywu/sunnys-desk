@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
+import { JumpDate } from "./WhenField";
 import {
   CalendarDays,
   BookOpen,
@@ -48,6 +49,7 @@ import {
   type Boundary,
 } from "../lib/boundaries";
 import {
+  afterRemoval,
   changeRepeat,
   fillCatchUp,
   isExpired,
@@ -797,7 +799,11 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       change(
         {
           ...data,
-          items: items.filter((i) => i.id !== item.id),
+          items: afterRemoval(
+            items,
+            items.filter((i) => i.id !== item.id),
+            data.series,
+          ),
           inbox: [
             toInbox(item),
             ...(inbox ?? []).filter((t) => t.id !== item.id),
@@ -1533,41 +1539,14 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                   ),
                 )}
               {pnl === "jump" && (
-                <form
-                  className="goto"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    focusDay(
-                      new FormData(e.currentTarget).get("date") as string,
-                    );
+                <JumpDate
+                  date={popup.date}
+                  go={(next) => {
+                    focusDay(next);
                     close();
                     navigate("Planner");
                   }}
-                >
-                  <input
-                    type="date"
-                    name="date"
-                    aria-label="Date"
-                    defaultValue={popup.date}
-                    min="1900-01-01"
-                    max="2100-12-31"
-                    required
-                  />
-                  <div className="flex gap-2 justify-end">
-                    <button
-                      className="btn"
-                      type="button"
-                      onClick={() => {
-                        focusDay(TODAY);
-                        close();
-                        navigate("Planner");
-                      }}
-                    >
-                      Today
-                    </button>
-                    <button className="btn primary">Go to date</button>
-                  </div>
-                </form>
+                />
               )}
               {pnl === "earlier" && (
                 <>

@@ -93,7 +93,7 @@
 .task-strip > button svg {
   transition: transform 180ms ease;
 }
-.lib-fields label:has(input[type="date"]) {
+.lib-fields label:has(.pf-date) {
   min-width: 148px;
 }
 .lib-fields .btn {
@@ -289,7 +289,7 @@
   }
 }
 @media (max-width: 500px) {
-  .lib-fields label:has(input[type="date"]) {
+  .lib-fields label:has(.pf-date) {
     flex: 1.25;
     min-width: 152px;
   }

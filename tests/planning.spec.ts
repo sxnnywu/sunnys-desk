@@ -60,6 +60,11 @@ test("keyboard capture, next task, multiple undo and redo, and focus on time", a
   await p.keyboard.press("t");
   await row(p, "Prep demo").locator(".tl-time").click();
   await expect(field(p, "Start")).toBeFocused();
+  const picker = p.getByRole("dialog", { name: "Choose start" });
+  await expect(picker).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(field(p, "Start")).toBeFocused();
   await p.keyboard.press("Escape");
   await p.keyboard.press("?");
   await expect(p.getByRole("dialog")).toContainText("Undo");

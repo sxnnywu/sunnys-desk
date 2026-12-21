@@ -1,5 +1,6 @@
 "use client";
 
+import WhenField from "./WhenField";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownLeft,
@@ -140,12 +141,13 @@ function DateField({
   return (
     <label>
       Date
-      <input
-        type="date"
+      <WhenField
+        kind="date"
+        title="Date"
         value={value}
         max={TODAY}
         required
-        onChange={(e) => change(e.target.value)}
+        change={change}
       />
     </label>
   );

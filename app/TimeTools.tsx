@@ -1,5 +1,7 @@
 "use client";
 
+import WhenField from "./WhenField";
+import { clockText as clock } from "../lib/picker";
 import { useMemo, useState } from "react";
 import {
   BookOpen,
@@ -233,15 +235,6 @@ export function Available(props: Props) {
   );
 }
 
-function clock(minutes: number) {
-  minutes = ((minutes % 1440) + 1440) % 1440;
-  return (
-    String(Math.floor(minutes / 60)).padStart(2, "0") +
-    ":" +
-    String(minutes % 60).padStart(2, "0")
-  );
-}
-
 function asMinutes(value: string) {
   const [h, m] = value.split(":").map(Number);
   return h * 60 + m;
@@ -443,11 +436,12 @@ export function Routines({
       <div className="tt-routine">
         <label>
           <Sunrise size={19} /> Wake up
-          <input
-            type="time"
-            aria-label="Wake up"
+          <WhenField
+            kind="time"
+            title="Wake up"
+            required
             value={rise}
-            onChange={(e) => setRise(e.target.value)}
+            change={setRise}
           />
         </label>
         <div className="tt-protected">
@@ -466,20 +460,22 @@ export function Routines({
       <div className="tt-routine">
         <label>
           <Moon size={18} /> Bedtime
-          <input
-            type="time"
-            aria-label="Bedtime"
+          <WhenField
+            kind="time"
+            title="Bedtime"
+            required
             value={night}
-            onChange={(e) => setNightTime(e.target.value)}
+            change={setNightTime}
           />
         </label>
         <label className="tt-wind">
           Start winding down
-          <input
-            type="time"
-            aria-label="Start winding down"
+          <WhenField
+            kind="time"
+            title="Start winding down"
+            required
             value={evening}
-            onChange={(e) => setEvening(e.target.value)}
+            change={setEvening}
           />
         </label>
         {clockValid && (

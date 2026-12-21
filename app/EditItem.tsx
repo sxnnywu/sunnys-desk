@@ -1,5 +1,7 @@
 "use client";
 
+import WhenField from "./WhenField";
+import { clockText as clock } from "../lib/picker";
 import { useId, useState, useLayoutEffect, useRef } from "react";
 import {
   ChevronDown,
@@ -80,15 +82,6 @@ const kinds = [
   { id: "event", name: "Fixed event", Icon: LockKeyhole },
   { id: "flex", name: "Flexible", Icon: Clock3 },
 ] as const;
-
-function clock(value: number | null) {
-  if (value === null) return "";
-  return (
-    String(Math.floor(value / 60) % 24).padStart(2, "0") +
-    ":" +
-    String(value % 60).padStart(2, "0")
-  );
-}
 
 function minutes(value: string) {
   const [h, m] = value.split(":").map(Number);
@@ -264,9 +257,9 @@ export default function EditItem({
   // Carry a chosen duration when moving a block. A blank end stays automatic.
   function changeStart(value: string, span = length) {
     const next = minutes(value);
-    // An incomplete native time input can briefly read as empty. Keep an
-    // explicit end intact while the user types or enters the end first.
-    if (next === null || span <= 0) return update({ from: value });
+    // Keep an explicit end when the end is entered first.
+    if (next === null) return update({ from: "", to: "" });
+    if (span <= 0) return update({ from: value });
     update({ from: value, to: next + span > 1440 ? "" : clock(next + span) });
   }
 
@@ -547,13 +540,12 @@ export default function EditItem({
             {!inbox && (
               <label>
                 Date
-                <input
-                  type="date"
+                <WhenField
+                  kind="date"
+                  title="Date"
                   required
-                  min="1900-01-01"
-                  max="2100-12-31"
                   value={date}
-                  onChange={(e) => update({ date: e.target.value })}
+                  change={(date) => update({ date })}
                 />
               </label>
             )}
@@ -589,20 +581,32 @@ export default function EditItem({
                 <div className="ei-pair">
                   <label>
                     Start
-                    <input
-                      type="time"
+                    <WhenField
+                      kind="time"
+                      title="Start"
                       autoFocus={inline && focusTime}
                       value={from}
-                      onChange={(e) => changeStart(e.target.value)}
+                      anchor={date}
+                      change={changeStart}
+                      clear={from ? "Clear time" : undefined}
                     />
                   </label>
                   <label>
                     End
-                    <input
-                      type="time"
+                    <WhenField
+                      kind="time"
+                      title="End"
                       value={to}
-                      aria-describedby={automatic ? endHint : undefined}
-                      onChange={(e) => update({ to: e.target.value })}
+                      after={start}
+                      anchor={date}
+                      placeholder={
+                        automatic && stop !== null
+                          ? time(stop) + " · Auto"
+                          : "Auto end"
+                      }
+                      hint={automatic ? endHint : undefined}
+                      change={(to) => update({ to })}
+                      clear={to ? "Auto end" : undefined}
                     />
                   </label>
                 </div>
@@ -764,40 +768,38 @@ export default function EditItem({
                         <div className="plan-session" key={row.id}>
                           <label>
                             Day
-                            <input
-                              type="date"
-                              aria-label={"Session " + (index + 2) + " date"}
+                            <WhenField
+                              kind="date"
+                              title={"Session " + (index + 2) + " date"}
                               required
-                              min="1900-01-01"
-                              max="2100-12-31"
                               value={row.date}
-                              onChange={(e) => patch({ date: e.target.value })}
+                              change={(date) => patch({ date })}
                             />
                           </label>
                           <label>
                             Start
-                            <input
-                              type="time"
+                            <WhenField
+                              kind="time"
+                              title={"Session " + (index + 2) + " start"}
                               required
-                              aria-label={"Session " + (index + 2) + " start"}
                               value={clock(row.start)}
-                              onChange={(e) =>
-                                patch({ start: minutes(e.target.value) })
-                              }
+                              anchor={row.date}
+                              change={(s) => patch({ start: minutes(s) })}
                             />
                           </label>
                           <label>
                             End
-                            <input
-                              type="time"
-                              aria-label={"Session " + (index + 2) + " end"}
+                            <WhenField
+                              kind="time"
+                              title={"Session " + (index + 2) + " end"}
                               value={clock(row.end)}
-                              onChange={(e) =>
+                              after={row.start}
+                              anchor={row.date}
+                              placeholder="Auto end"
+                              clear={row.end !== null ? "Auto end" : undefined}
+                              change={(s) =>
                                 patch({
-                                  end:
-                                    e.target.value === "00:00"
-                                      ? 1440
-                                      : minutes(e.target.value),
+                                  end: s === "00:00" ? 1440 : minutes(s),
                                 })
                               }
                             />
@@ -927,13 +929,14 @@ export default function EditItem({
             <div className="ei-pair">
               <label>
                 Due date <small>Optional</small>
-                <input
-                  type="date"
-                  aria-label="Due date"
-                  min="1900-01-01"
-                  max="2100-12-31"
+                <WhenField
+                  kind="date"
+                  title="Due date"
                   value={due}
-                  onChange={(e) => update({ due: e.target.value })}
+                  anchor={date}
+                  change={(due) => update({ due })}
+                  clear={due ? "Clear" : undefined}
+                  placeholder="No deadline"
                 />
               </label>
               <label>

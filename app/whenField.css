@@ -1,0 +1,266 @@
+.pf-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  position: relative;
+  font: 470 14px/1.2 var(--sans);
+}
+.ei .pf-field {
+  margin-top: 5px;
+}
+.tt-routine .pf-field {
+  margin-left: auto;
+  width: 122px;
+}
+.pf-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.goto .pf-jump input {
+  margin: 0;
+  min-width: 0;
+}
+.pf-jump button {
+  flex: none;
+}
+.pf-field > input[type="text"] {
+  grid-area: 1/1;
+  width: 100%;
+  min-width: 0;
+  margin: 0 !important;
+  cursor: pointer;
+  transition-property: border-color, background-color, box-shadow !important;
+}
+.pf-field > input[type="text"]:hover {
+  border-color: color-mix(in srgb, var(--ink) 24%, var(--line));
+}
+.pf-field > input[aria-expanded="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.pf-field:not([data-invalid]) > input:not(:focus),
+.pf-field[data-touch]:not([data-invalid]) > input {
+  color: transparent !important;
+  caret-color: transparent;
+}
+.pf-field > input::placeholder {
+  color: transparent;
+}
+.pf-field[data-touch] > input::selection {
+  background: transparent;
+}
+.pf-face {
+  display: flex;
+  grid-area: 1/1;
+  position: relative;
+  align-items: center;
+  padding-inline: 10px;
+  gap: 7px;
+  pointer-events: none;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+}
+.pf-face > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pf-face svg,
+.pf-field input:placeholder-shown + .pf-face {
+  color: var(--muted);
+}
+.pf-field:not([data-touch]) > input:focus:not(:placeholder-shown) + .pf-face,
+.pf-field[data-invalid] .pf-face {
+  visibility: hidden;
+}
+.pf-field[data-invalid] > input {
+  border-color: var(--alert);
+}
+.pf-error {
+  color: var(--alert);
+  font-size: 12px;
+  margin-top: 5px;
+}
+.pf-field input:focus ~ .pf-error {
+  display: none;
+}
+.st-inline .pf-field {
+  font-size: 13px;
+}
+@container (max-width:350px) {
+  .pf-face {
+    padding-inline: 7px;
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+.pf-pop {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  width: min(304px, 100vw - 16px);
+  padding: 10px;
+  margin: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: min(15px, var(--radius));
+  box-shadow:
+    0 10px 34px #2016241a,
+    0 2px 7px #2115270a;
+  font: 480 13px/1.25 var(--sans);
+  overscroll-behavior: contain;
+  overflow: auto;
+  text-align: left;
+  isolation: isolate;
+}
+.pf-pop:popover-open:has(.pf-times) {
+  display: flex;
+  flex-direction: column;
+}
+.pf-pop > :not(.pf-times) {
+  flex: none;
+}
+.pf-pop .pf-heading,
+.pf-foot,
+.pf-hours,
+.pf-offsets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pf-pop .pf-heading {
+  display: none;
+}
+.pf-hours,
+.pf-offsets {
+  padding-bottom: 8px;
+}
+.pf-hours button,
+.pf-offsets button,
+.pf-times button,
+.pf-foot button,
+.pf-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 7px;
+  height: 32px;
+  border-radius: min(var(--button-radius), 8px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pf-hours button,
+.pf-offsets button {
+  flex: 1;
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  font-weight: 560;
+}
+.pf-hours .pf-now {
+  flex: 1.6;
+  font-size: 12px;
+}
+.pf-offsets button {
+  font-size: 12px;
+}
+.pf-times {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  max-height: 242px;
+  min-height: 76px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  scroll-padding-block: 6px;
+}
+.pf-times button:nth-child(4n + 1) {
+  font-weight: 650;
+}
+.pf-pop button:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.pf-pop :is(.pf-hours, .pf-times) button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 680;
+}
+.pf-pop .pf-times button:focus-visible {
+  outline-offset: -2px;
+}
+.pf-foot {
+  justify-content: space-between;
+  padding: 5px 2px 0;
+  min-height: 30px;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.pf-foot button {
+  color: var(--ink);
+}
+@media (max-width: 559px) {
+  .pf-pop {
+    width: min(374px, 100vw - 18px);
+    padding: 12px 12px max(12px, env(safe-area-inset-bottom));
+    border-radius: 18px;
+    box-shadow: 0 8px 42px #24162930;
+  }
+  .pf-pop::backdrop {
+    background: #18142524;
+    pointer-events: auto;
+  }
+  .pf-pop .pf-heading {
+    display: flex;
+    gap: 10px;
+    padding: 0 2px 8px;
+    font-size: 15px;
+  }
+  .pf-heading span {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .pf-heading button {
+    margin-left: auto;
+    width: 38px;
+  }
+  .pf-times {
+    max-height: 536px;
+  }
+}
+@media (pointer: coarse) {
+  .pf-hours button,
+  .pf-offsets button,
+  .pf-times button,
+  .pf-foot button,
+  .pf-heading button {
+    height: 42px;
+    font-size: 14px;
+  }
+  .pf-field > input[type="text"] {
+    min-height: 40px;
+    font-size: 16px !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pf-pop {
+    animation: pf-enter var(--motion-enter) var(--motion-ease);
+  }
+}
+@keyframes pf-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}

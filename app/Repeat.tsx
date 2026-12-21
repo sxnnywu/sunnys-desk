@@ -1,3 +1,4 @@
+import WhenField from "./WhenField";
 import { useState } from "react";
 import { ChevronDown, Repeat2 } from "lucide-react";
 import { label, type Item } from "../lib/planner";
@@ -194,13 +195,16 @@ export default function Repeat({
             )}
             <label>
               Ends <small>(optional)</small>
-              <input
-                type="date"
+              <WhenField
+                kind="date"
+                title="Ends"
                 min={date}
-                max="2100-12-31"
                 value={rule.until ?? ""}
-                onChange={(e) =>
-                  onChange({ ...rule, until: e.target.value || undefined })
+                anchor={date}
+                placeholder="Never"
+                clear={rule.until ? "Clear" : undefined}
+                change={(until) =>
+                  onChange({ ...rule, until: until || undefined })
                 }
               />
             </label>

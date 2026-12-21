@@ -309,7 +309,7 @@ export function GoogleCalendar({
       if (!alive.current || key !== lastKey.current) return;
     }
     if (selected.length || existing.length)
-      setPreview(importPreview(items, sources, range));
+      setPreview(importPreview(items, sources, range, series));
     else setNote("Choose a calendar to preview its events.");
   }
   function connect(
@@ -438,7 +438,7 @@ export function GoogleCalendar({
       if (action === "clear") {
         setSelected([]);
         commit(
-          items.filter((i) => !imported(i)),
+          importPreview(items, [], range, series).items,
           {
             ...calendar,
             selected: [],

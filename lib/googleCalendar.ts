@@ -1,5 +1,6 @@
 import { clockAt, DEFAULT_TIME_ZONE } from "./clock.ts";
 import { addDays, effectiveEnd, monday, type Item } from "./planner.ts";
+import { afterRemoval, type Series } from "./recurrence.ts";
 
 export type Block = {
   title: string;
@@ -113,6 +114,7 @@ export function importPreview(
   items: Item[],
   calendars: { calendarId: string; events: GoogleEvent[] }[],
   range: ReturnType<typeof windowFor>,
+  series: Series[] = [],
 ) {
   const old = items.filter(imported);
   const key = (c: string, e: string, d: string) => JSON.stringify([c, e, d]);
@@ -178,7 +180,11 @@ export function importPreview(
     added,
     changed,
     removed,
-    items: [...items.filter((i) => !imported(i)), ...incoming.values()],
+    items: afterRemoval(
+      items,
+      [...items.filter((i) => !imported(i)), ...incoming.values()],
+      series,
+    ),
   };
 }
 

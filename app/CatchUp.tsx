@@ -1,3 +1,4 @@
+import WhenField from "./WhenField";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, CalendarClock, ChevronRight, X } from "lucide-react";
 import {
@@ -231,14 +232,15 @@ function MoveDialog({ p, item, close }: ReplanProps & { close: () => void }) {
           ))}
         </div>
         {day === "Choose date" && (
-          <input
-            type="date"
-            aria-label="New date"
+          <WhenField
+            kind="date"
+            title="New date"
             min={TODAY}
             max={latest}
+            required
             value={custom}
-            onChange={(e) => {
-              setCustom(e.target.value);
+            change={(v) => {
+              setCustom(v);
               setChosen(undefined);
             }}
           />

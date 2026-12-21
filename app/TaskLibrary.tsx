@@ -1,3 +1,4 @@
+import WhenField from "./WhenField";
 import { useState, type ReactNode } from "react";
 import {
   Archive,
@@ -349,13 +350,13 @@ export default function TaskLibrary({
           <div className="lib-fields">
             <label>
               Due · optional
-              <input
-                type="date"
-                aria-label="Inbox deadline"
-                min="1900-01-01"
-                max="2100-12-31"
+              <WhenField
+                kind="date"
+                title="Inbox deadline"
                 value={due}
-                onChange={(e) => setDue(e.target.value)}
+                change={setDue}
+                placeholder="No deadline"
+                clear={due ? "Clear" : undefined}
               />
             </label>
             <label>

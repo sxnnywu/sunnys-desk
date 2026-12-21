@@ -1,3 +1,4 @@
+import WhenField from "./WhenField";
 import { useEffect, useRef, useState } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type { Goal } from "../lib/extrasData";
@@ -148,13 +149,13 @@ function GoalForm({
         {kind === "followers" ? (
           <label>
             Target date
-            <input
-              type="date"
+            <WhenField
+              kind="date"
+              title="Target date"
+              value={due}
               required
               min={entry.due && entry.due < TODAY ? entry.due : TODAY}
-              max="2100-12-31"
-              value={due}
-              onChange={(e) => setDue(e.target.value)}
+              change={setDue}
             />
           </label>
         ) : (

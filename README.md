@@ -78,9 +78,13 @@ Drag the divider in [Split](http://127.0.0.1:3217/?demo=1&theme=timeline&mode=sp
 
 In Split or the expanded week, drag **Hour height** in Style to set the calendar scale from 32 to 96 pixels per hour. On small screens, open **Spacing** first. **Fit** gives a compact overview and keeps the grid scrollable when space is tight. Select **Fit** again to return to the previous height.
 
-Each timeline row has a category label that matches its calendar block. Change the colors in **Desk settings → Task categories**. Leave the end blank to use **Auto end**. The block runs until the next later start that day, even across categories. Moving or deleting that next item updates the block automatically. Items that start together share the same next start. Protected routines don't set an automatic end. If there's no later start, the item remains open. You can always set an end yourself. Untimed tasks stay in the list.
+Each timeline row has a category label that matches its calendar block. Change the colors in **Desk settings → Task categories**. Leave the end blank to use **Auto end**. The block runs until the next later start that day, even across categories. Moving that next item updates the block automatically. Deleting it leaves a gap and preserves the previous block’s displayed end as a set time. Choose **Auto end** on that block to follow the next start again. Items that start together share the same next start. Protected routines don't set an automatic end. If there's no later start, the item remains open. You can always set an end yourself. Untimed tasks stay in the list.
 
 Appearance and divider width save with the desk. The **Sunny** preset restores Newsreader titles, DM Sans body text, Blush, Pastel and Airy spacing. **Revert** returns to the style from when you opened the panel. **Reset** restores the original Timeline look. Neither action changes planner entries.
+
+Click a date to open a month or type **tomorrow**, **Fri**, **3/14** (month/day in the current year), or **2027-03-14**. A weekday means its next occurrence. Press **G** and pick a day to jump there. Logs offer past dates.
+
+Choose a quarter hour, select **Now** for today, or type a precise time such as **930**, **2:07p** or **17:30**. Bare numbers use the 24-hour clock. Tap **Type time** on a phone for exact minutes. While the picker is open, Enter confirms the field, Tab moves on and Escape closes the picker. Use **Auto end** or set a duration from the start.
 
 ## Try the Split task editors
 
