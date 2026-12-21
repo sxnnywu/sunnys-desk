@@ -54,8 +54,7 @@ const when = (i: Block) =>
   label(i.date, { month: "short", day: "numeric" }) +
   " · " +
   time(i.start) +
-  " – " +
-  time(i.end);
+  (i.freeMarker ? " · Free marker" : " – " + time(i.end));
 function access() {
   return (
     window as unknown as { google?: { accounts?: { oauth2?: TokenAPI } } }
@@ -204,6 +203,11 @@ export function GoogleCalendar({
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [choice, choose] = useState("");
+  const [openAsFree, setOpenAsFree] = useState(!!calendar.openAsFree);
+  const previewSettings = useMemo(
+    () => ({ ...calendar, openAsFree }),
+    [calendar, openAsFree],
+  );
   const [review, ask] = useState<{ action: Action; id: string }>();
   const alive = useRef(true);
   const pending = useRef(false);
@@ -217,9 +221,9 @@ export function GoogleCalendar({
   const plan = useMemo(
     () =>
       !links.length || remote
-        ? mirrorPlan(scheduled, calendar, today, items, remote ?? [])
+        ? mirrorPlan(scheduled, previewSettings, today, items, remote ?? [])
         : undefined,
-    [scheduled, calendar, today, items, remote, links.length],
+    [scheduled, previewSettings, today, items, remote, links.length],
   );
   const existing = items.filter(imported);
   const publishable = items
@@ -412,7 +416,7 @@ export function GoogleCalendar({
       if (action === "all" && plan && client?.publish) {
         const result = await publishChanges(
           client,
-          calendar,
+          previewSettings,
           items,
           plan,
           () => alive.current && client === session,
@@ -515,7 +519,8 @@ export function GoogleCalendar({
     );
   }
   function linked(link: Link) {
-    const row = remote && compareLink(link, scheduled, remote);
+    const row =
+      remote && compareLink(link, scheduled, remote, calendar.openAsFree);
     const canEdit = row && row.status !== "Protected in Google";
     const conflict =
       row?.item &&
@@ -569,7 +574,9 @@ export function GoogleCalendar({
             actionButton(
               "pull",
               "Use Google",
-              "Replace the Desk title and time with Google’s version? This sets an explicit end.",
+              row.google?.freeMarker
+                ? "Use the marker’s title and start in Desk? The end stays automatic."
+                : "Replace the Desk title and time with Google’s version? This sets an explicit end.",
               link.itemId,
               row,
             )}
@@ -718,6 +725,24 @@ export function GoogleCalendar({
               Enable publishing
             </button>
           )}
+          {client?.publish && (
+            <div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={openAsFree}
+                  disabled={!!review}
+                  onChange={(e) => setOpenAsFree(e.target.checked)}
+                />
+                Show start-only items as Free markers
+              </label>
+              <small>
+                When there’s no next start that day, show one minute in Google
+                without blocking time. Sync to save this choice. Existing copies
+                stay in Google.
+              </small>
+            </div>
+          )}
           {plan && (
             <div className="gc-preview">
               <strong>
@@ -753,6 +778,7 @@ export function GoogleCalendar({
               )}
               {client?.publish &&
                 (!calendar.syncAll ||
+                  openAsFree !== !!calendar.openAsFree ||
                   !!plan.outgoing.length ||
                   !!plan.matched.length) &&
                 actionButton(

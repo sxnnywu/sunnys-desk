@@ -177,6 +177,35 @@ test("publishing rejects ambiguous wall times and uses DST-correct offsets for n
   );
 });
 
+test("a start-only Google marker stays free, then expands into the same event when an end becomes known", () => {
+  const open = { ...item, end: null };
+  const prefs = { ...state, openAsFree: true };
+  const plan = mirrorPlan([open], prefs, item.date, [open], []);
+  const point = plan.outgoing[0].data;
+  assert.equal(point.end, point.start + 1);
+  assert.equal(calendarPayload(point).transparency, "transparent");
+  const google = { ...event, ...calendarPayload(point) };
+  assert.deepEqual(remoteBlock(google), point);
+  const pair = { ...link, base: point };
+  const saved = setLink([open], prefs, item.id, pair, point);
+  assert.equal(saved.items[0].end, null);
+  assert.equal(compareLink(pair, [open], [google], true).status, "In sync");
+  const next = { ...item, id: "later", start: 690, end: 720 };
+  const update = mirrorPlan(
+    [open, next],
+    saved.calendar,
+    item.date,
+    [open, next],
+    [google],
+  );
+  const edit = update.outgoing.find((i) => i.itemId === item.id)!;
+  assert.equal(edit.previous?.event.id, google.id);
+  assert.equal(edit.data.end, 690);
+  assert.equal(calendarPayload(edit.data).transparency, "opaque");
+  const late = block({ ...open, start: 1439 }, [], true)!;
+  assert.deepEqual(remoteBlock({ ...event, ...calendarPayload(late) }), late);
+});
+
 test("two-way comparison distinguishes conflicts, deletion, and Google events with guests", async () => {
   const local = { ...item, title: "New name" };
   const edited = { ...event, summary: "Google name" };
@@ -255,10 +284,12 @@ test("published copies contain only permitted fields and can retry a lost respon
         "id",
         "start",
         "summary",
+        "transparency",
         "visibility",
       ]);
       assert.equal(body.id, id);
       assert.equal(body.visibility, "private");
+      assert.equal(body.transparency, "opaque");
       assert.ok(url.endsWith("/studio/events?sendUpdates=none"));
       posted = true;
       return Response.json({}, { status: 409 });

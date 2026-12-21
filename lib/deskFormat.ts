@@ -95,6 +95,8 @@ export function validDesk(value: unknown) {
       ) ||
       (calendar.destination !== undefined &&
         typeof calendar.destination !== "string") ||
+      (calendar.openAsFree !== undefined &&
+        typeof calendar.openAsFree !== "boolean") ||
       (calendar.syncAll !== undefined && typeof calendar.syncAll !== "boolean"))
   )
     return false;

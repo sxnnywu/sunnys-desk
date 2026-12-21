@@ -67,7 +67,7 @@ export function candidates(
       (item.date < today || (item.date >= horizon && !saved.has(item.id)))
     )
       continue;
-    const data = block(item, items);
+    const data = block(item, items, state.openAsFree);
     if (!data) missing.push(item);
     else if (!link) fresh.push({ itemId: item.id, data });
     else if (!sameBlock(data, link.base)) edits.push({ itemId: item.id, data });
@@ -91,7 +91,7 @@ export function mirrorPlan(
   const matched: Link[] = [];
   const review: ReturnType<typeof compareLink>[] = [];
   for (const link of state.links ?? []) {
-    const row = compareLink(link, items, events);
+    const row = compareLink(link, items, events, state.openAsFree);
     if (row.status === "Changed in Desk" && row.event && row.desk) {
       outgoing.push({
         itemId: link.itemId,

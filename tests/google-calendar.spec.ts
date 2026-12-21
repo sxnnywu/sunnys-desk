@@ -152,6 +152,13 @@ test("Calendar previews busy events and publishes the schedule only after approv
   await button("Apply to Desk").click();
   await expect(page.getByText(/2 to send · 0 for review/)).toBeVisible();
   await expect(page.getByText(/1 open block/)).toBeVisible();
+  const markers = page.getByRole("checkbox", {
+    name: "Show start-only items as Free markers",
+  });
+  await markers.check();
+  await expect(page.getByText(/3 to send · 0 for review/)).toBeVisible();
+  await markers.uncheck();
+  await expect(page.getByText(/2 to send · 0 for review/)).toBeVisible();
   await button("Sync all scheduled blocks").click();
   expect(events.length).toBe(0);
   await button("Confirm · Sync all scheduled blocks").click();

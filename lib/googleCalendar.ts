@@ -1,10 +1,17 @@
 import { clockAt, DEFAULT_TIME_ZONE } from "./clock.ts";
 import { addDays, effectiveEnd, monday, type Item } from "./planner.ts";
 
-export type Block = { title: string; date: string; start: number; end: number };
+export type Block = {
+  title: string;
+  date: string;
+  start: number;
+  end: number;
+  freeMarker?: true;
+};
 export type Link = { itemId: string; eventId: string; base: Block };
 export type CalendarState = {
   syncAll?: boolean;
+  openAsFree?: boolean;
   lastPush?: string;
   excluded?: string[];
   selected?: string[];
@@ -175,10 +182,24 @@ export function importPreview(
   };
 }
 
-export function block(item: Item | undefined, items: Item[]): Block | null {
+export function block(
+  item: Item | undefined,
+  items: Item[],
+  openAsFree = false,
+): Block | null {
   if (!item || item.kind === "routine" || imported(item) || item.start === null)
     return null;
   const end = effectiveEnd(item, items);
+  // Google requires an end even for a point in time. Only the Google copy
+  // gets a one-minute interval. It never reserves time in either calendar.
+  if (end === null && openAsFree && item.start < 1440)
+    return {
+      title: item.title,
+      date: item.date,
+      start: item.start,
+      end: item.start + 1,
+      freeMarker: true as const,
+    };
   return end !== null && end > item.start
     ? { title: item.title, date: item.date, start: item.start, end }
     : null;
@@ -187,12 +208,15 @@ export function block(item: Item | undefined, items: Item[]): Block | null {
 export function remoteBlock(event: GoogleEvent): Block | null {
   const start = point(event.start),
     end = point(event.end);
+  const marker =
+    event.transparency === "transparent" &&
+    event.extendedProperties?.private?.deskBlock === event.id;
   if (
     !start ||
     !end ||
     !event.start?.dateTime ||
     !event.end?.dateTime ||
-    ignored(event)
+    ignored(marker ? { ...event, transparency: "opaque" } : event)
   )
     return null;
   const until =
@@ -201,6 +225,16 @@ export function remoteBlock(event: GoogleEvent): Block | null {
       : addDays(start.today, 1) === end.today && end.now === 0
         ? 1440
         : 0;
+  if (marker)
+    return until === start.now + 1
+      ? {
+          title: title(event),
+          date: start.today,
+          start: start.now,
+          end: until,
+          freeMarker: true,
+        }
+      : null;
   return until > start.now
     ? { title: title(event), date: start.today, start: start.now, end: until }
     : null;
@@ -211,7 +245,12 @@ export function calendarPayload(data: Block) {
     dateTime: instantAt(data.date, n),
     timeZone: DEFAULT_TIME_ZONE,
   });
-  return { summary: data.title, start: when(data.start), end: when(data.end) };
+  return {
+    summary: data.title,
+    start: when(data.start),
+    end: when(data.end),
+    transparency: data.freeMarker ? "transparent" : "opaque",
+  };
 }
 
 export function sameBlock(a: Block | null, b: Block | null) {
@@ -221,15 +260,21 @@ export function sameBlock(a: Block | null, b: Block | null) {
     a.title === b.title &&
     a.start === b.start &&
     a.end === b.end &&
+    a.freeMarker === b.freeMarker &&
     a.date === b.date
   );
 }
 
-export function compareLink(link: Link, items: Item[], events: GoogleEvent[]) {
+export function compareLink(
+  link: Link,
+  items: Item[],
+  events: GoogleEvent[],
+  openAsFree = false,
+) {
   const item = items.find((i) => i.id === link.itemId);
   const found = events.find((e) => e.id === link.eventId);
   const event = found?.status === "cancelled" ? undefined : found;
-  const desk = block(item, items),
+  const desk = block(item, items, openAsFree),
     google = event ? remoteBlock(event) : null;
   const unsafe =
     event &&
@@ -294,7 +339,9 @@ export function setLink(
     if (item.id !== itemId) return item;
     const result = { ...item };
     if (apply) {
-      Object.assign(result, apply);
+      const { freeMarker, ...edit } = apply;
+      Object.assign(result, edit);
+      if (freeMarker) result.end = null;
       if (result.seriesId) result.exception = true;
       delete result.short;
     }
