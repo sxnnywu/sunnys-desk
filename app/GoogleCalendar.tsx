@@ -176,8 +176,9 @@ export function GoogleCalendarSync({
       document.removeEventListener("visibilitychange", focus);
     };
   }, [active, calendar, items, date, series]);
-  return active && notice ? (
-    <div className="gc-reconnect">
+  // Pausing sync during an edit or save must not move the calendar beneath it.
+  return notice ? (
+    <div className="gc-reconnect" inert={!active}>
       <button type="button" onClick={open}>
         {notice} →
       </button>

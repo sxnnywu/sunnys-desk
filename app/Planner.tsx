@@ -576,16 +576,25 @@ export function Calendar({ p }: { p: Props }) {
   );
   const full = p.expanded;
   const scrollArea = useRef<HTMLDivElement>(null);
-  const first = full
-    ? 0
-    : Math.min(
-        // An early-morning clock belongs on the grid, above the usual 8 AM start.
-        currentWeek ? Math.min(8, Math.floor(NOW / 60)) : 8,
-        ...days
-          .flat()
-          .filter((i) => i.kind !== "routine" || !!i.nesting?.children.length)
-          .map((i) => Math.floor(i.start! / 60)),
-      );
+  const earliest = Math.min(
+    currentWeek ? Math.min(8, Math.floor(NOW / 60)) : 8,
+    ...days
+      .flat()
+      .filter((i) => i.kind !== "routine" || !!i.nesting?.children.length)
+      .map((i) => Math.floor(i.start! / 60)),
+  );
+  // Moving the earliest task later must not remove hours above the drop
+  // and shift the whole grid. Recalculate the range when leaving this week.
+  const [range, setRange] = useState({ weekStart, earliest });
+  const from =
+    range.weekStart === weekStart
+      ? Math.min(earliest, range.earliest)
+      : earliest;
+  useLayoutEffect(() => {
+    if (range.weekStart !== weekStart || range.earliest !== from)
+      setRange({ weekStart, earliest: from });
+  }, [weekStart, from, range]);
+  const first = full ? 0 : from;
   const hours = 24 - first;
   useLayoutEffect(() => {
     const area = scrollArea.current;

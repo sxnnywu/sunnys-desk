@@ -1,4 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -32,6 +38,109 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/?theme=timeline&mode=split");
   await expect(button(page, "Edit Prep demo")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+});
+
+test("the grid and resized block stay put throughout a hosted save", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(
+    !baseURL || !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname),
+  );
+  await page.clock.setFixedTime(new Date("2027-03-01T21:20:00Z"));
+  const workspace = await page.evaluate(() => {
+    const desk = JSON.parse(localStorage.getItem("sunnys-desk:planner-v1")!);
+    desk.prefs.categories = [];
+    desk.data.calendar = { syncAll: true, destination: "fixture" };
+    return { ...desk, schema: 1, timeZone: "America/Toronto" };
+  });
+  const save = Promise.withResolvers<Route>();
+  await page.route("**/api/**", (route) => {
+    const req = route.request();
+    if (!req.url().endsWith("/api/desk")) return route.fulfill({ json: {} });
+    if (req.method() === "PUT") return save.resolve(route);
+    return route.fulfill({
+      json: { document: workspace, version: "1", local: false },
+    });
+  });
+  await page.goto("/?live=1");
+  const reconnect = page.getByRole("button", {
+    name: /Reconnect Google Calendar/,
+  });
+  await expect(reconnect).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const task = button(page, "Open Film a short video on Tue, Mar 2");
+  const edge = task.locator(".calendar-resize");
+  const top = async (el: Locator) => (await el.boundingBox())!.y;
+  const grid = page.locator(".tl-overview .calendar-overflow");
+  const initialGrid = await top(grid);
+  const initialTask = await top(task);
+  const from = await center(edge);
+  await drag(page, edge, { x: from.x, y: from.y + 14 });
+  await expect(page.locator(".calendar-drag-hint")).toContainText("4:45 PM");
+  await page.mouse.up();
+  const request = await save.promise;
+  expect(await top(grid)).toBeCloseTo(initialGrid, 1);
+  expect(await top(task)).toBeCloseTo(initialTask, 1);
+  await request.fulfill({ json: { version: "2" } });
+  await expect(reconnect).toBeEnabled();
+  await expect(task).toHaveAttribute("title", /3:00 PM – 4:45 PM/);
+  expect(await top(grid)).toBeCloseTo(initialGrid, 1);
+  expect(await top(task)).toBeCloseTo(initialTask, 1);
+});
+
+async function placeDraft(page: Page, start: number, end: number) {
+  await page.evaluate(
+    ({ start, end }) => {
+      const key = "sunnys-desk:planner-v1";
+      const desk = JSON.parse(localStorage.getItem(key)!);
+      const task = desk.data.items.find(
+        (item: { id: string }) => item.id === "draft",
+      );
+      Object.assign(task, { start, end });
+      localStorage.setItem(key, JSON.stringify(desk));
+    },
+    { start, end },
+  );
+  await page.reload();
+  const source = button(page, "Open Draft LinkedIn post on Mon, Mar 1");
+  await expect(source).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return source;
+}
+
+test("moving the earliest block later leaves the visible hours in place", async ({
+  page,
+}) => {
+  const source = await placeDraft(page, 360, 420);
+  await page
+    .locator(".tl-overview .calendar-overflow")
+    .evaluate((grid) => (grid.scrollTop = 0));
+  await drag(page, source, await slot(page, 0, 9.5));
+  await expect(page.locator(".calendar-drag-hint")).toContainText(
+    "9:00 AM – 10:00 AM",
+  );
+  const preview = await center(page.locator(".calendar-ghost"));
+  await page.mouse.up();
+  await expect(source).toHaveAttribute("title", /9:00 AM – 10:00 AM/);
+  expect((await center(source)).y).toBeCloseTo(preview.y, 0);
+});
+
+test("dragging straight across preserves exact start and end minutes", async ({
+  page,
+}) => {
+  const source = await placeDraft(page, 936, 966);
+  await expect(source).toHaveAttribute("title", /3:36 PM – 4:06 PM/);
+  const { y } = await center(source);
+  const { x } = await slot(page, 3, 16);
+  await drag(page, source, { x, y });
+  const preview = page.locator(".calendar-ghost");
+  await expect(preview).toBeVisible();
+  expect((await center(preview)).y).toBeCloseTo(y, 0);
+  await page.mouse.up();
+  const moved = button(page, "Open Draft LinkedIn post on Thu, Mar 4");
+  await expect(moved).toHaveAttribute("title", /3:36 PM – 4:06 PM/);
+  expect((await center(moved)).y).toBeCloseTo(y, 0);
 });
 
 test("Split moves a task across days at the grabbed offset and saves the previewed time", async ({

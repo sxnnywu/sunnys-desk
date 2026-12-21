@@ -16,6 +16,7 @@ type Point = { x: number; y: number };
 type Drag = {
   item: Item;
   resize: boolean;
+  initial: number | null;
   offset: number;
   origin: HTMLElement | null;
 };
@@ -55,7 +56,7 @@ function destination(
   drag: Drag,
   point: Point,
 ): Target | null {
-  const { item, resize, offset, origin } = drag;
+  const { item, resize, initial, offset, origin } = drag;
   const hit = document.elementFromPoint(point.x, point.y);
   if (!hit || !root.contains(hit)) return null;
   const day = hit.closest<HTMLElement>("[data-calendar-date]");
@@ -65,6 +66,15 @@ function destination(
   const lane = hit.closest<HTMLElement>("[data-calendar-lane]");
   if (!lane) return null;
   const minute = minuteAt(lane, point.y) - offset;
+  // A sideways move keeps exact minutes, including an automatic end. Only
+  // snap to the grid after moving vertically by at least half a step.
+  if (initial !== null && Math.abs(minute - initial) < 7.5) {
+    if (resize && origin) return { element: origin, item };
+    return {
+      element: lane,
+      item: { ...item, date: lane.dataset.calendarLane! },
+    };
+  }
   if (resize && origin) {
     const end = Math.min(1440, Math.max(item.start! + 15, snap(minute)));
     return { element: origin, item: { ...item, end } };
@@ -77,10 +87,7 @@ function destination(
         ? null
         : item.end - item.start;
   if (length === null) {
-    const start =
-      origin && item.start !== null && Math.abs(minute - item.start) < 7.5
-        ? item.start
-        : Math.max(first, Math.min(1425, snap(minute)));
+    const start = Math.max(first, Math.min(1425, snap(minute)));
     return {
       element: lane,
       item: { ...item, date: lane.dataset.calendarLane!, start, end: null },
@@ -113,7 +120,9 @@ function scrollGrid(lane: HTMLElement, point: Point) {
     point.x - Math.max(rect.left, gutter.right),
     rect.right - point.x,
   );
-  if (dy || dx) area.scrollBy(dx, dy);
+  if (!dy && !dx) return false;
+  area.scrollBy(dx, dy);
+  return true;
 }
 
 function DropPreview({ preview, items }: { preview: Preview; items: Item[] }) {
@@ -207,17 +216,20 @@ export default function CalendarGestures({
       if (!item || (item.kind !== "task" && item.kind !== "flex")) return;
       cleanup?.();
       const resize = !!e.target.closest(".calendar-resize");
+      const initial = !origin
+        ? null
+        : resize
+          ? displayEnd(item, planner().items)
+          : item.start;
       const drag: Drag = {
         item,
         origin,
         resize,
-        // The original compact themes place the start at the pointer.
-        // Timeline keeps the grabbed point under the pointer as it moves.
+        initial,
+        // Keep the grabbed point under the pointer in every calendar layout.
         offset:
-          origin &&
-          (resize || planner().theme === "timeline" || item.end === null)
-            ? minuteAt(origin, e.clientY) -
-              (resize ? displayEnd(item, planner().items) : item.start!)
+          origin && initial !== null
+            ? minuteAt(origin, e.clientY) - initial
             : 0,
       };
       const controller = new AbortController();
@@ -235,10 +247,14 @@ export default function CalendarGestures({
       };
       cleanup = cancel;
       const update = () => {
-        const target = destination(root, drag, point);
-        setPreview({ ...point, drag, target });
-        if (target?.element.dataset.calendarLane)
-          scrollGrid(target.element, point);
+        let target = destination(root, drag, point);
+        // The grid may move under a stationary pointer. Preview the same
+        // post-scroll coordinates that pointerup will use.
+        if (
+          target?.element.dataset.calendarLane &&
+          scrollGrid(target.element, point)
+        )
+          target = destination(root, drag, point);
         else if (
           !origin &&
           !target &&
@@ -248,6 +264,7 @@ export default function CalendarGestures({
         )
           // On a phone or a long list the target dates can be above the fold.
           window.scrollBy(0, -10);
+        setPreview({ ...point, drag, target });
       };
       // Also refresh when scrolling under a stationary pointer, including
       // wheel/trackpad input. Edge scrolling stops when the viewport stops.

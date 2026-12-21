@@ -203,14 +203,13 @@ test("expanded week allows a drag move and undo", async ({ page }) => {
   const column = page.locator(".lane").nth(2);
   const { height } = (await column.boundingBox())!;
   const origin = (await write.boundingBox())!;
-  const destination = (await column.boundingBox())!;
+  // Moving the pointer by one hour should move the block by exactly one
+  // hour, regardless of where inside the block it was grabbed.
   await page.mouse.move(origin.x + 10, origin.y + 12);
   await page.mouse.down();
-  await page.mouse.move(
-    destination.x + 50,
-    destination.y + (height * 9.5) / 24,
-    { steps: 12 },
-  );
+  await page.mouse.move(origin.x + 10, origin.y + 12 + height / 24, {
+    steps: 12,
+  });
   await page.mouse.up();
   await expect(write).toHaveAttribute("title", /9:30 AM/);
   await button(page, "Undo").click();
