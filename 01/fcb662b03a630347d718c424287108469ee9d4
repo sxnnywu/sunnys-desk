@@ -153,6 +153,8 @@ server/routineParents.ts
   s_1ca5bca6081975::t_251f2ae98b829a 1-6,13-18,24-38,43-45,48-50,56,60-73,81-107,110-115,124-126,133-134,138,143-145,155-159,172-173,183-185
   s_1ca5bca6081975::t_ddc568bfc99de3 146-149,151,153,166
   s_1ca5bca6081975::t_75b3a5ad40285c 150
+docs/nested-routines.md
+  s_1ca5bca6081975::t_7c728a9ef9c3a0 1-15
 ---
 {
   "schema_version": "authorship/3.0.0",
