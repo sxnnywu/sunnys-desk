@@ -16,7 +16,7 @@ import {
   Plus,
   SlidersHorizontal,
   Sunrise,
-  Timer,
+  NotebookTabs,
   X,
 } from "lucide-react";
 import {
@@ -454,7 +454,7 @@ export default function Timeline({
       <TimelineDay p={p} key={p.date} />
       <div className="tl-bottom">
         <button onClick={() => p.open("log")}>
-          <Timer size={15} />
+          <NotebookTabs size={15} />
           Quick log
         </button>
         <button onClick={() => p.open("routines", { date: p.date })}>

@@ -8,14 +8,14 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
-  Clock3,
+  Footprints,
   FileText,
   Headphones,
   Link2,
   Pencil,
   Play,
   Plus,
-  Sparkles,
+  Utensils,
   StickyNote,
   Trash2,
   Undo2,
@@ -24,51 +24,17 @@ import {
 import {
   DEMO_TODAY,
   TODAY,
-  NOW,
   time,
   duration,
   label,
   addDays,
   type Item,
 } from "../lib/planner";
+import { meals, type Activity } from "../lib/logs";
+import { PlannerInsights } from "./PlannerInsights";
 import "./extras.css";
 
-export type Activity = {
-  id: string;
-  date: string;
-  title: string;
-  start: number;
-  minutes: number;
-  companion?: string;
-  itemId?: string;
-};
-export const sampleLogs: Activity[] = [
-  {
-    id: "l3",
-    itemId: "walk",
-    date: DEMO_TODAY,
-    title: "Walk",
-    start: 855,
-    minutes: 45,
-    companion: "Podcast",
-  },
-  {
-    id: "l2",
-    itemId: "design",
-    date: DEMO_TODAY,
-    title: "Design review",
-    start: 600,
-    minutes: 120,
-  },
-  {
-    id: "l1",
-    itemId: "workout",
-    date: DEMO_TODAY,
-    title: "Morning workout",
-    start: 480,
-    minutes: 60,
-  },
-];
+const logViews = ["Money", "Meals", "Activity"] as const;
 type LogActions = {
   logs: Activity[];
   log: (entry: Activity) => void;
@@ -78,13 +44,13 @@ export type ExtrasData = {
   shelf: Reading[];
   money: MoneyData;
   snapshots: { date: string; count: number }[];
-  logView: "Activity" | "Money";
+  logView: (typeof logViews)[number];
 };
 export const emptyExtras: ExtrasData = {
   shelf: [],
   money: { entries: [], labels: { Expense: [], Income: [] } },
   snapshots: [],
-  logView: "Activity",
+  logView: "Money",
 };
 type ExtraStore = {
   live: boolean;
@@ -104,10 +70,6 @@ const shortDate = (date: string) =>
     year: date.slice(0, 4) === TODAY.slice(0, 4) ? undefined : "numeric",
   });
 const dayName = (date: string) => (date === TODAY ? "Today" : shortDate(date));
-const clockInput = (mins: number) =>
-  [Math.floor(mins / 60), mins % 60]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":");
 const dayOrder = (a: { date: string }, b: { date: string }) =>
   b.date.localeCompare(a.date);
 const newId = () => crypto.randomUUID();
@@ -130,13 +92,19 @@ function useExtra<K extends keyof ExtrasData>(
     } catch {
       /* Leave the sample usable without browser storage. */
     }
+    // The keyboard shortcut can open Quick log on top of Logs.
+    function sync(event: Event) {
+      setSample((event as CustomEvent<ExtrasData[K]>).detail);
+    }
+    window.addEventListener(storageKey, sync);
+    return () => window.removeEventListener(storageKey, sync);
   }, [storageKey, live]);
   function save(next: ExtrasData[K]) {
     if (live) {
       saveExtras({ ...extras, [key]: next });
       return;
     }
-    setSample(next);
+    window.dispatchEvent(new CustomEvent(storageKey, { detail: next }));
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
@@ -179,14 +147,14 @@ function Heading({
   children,
 }: {
   title: string;
-  caption: string;
+  caption?: string;
   children?: ReactNode;
 }) {
   return (
     <div className="ex-heading">
       <div>
         <h1>{title}</h1>
-        <p>{caption}</p>
+        {caption && <p>{caption}</p>}
       </div>
       {children}
     </div>
@@ -636,7 +604,8 @@ const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
-function Money(store: ExtraStore) {
+type QuickMoney = { onMoneyAdded?: (message: string) => void };
+function Money(store: ExtraStore & QuickMoney) {
   const [data, save] = useExtra(store, "money");
   const [editing, setEditing] = useState("");
   const [type, setType] = useState<Flow>("Expense");
@@ -647,6 +616,7 @@ function Money(store: ExtraStore) {
   const [date, setDate] = useState(TODAY);
   const [previous, setPrevious] = useState<{
     data: MoneyData;
+    applied: MoneyData;
     message: string;
   }>();
   const amountInput = useRef<HTMLInputElement>(null);
@@ -668,99 +638,106 @@ function Money(store: ExtraStore) {
     setCustom("");
     amountInput.current?.focus();
   }
-  return (
-    <div className="ex-columns">
-      <form
-        className="ex-paper ex-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const name = category || custom.trim();
-          const cents = Math.round(Number(amount) * 100);
-          if (!name || cents <= 0 || !Number.isSafeInteger(cents)) return;
-          const existing = data.labels[type].find(
-            (l) => l.toLowerCase() === name.toLowerCase(),
-          );
-          const labels = existing
-            ? data.labels
-            : { ...data.labels, [type]: [...data.labels[type], name] };
-          const entry = {
-            id: editing || newId(),
-            date,
-            cents,
-            type,
-            label: existing || name,
-          };
-          const entries = editing
-            ? data.entries.map((a) => (a.id === editing ? entry : a))
-            : [entry, ...data.entries];
-          setPrevious({
-            data,
-            message: type + (editing ? " updated" : " added"),
-          });
-          save({ entries, labels });
-          reset();
-        }}
-      >
+  const form = (
+    <form
+      className={store.onMoneyAdded ? "ex-form" : "ex-paper ex-form"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const name = category || custom.trim();
+        const cents = Math.round(Number(amount) * 100);
+        if (!name || cents <= 0 || !Number.isSafeInteger(cents)) return;
+        const existing = data.labels[type].find(
+          (l) => l.toLowerCase() === name.toLowerCase(),
+        );
+        const labels = existing
+          ? data.labels
+          : { ...data.labels, [type]: [...data.labels[type], name] };
+        const entry = {
+          id: editing || newId(),
+          date,
+          cents,
+          type,
+          label: existing || name,
+        };
+        const entries = editing
+          ? data.entries.map((a) => (a.id === editing ? entry : a))
+          : [entry, ...data.entries];
+        const applied = { entries, labels };
+        const message = type + (editing ? " updated" : " added");
+        setPrevious({ data, applied, message });
+        save(applied);
+        reset();
+        store.onMoneyAdded?.(message);
+      }}
+    >
+      {!store.onMoneyAdded && (
         <h2>{editing ? "Edit transaction" : "New transaction"}</h2>
-        <Switch
-          choices={["Expense", "Income"]}
-          selected={type}
-          change={(next) => {
-            setType(next);
-            select(undefined);
-            setCustom("");
-          }}
-          name="Transaction type"
+      )}
+      <Switch
+        choices={["Expense", "Income"]}
+        selected={type}
+        change={(next) => {
+          setType(next);
+          select(undefined);
+          setCustom("");
+        }}
+        name="Transaction type"
+      />
+      <label>
+        Amount ($)
+        <input
+          ref={amountInput}
+          autoFocus={!!store.onMoneyAdded}
+          type="number"
+          min="0.01"
+          step="0.01"
+          max="999999999.99"
+          inputMode="decimal"
+          required
+          placeholder="0.00"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
         />
+      </label>
+      {!!data.labels[type].length && (
         <label>
-          Amount ($)
+          {field}
+          <select value={category} onChange={(e) => select(e.target.value)}>
+            {data.labels[type].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+            <option value="">+ New {field.toLowerCase()}</option>
+          </select>
+        </label>
+      )}
+      {!category && (
+        <label>
+          New {field.toLowerCase()}
           <input
-            ref={amountInput}
-            type="number"
-            min="0.01"
-            step="0.01"
-            max="999999999.99"
-            inputMode="decimal"
             required
-            placeholder="0.00"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            pattern=".*\S.*"
+            maxLength={40}
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
           />
         </label>
-        {!!data.labels[type].length && (
-          <label>
-            {field}
-            <select value={category} onChange={(e) => select(e.target.value)}>
-              {data.labels[type].map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-              <option value="">+ New {field.toLowerCase()}</option>
-            </select>
-          </label>
-        )}
-        {!category && (
-          <label>
-            New {field.toLowerCase()}
-            <input
-              required
-              pattern=".*\S.*"
-              maxLength={40}
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-            />
-          </label>
-        )}
-        <DateField value={date} change={setDate} />
-        <Save editing={!!editing} cancel={reset}>
-          Add {type.toLowerCase()}
-        </Save>
-      </form>
+      )}
+      <DateField value={date} change={setDate} />
+      <Save editing={!!editing} cancel={reset}>
+        Add {type.toLowerCase()}
+      </Save>
+    </form>
+  );
+  if (store.onMoneyAdded) return form;
+  return (
+    <div className="ex-columns">
+      {form}
       <section className="ex-paper ex-list">
         <div className="ex-between">
           <h2>Transactions</h2>
           <small>USD</small>
         </div>
-        {previous && (
+        {previous?.applied === data && (
           <Feedback
             message={previous.message}
             undo={() => {
@@ -796,11 +773,16 @@ function Money(store: ExtraStore) {
                 name={entry.label}
                 edit={() => edit(entry)}
                 remove={() => {
-                  setPrevious({ data, message: entry.type + " deleted" });
-                  save({
+                  const applied = {
                     ...data,
                     entries: data.entries.filter((a) => a.id !== entry.id),
+                  };
+                  setPrevious({
+                    data,
+                    applied,
+                    message: entry.type + " deleted",
                   });
+                  save(applied);
                   if (editing === entry.id) reset();
                 }}
               />
@@ -813,188 +795,121 @@ function Money(store: ExtraStore) {
   );
 }
 
-type QuickProps = Pick<Props, "items" | "log" | "live">;
-
-export function QuickLog(props: QuickProps) {
+export function QuickLog(
+  props: ExtraStore & Required<QuickMoney> & Pick<LogActions, "log">,
+) {
+  const [view, setView] = useExtra(props, "logView");
   return (
     <div className="ex-page ex-quick">
-      <ActivityForm key={props.live ? "personal" : "demo"} {...props} />
+      <Switch
+        choices={logViews}
+        selected={view}
+        change={setView}
+        name="Log type"
+      />
+      {view === "Money" ? (
+        <Money {...props} />
+      ) : (
+        <EntryForm key={view} view={view} log={props.log} />
+      )}
     </div>
   );
 }
 
-function ActivityForm({
-  items,
+type Journal = { view: "Meals" | "Activity" };
+
+function EntryForm({
+  view,
   log,
-  live,
   editing,
   cancel,
-}: QuickProps & { editing?: Activity; cancel?: () => void }) {
-  const [title, setTitle] = useState(editing?.title || "");
-  const [date, setDate] = useState(
-    editing?.date || (NOW === 0 ? addDays(TODAY, -1) : TODAY),
-  );
-  const [minutes, setMinutes] = useState(
-    String(editing?.minutes ?? Math.min(10, NOW || 10)),
-  );
-  const [start, setStart] = useState(editing ? clockInput(editing.start) : "");
-  const [companion, setCompanion] = useState(editing?.companion || "");
-  const [itemId, link] = useState(editing?.itemId || "");
-  const field = useRef<HTMLInputElement>(null);
-  const options = items.filter((i) => i.date === date && i.kind !== "routine");
-  const cutoff = date === TODAY ? NOW : 1440;
-  const startTime = start || clockInput(Math.max(0, cutoff - Number(minutes)));
-  const [hh, mm] = startTime.split(":").map(Number);
-  const from = hh * 60 + mm;
-  const tooLate = from + Number(minutes) > cutoff;
-
-  function preset(name: string, mins: number, also = "") {
-    setTitle(name);
-    setMinutes(String(mins));
-    setDate(TODAY);
-    setCompanion(also);
-    setStart("");
-    link("");
-    field.current?.focus();
-  }
+}: Journal &
+  Pick<LogActions, "log"> & { editing?: Activity; cancel?: () => void }) {
+  const isMeal = view === "Meals";
+  const noun = isMeal ? "meal" : "activity";
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [date, setDate] = useState(editing?.date ?? TODAY);
+  const [meal, setMeal] = useState(editing?.meal ?? "Meal");
+  const [note, setNote] = useState(editing?.note ?? "");
   return (
     <form
       className={cancel ? "ex-paper ex-form" : "ex-form"}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!title.trim() || tooLate) return;
-        const entry = {
-          id: editing?.id || newId(),
+        if (!title.trim()) return;
+        log({
+          ...editing,
+          id: editing?.id ?? newId(),
           title: title.trim(),
-          start: from,
           date,
-          minutes: Number(minutes),
-          itemId: itemId || undefined,
-          companion: companion.trim() || undefined,
-        };
-        log(entry);
+          meal: isMeal ? meal : undefined,
+          note: note.trim() || undefined,
+        });
       }}
     >
-      {(cancel || !live) && (
-        <div className="ex-between">
-          {cancel && <h2>{editing ? "Edit activity" : "Log time"}</h2>}
-          {!live && !editing && (
-            <button
-              className="ex-text"
-              type="button"
-              onClick={() => preset("X replies", 10)}
-            >
-              <Sparkles size={14} />X replies · 10m
-            </button>
-          )}
-          {!live && !cancel && (
-            <button
-              className="ex-text"
-              type="button"
-              onClick={() => preset("Walk", 30, "Podcast")}
-            >
-              <Headphones size={14} />
-              Walk + podcast · 30m
-            </button>
-          )}
-        </div>
+      {cancel && (
+        <h2>
+          {editing ? "Edit " : "New "}
+          {noun}
+        </h2>
       )}
       <label>
-        Activity
+        {isMeal ? "Meal" : "Activity"}
         <input
-          ref={field}
           autoFocus={!!editing || !cancel}
           required
+          pattern=".*\S.*"
           value={title}
-          placeholder="What did you do?"
+          placeholder={isMeal ? "What did you eat?" : "What did you do?"}
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
-      <div className="ex-grid">
-        <label>
-          Minutes
-          <input
-            required
-            type="number"
-            inputMode="numeric"
-            min="1"
-            max="1440"
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-          />
-        </label>
-        <label>
-          Start time
-          <input
-            required
-            type="time"
-            value={startTime}
-            onChange={(e) => setStart(e.target.value)}
-          />
-        </label>
+      <div className={isMeal ? "ex-grid" : undefined}>
+        {isMeal && (
+          <label>
+            Meal type
+            <select
+              value={meal}
+              onChange={(e) => setMeal(e.target.value as typeof meal)}
+            >
+              {meals.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <DateField value={date} change={setDate} />
       </div>
-      <DateField
-        value={date}
-        change={(d) => {
-          setDate(d);
-          link("");
-        }}
-      />
-      {tooLate && (
-        <p role="alert">
-          Choose a time that ends by {cutoff === NOW ? time(NOW) : "midnight"}.
-        </p>
-      )}
       <label>
-        At the same time (optional)
-        <input
-          value={companion}
-          placeholder={live ? "Another activity" : "e.g. Podcast"}
-          onChange={(e) => setCompanion(e.target.value)}
+        Notes (optional)
+        <textarea
+          rows={2}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
         />
       </label>
-      {!!companion.trim() && (
-        <small>
-          The two activities share {duration(Number(minutes))} of elapsed time.
-        </small>
-      )}
-      <label>
-        Link to plan
-        <select value={itemId} onChange={(e) => link(e.target.value)}>
-          <option value="">Unplanned</option>
-          {options.map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.title}
-            </option>
-          ))}
-        </select>
-      </label>
       <Save editing={!!editing} cancel={() => cancel?.()}>
-        Log activity
+        Log {noun}
       </Save>
     </form>
   );
 }
 
-function ActivityLog({
-  live,
-  items,
-  logs,
-  log,
-  removeLog,
-}: LogActions & QuickProps) {
+function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
   const [editing, setEditing] = useState<Activity>();
   const [revision, setRevision] = useState(0);
+  const isMeal = view === "Meals";
+  const Icon = isMeal ? Utensils : Footprints;
+  const entries = logs.filter((l) => !!l.meal === isMeal).sort(dayOrder);
   function reset() {
     setEditing(undefined);
     setRevision((n) => n + 1);
   }
   return (
     <div className="ex-columns">
-      <ActivityForm
+      <EntryForm
         key={editing?.id || revision}
-        live={live}
-        items={items}
+        view={view}
         editing={editing}
         cancel={reset}
         log={(entry) => {
@@ -1004,42 +919,41 @@ function ActivityLog({
       />
       <section className="ex-paper ex-list">
         <div className="ex-between">
-          <h2>Recent activity</h2>
-          <small>
-            {duration(elapsed(logs.filter((l) => l.date === TODAY)))} today
-          </small>
+          <h2>Recent {view.toLowerCase()}</h2>
         </div>
-        {[...logs]
-          .sort((a, b) => dayOrder(a, b) || b.start - a.start)
-          .map((entry) => (
-            <div key={entry.id} className="ex-row">
-              <button className="ex-select" onClick={() => setEditing(entry)}>
-                <span className="ex-round ex-tone0">
-                  <Clock3 size={18} />
-                </span>
-                <span>
-                  <b>
-                    {entry.title}
-                    {entry.companion && " + " + entry.companion}
-                  </b>
-                  <small>
-                    {dayName(entry.date)} · {time(entry.start)}
-                    {!entry.itemId && " · Unplanned"}
-                  </small>
-                </span>
-              </button>
-              <b>{duration(entry.minutes)}</b>
-              <RowActions
-                name={entry.title}
-                edit={() => setEditing(entry)}
-                remove={() => {
-                  removeLog(entry.id);
-                  if (editing?.id === entry.id) reset();
-                }}
-              />
-            </div>
-          ))}
-        {!logs.length && <p>No time logged yet.</p>}
+        {entries.map((entry) => (
+          <div key={entry.id} className="ex-row">
+            <button className="ex-select" onClick={() => setEditing(entry)}>
+              <span
+                className={"ex-round " + (isMeal ? "ex-tone1" : "ex-tone2")}
+              >
+                <Icon size={18} />
+              </span>
+              <span>
+                <b>
+                  {entry.title}
+                  {entry.companion && " + " + entry.companion}
+                </b>
+                <small>
+                  {dayName(entry.date)}
+                  {entry.meal && entry.meal !== "Meal" && " · " + entry.meal}
+                  {entry.start != null && " · " + time(entry.start)}
+                  {entry.minutes != null && " · " + duration(entry.minutes)}
+                </small>
+                {entry.note && <small className="ex-note">{entry.note}</small>}
+              </span>
+            </button>
+            <RowActions
+              name={entry.title}
+              edit={() => setEditing(entry)}
+              remove={() => {
+                removeLog(entry.id);
+                if (editing?.id === entry.id) reset();
+              }}
+            />
+          </div>
+        ))}
+        {!entries.length && <p>No {view.toLowerCase()} yet.</p>}
       </section>
     </div>
   );
@@ -1059,35 +973,25 @@ function Logs(props: Props) {
         })}
       >
         <Switch
-          choices={["Activity", "Money"]}
+          choices={logViews}
           selected={view}
           change={setView}
           name="Log type"
         />
       </Heading>
-      {view === "Activity" ? <ActivityLog {...props} /> : <Money {...props} />}
+      {view === "Money" ? (
+        <Money {...props} />
+      ) : (
+        <JournalLog key={view} view={view} {...props} />
+      )}
     </>
   );
-}
-
-// Sweep a single day's time ranges. Overlapping logs only extend the elapsed
-// time at their trailing edge, even when their topic labels differ.
-function elapsed(intervals: { start: number; minutes: number }[]) {
-  let end = 0;
-  return [...intervals]
-    .sort((a, b) => a.start - b.start)
-    .reduce((sum, r) => {
-      const until = r.start + r.minutes;
-      const extra = Math.max(0, until - Math.max(end, r.start));
-      end = Math.max(end, until);
-      return sum + extra;
-    }, 0);
 }
 
 const demoExtras: ExtrasData = {
   shelf: starters,
   money: exampleMoney,
-  logView: "Activity",
+  logView: "Money",
   snapshots: [722, 743, 774, 802, 816].map((count, i) => ({
     date: addDays(DEMO_TODAY, (i - 4) * 7),
     count,
@@ -1169,90 +1073,11 @@ function Followers(store: ExtraStore) {
 }
 
 function Insights(props: Props) {
-  const { items, logs } = props;
-  const today = logs.filter((l) => l.date === TODAY);
-  const actual = elapsed(today);
-  const planned = elapsed(
-    items.flatMap((i) =>
-      i.date === TODAY &&
-      i.kind !== "routine" &&
-      i.start != null &&
-      i.start < NOW &&
-      i.end != null
-        ? [{ start: i.start, minutes: Math.min(NOW, i.end) - i.start }]
-        : [],
-    ),
-  );
-  const extra = elapsed(today.filter((l) => !l.itemId));
-  const names = [
-    ...new Set(
-      today.flatMap((l) => (l.companion ? [l.title, l.companion] : [l.title])),
-    ),
-  ];
-  const topics = names
-    .map((name) => ({
-      name,
-      mins: elapsed(
-        today.filter((l) => l.title === name || l.companion === name),
-      ),
-    }))
-    .sort((a, b) => b.mins - a.mins);
-  const minutes = (n: number) => (today.length ? duration(n) : "—");
   return (
     <>
-      <Heading
-        title="Insights"
-        caption={label(TODAY) + " · Through " + time(NOW)}
-      />
-      <div className="ex-shelf">
-        {[
-          [
-            "Planned time",
-            duration(planned),
-            "Scheduled blocks so far, excluding routines",
-          ],
-          ["Time logged", minutes(actual), "Overlapping minutes count once"],
-          ["Unplanned time", minutes(extra), "Logs without a linked plan"],
-        ].map(([name, value, detail], i) => (
-          <div className="ex-paper ex-number" key={name}>
-            <span className={"ex-round ex-tone" + i}>
-              {i === 0 ? <Clock3 /> : i === 1 ? <Check /> : <Sparkles />}
-            </span>
-            <b>{name}</b>
-            <strong>{value}</strong>
-            <small>{detail}</small>
-          </div>
-        ))}
-      </div>
+      <Heading title="Insights" />
       <div className="ex-breakdown">
-        <section className="ex-paper ex-stats">
-          <h2>Where did my time go?</h2>
-          {!!topics.length && (
-            <p>Each activity includes its share of overlapping time.</p>
-          )}
-          {topics.map(({ name, mins }, i) => (
-            <div className="ex-topic" key={name}>
-              <div className="ex-between">
-                <b>{name}</b>
-                <span>{duration(mins)}</span>
-              </div>
-              <div>
-                <span
-                  className={"ex-tone" + (i % 3)}
-                  style={{ width: (mins / actual) * 100 + "%" }}
-                />
-              </div>
-            </div>
-          ))}
-          {topics.length ? (
-            <div className="ex-between ex-sum">
-              <b>Unique time</b>
-              <b>{duration(actual)}</b>
-            </div>
-          ) : (
-            <p>Log an activity to see your time here.</p>
-          )}
-        </section>
+        <PlannerInsights items={props.items} />
         <Followers {...props} />
       </div>
     </>

@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sunrise,
-  Timer,
+  NotebookTabs,
 } from "lucide-react";
 import {
   addDays,
@@ -345,7 +345,7 @@ export default function Weekboard({ p }: { p: PlannerProps }) {
             Week
           </button>
           <button className="wb-log" onClick={() => p.open("log")}>
-            <Timer size={15} />
+            <NotebookTabs size={15} />
             Log
           </button>
         </div>
@@ -414,7 +414,7 @@ export default function Weekboard({ p }: { p: PlannerProps }) {
       </div>
       <div className="wb-bottom">
         <button onClick={() => p.open("log")}>
-          <Timer size={15} />
+          <NotebookTabs size={15} />
           Quick log
         </button>
         <button onClick={() => p.open("earlier")}>

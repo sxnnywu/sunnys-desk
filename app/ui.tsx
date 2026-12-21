@@ -47,6 +47,13 @@ const categoryIcons: Record<Category, LucideIcon> = {
 export function catIcon(category: Category) {
   return Object.hasOwn(categoryIcons, category) ? categoryIcons[category] : Tag;
 }
+export function SectionLoading() {
+  return (
+    <p className="section-loading" role="status">
+      Loading…
+    </p>
+  );
+}
 export function IconBtn({
   icon: Icon,
   label,

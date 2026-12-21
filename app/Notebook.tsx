@@ -15,6 +15,7 @@ import {
   Plus,
   Rows3,
   Tag,
+  NotebookTabs,
   Timer,
   Type,
 } from "lucide-react";
@@ -43,7 +44,6 @@ export type PageStyle = {
   cover: boolean;
   spacing: "Standard" | "Compact" | "Airy";
 };
-export const initialStyle: PageStyle = { cover: true, spacing: "Standard" };
 export function Month({
   date,
   focus,
@@ -194,7 +194,7 @@ function Summary({ p }: { p: PlannerProps }) {
         <ArrowUpRight size={14} />
       </button>
       <button className="nb-log" onClick={() => p.open("log")}>
-        <Timer size={15} />
+        <NotebookTabs size={15} />
         Log
       </button>
     </div>

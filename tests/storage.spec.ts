@@ -103,6 +103,8 @@ test.skip(
   process.env.DESK_STORAGE_TESTS !== "1",
   "Requires the isolated storage test server.",
 );
+// The default demo fixture would switch this local desk to sample data on reload.
+test.use({ storageState: { cookies: [], origins: [] } });
 
 test("local read and mutation gates require desk headers and Google sign-in stays disabled", async ({
   request,
@@ -274,6 +276,49 @@ test("production Next.js file traces contain no private workspace files", () => 
       trace,
     ).toBe(false);
   }
+});
+
+test("private Insights follows planner edits and ignores meals across reloads", async ({
+  page,
+  request,
+  store,
+}) => {
+  // Match the desk's wall clock even if this test runs near midnight.
+  await page.clock.setFixedTime(new Date("2027-03-01T17:00:00Z"));
+  const document = sample("Studio visit");
+  document.data.items[0].date = "2027-03-01";
+  const saved = await request.put(api, {
+    headers: store.headers,
+    data: { version: store.initial.version, document },
+  });
+  expect(saved.status()).toBe(200);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const time = page.getByRole("region", { name: "Planner time" });
+  await page.goto("/?live=1");
+  await button("Insights").click();
+  await expect(time).toContainText("Example");
+  await expect(time.locator("strong")).toHaveText("1h");
+  await expect(time).toContainText("estimated");
+  await expect(time.locator("li")).toHaveCSS("--edge", "#abc123");
+  await button("Planner").click();
+  await button("Edit Studio visit").click();
+  await page.getByLabel("End", { exact: true }).fill("10:30");
+  await button("Save changes").click();
+  await button("Logs").click();
+  await button("Meals").click();
+  await page.getByLabel("Meal", { exact: true }).fill("Salad");
+  await button("Log meal").click();
+  await expect
+    .poll(() => store.read().document.data.logs)
+    .toContainEqual(expect.objectContaining({ title: "Salad", meal: "Meal" }));
+  await page.reload();
+  await button("Insights").click();
+  await expect(time.locator("strong")).toHaveText("30m");
+  await expect(time).toContainText("scheduled");
+  await expect(time).not.toContainText("estimated");
+  await button("Logs").click();
+  await expect(button("Edit Salad")).toBeVisible();
 });
 
 test("two browser contexts sync on focus, keep drafts and reject stale edits", async ({

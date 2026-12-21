@@ -53,8 +53,11 @@
 .tl-overview,
 .tl-divider {
   position: sticky;
-  top: calc(64px + var(--ts-top, 0px));
-  height: max(510px, calc(100dvh - 160px - var(--ts-top, 0px)));
+  top: calc(var(--ts-bar-height) + 6px + var(--ts-top, 0px));
+  height: max(
+    510px,
+    calc(100dvh - var(--ts-bar-height) - 102px - var(--ts-top, 0px))
+  );
 }
 .tl-overview {
   grid-area: 1/2;

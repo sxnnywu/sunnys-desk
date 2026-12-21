@@ -1,11 +1,21 @@
+import dynamic from "next/dynamic";
 import { ArrowLeft } from "lucide-react";
 import Planner, { Calendar, type PlannerProps } from "./Planner";
-import Weekboard from "./Weekboard";
 import TimelineStudio, { type TimelineOptions } from "./TimelineStudio";
-import Focus from "./Focus";
-import CalendarLayout from "./CalendarLayout";
-import Notebook, { type PageStyle } from "./Notebook";
+import type { PageStyle } from "./Notebook";
 import { isLayout, getTheme } from "./themes";
+import { SectionLoading } from "./ui";
+
+const Weekboard = dynamic(() => import("./Weekboard"), {
+  loading: SectionLoading,
+});
+const Focus = dynamic(() => import("./Focus"), { loading: SectionLoading });
+const CalendarLayout = dynamic(() => import("./CalendarLayout"), {
+  loading: SectionLoading,
+});
+const Notebook = dynamic(() => import("./Notebook"), {
+  loading: SectionLoading,
+});
 
 export default function Layouts(
   p: PlannerProps &

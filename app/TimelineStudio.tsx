@@ -19,7 +19,7 @@ import {
 import Timeline, { TimelineDay } from "./Timeline";
 import TimelineContinuous from "./TimelineContinuous";
 import TimelineSplit from "./TimelineSplit";
-import SplitTools from "./SplitTools";
+import SplitTools, { ToolPicker } from "./SplitTools";
 import { shades, type Look, type TimelineMode } from "./themes";
 import { Calendar, type PlannerProps } from "./Planner";
 
@@ -42,6 +42,7 @@ export default function TimelineStudio({
 }) {
   const { look, styling, setStyling, applyLook } = p;
   const mode = look.mode ?? "daily";
+  const view = modes.find((option) => option.id === mode) ?? modes[0];
   const week = p.weekTab || p.expanded;
   const styleToggle = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -74,32 +75,47 @@ export default function TimelineStudio({
               <ArrowLeft size={15} /> Back to Timeline
             </button>
           ) : (
-            <div className="ts-modes" role="group" aria-label="Timeline view">
-              {modes.map(({ id, name, Icon }) => (
-                <button
-                  key={id}
-                  aria-pressed={mode === id}
-                  onClick={() => select(id)}
-                >
-                  <Icon size={15} />
-                  {name}
-                </button>
-              ))}
-            </div>
+            <>
+              {p.split && <SplitTools p={p} />}
+              <ToolPicker
+                name="Timeline view"
+                title={"Timeline view · " + view.name}
+                Icon={view.Icon}
+                compact
+              >
+                {(dismiss) => (
+                  <>
+                    <h3>Timeline view</h3>
+                    {modes.map(({ id, name, Icon }) => (
+                      <button
+                        key={id}
+                        className="st-option"
+                        aria-pressed={mode === id}
+                        onClick={() => {
+                          dismiss();
+                          select(id);
+                        }}
+                      >
+                        <Icon size={16} />
+                        <span>{name}</span>
+                        {id === mode && <Check size={15} />}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </ToolPicker>
+            </>
           )}
-          <div className="ts-actions">
-            {p.split && !week && <SplitTools p={p} />}
-            <button
-              className="ts-style"
-              ref={styleToggle}
-              aria-label="Style"
-              aria-expanded={styling}
-              onClick={() => setStyling(!styling)}
-            >
-              <Paintbrush size={15} />
-              Style
-            </button>
-          </div>
+          <button
+            className="st-trigger"
+            ref={styleToggle}
+            aria-label="Style"
+            title="Timeline style"
+            aria-expanded={styling}
+            onClick={() => setStyling(!styling)}
+          >
+            <Paintbrush size={16} />
+          </button>
         </div>
       </div>
       {styling && (

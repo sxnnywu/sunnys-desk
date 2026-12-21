@@ -42,7 +42,7 @@ Keep snapshots, backups and credentials out of source control and deployment upl
 
 ## Explore Timeline
 
-New desks open in [Split with Inline editing](http://127.0.0.1:3217/?demo=1&editor=inline).
+New desks open in [Split with Inline editing](http://127.0.0.1:3217/?demo=1&editor=inline). At the top right of the timeline, the pencil changes the task editor, the view icon switches between Daily, Continuous and Split, and the paintbrush opens Style. The pencil appears only in Split. Press Escape to close a menu.
 
 [Daily with the Style panel](http://127.0.0.1:3217/?demo=1&theme=timeline&mode=daily&style=1) opens the centered day view. **Continuous** scrolls through the week, with earlier items folded on the sample day. **Split** places the week beside the timeline on a laptop and above it on a phone. Use **Hide week** to collapse the calendar.
 
@@ -58,7 +58,7 @@ Appearance and divider width save with the desk. The **Sunny** preset restores N
 
 ## Try the Split task editors
 
-Use the editor menu beside **Style** to switch in one tab. Click **Add item**, press **N**, or click a free spot in the calendar to create a task. Click an existing row or block to edit it. The three editors share a single plan.
+Use the pencil icon to change editors. Click **Add item**, press **N**, or click a free spot in the calendar to create a task. Click an existing row or block to edit it. The three editors share a single plan.
 
 1. [Inline](http://127.0.0.1:3217/?demo=1&editor=inline&add=1) opens the form in the list. Expand **Due date & completion** to plan work on Wednesday with a Friday deadline.
 2. [Side panel](http://127.0.0.1:3217/?demo=1&editor=panel&add=1) suggests open slots for the selected day and duration.
@@ -70,7 +70,7 @@ Use **Categories → New category** to choose a name and color, or click **+** n
 
 ## Try the looks
 
-[Explore layouts](http://127.0.0.1:3217/?demo=1&theme=notebook&gallery=1) or open **Designs** on your desk. The five layouts use the same editable schedule.
+[Explore layouts](http://127.0.0.1:3217/?demo=1&theme=notebook&gallery=1) or open **Designs** using the palette icon in the header. The five layouts use the same editable schedule.
 
 1. **Notebook** puts a daily table on a page with a month picker in the desktop sidebar. Hide the cover or switch row spacing from the toolbar.
 2. **Timeline** connects events along a single column. Choose a date from the strip at the top.
@@ -88,7 +88,13 @@ Use **[** and **]** on the planner to cycle within a collection. Heart two desig
 - **Change a series.** Edit just this occurrence or this and following, skip once, pause or resume. Find paused series under **Desk settings → Paused repeats**. A pause keeps the selected day. Completed history and individual edits are preserved. Upcoming conflict hints check the next three repeat dates.
 - **Routines.** Set wake time and wind-down for one day, the same weekday each week, weekdays, weekends or all days. Later single-day exceptions stay in place. The preview checks the next week and known plans for conflicts.
 
-### Shortcuts
+## Logs and Insights
+
+Press **L** to open Quick log. Choose **Money** for expenses or income, **Meals** for food notes, or **Activity** for a short journal entry. Open **Logs** to edit or delete entries. Older activity times remain visible on their original entries.
+
+**Insights → Time allocation** shows today's plan or the Monday–Sunday week by category. Blocks with a start and end count as scheduled. Start-only items use the calendar preview duration and are marked as estimates. Untimed tasks and protected routines are excluded. Overlapping minutes count once, with scheduled blocks taking priority over estimates. Categories with equal priority share those minutes evenly. Logging a meal or activity never changes the totals.
+
+## Shortcuts
 
 Press **?** to view shortcuts and access undo and redo for up to 50 changes since opening this tab. **N** starts a new item. **Shift + Enter** in Inline saves and opens another in the same category. **Cmd/Ctrl + Enter** saves from a field. Click a row’s time to edit the start directly. With a timeline row focused, use **↑ / ↓** for rows, **← / →** for days, **T** for today, **X** to check off or reopen and **M** to replan. **Cmd/Ctrl + Z** undoes and **Cmd/Ctrl + Shift + Z** redoes. Text fields retain their native undo.
 
@@ -97,7 +103,7 @@ Press **?** to view shortcuts and access undo and redo for up to 50 changes sinc
 - In Daily, add a row under any date. Enter saves and continues. **N** opens the editor. Click a row to edit its timing, category or deadline.
 - Choose Thursday on the week, change a row, and see the calendar update. **G** jumps to a date.
 - Open the unclaimed time summary. Place reading at 4:30 PM and check the 2h 45m total. Release it and try wind-down instead. Set Thursday’s wake time to 8 AM to see a conflict with the dentist.
-- Press **L** to log an activity or two simultaneous activities. Open **Insights** to compare per-interest totals with elapsed time. Choose **Logs → Money** for sample expenses and income.
+- Try changing the end time of a scheduled task. Open **Insights** to see how this changes the time allocated to its category.
 - **Try agent demo** previews a 30-minute shift to the evening demo preparation task. Dinner and the call stay fixed. Accept or dismiss the suggestion. Use **Undo** in the notification to revert an accepted change.
 
 ## Scope and checks

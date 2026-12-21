@@ -1,5 +1,5 @@
 .tl.tl-flow {
-  --flow-bar: calc(58px + var(--ts-top, 0px));
+  --flow-bar: calc(var(--ts-bar-height) + var(--ts-top, 0px));
   --flow-strip: 80px;
   padding-top: 0;
 }

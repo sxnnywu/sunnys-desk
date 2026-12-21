@@ -3,7 +3,8 @@
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "bar" "canvas";
-  grid-template-rows: 58px auto;
+  --ts-bar-height: 44px;
+  grid-template-rows: var(--ts-bar-height) auto;
   --ts-max: 744px;
 }
 .timeline-canvas {
@@ -18,19 +19,18 @@
   z-index: 8;
   background: var(--bg);
 }
-.ts-bar-inner,
-.ts-modes,
-.ts-modes button,
-.ts-style {
+.ts-bar-inner {
   display: flex;
   align-items: center;
-}
-.ts-bar-inner {
-  height: 58px;
+  position: relative;
+  height: var(--ts-bar-height);
   max-width: var(--ts-max);
   margin: auto;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.ts-bar-inner > .btn {
+  margin-right: auto;
 }
 .ts-studio:is([data-mode="split"], [data-mode="week"]) .ts-bar-inner {
   max-width: none;
@@ -153,47 +153,6 @@
     display: none;
   }
 }
-.ts-modes {
-  background: color-mix(in srgb, var(--ink) 5%, var(--paper));
-  border-radius: 9px;
-  padding: 3px;
-  gap: 2px;
-}
-.ts-modes button,
-.ts-style {
-  height: 30px;
-  gap: 7px;
-  justify-content: center;
-  padding: 0 13px;
-  white-space: nowrap;
-  line-height: 1.1;
-  font-weight: 520;
-  font-size: 13px;
-  color: var(--muted);
-  border-radius: 6px;
-}
-.ts-modes button[aria-pressed="true"] {
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow:
-    0 1px 3px #15131617,
-    0 0 0 1px #15131606;
-  font-weight: 610;
-}
-.ts-modes button:hover {
-  color: var(--ink);
-}
-.ts-style {
-  height: 33px;
-  background: var(--soft);
-  color: var(--on-accent);
-  font-weight: 560;
-  border-radius: 8px;
-}
-.ts-style:hover,
-.ts-style[aria-expanded="true"] {
-  background: var(--accent);
-}
 .timeline-canvas > .tl:not(.tl-flow) {
   padding-top: clamp(12px, 1.65cqw, 26px);
 }
@@ -213,23 +172,6 @@
 }
 .tl-past button[aria-expanded="false"] svg {
   transform: rotate(-90deg);
-}
-@container desk (max-width:550px) {
-  .ts-modes button,
-  .ts-style {
-    font-size: 12px;
-    padding-inline: 10px;
-    gap: 5px;
-  }
-  .ts-modes button svg {
-    display: none;
-  }
-}
-@container desk (max-width:370px) {
-  .ts-modes button,
-  .ts-style {
-    padding-inline: 7px;
-  }
 }
 /* Keep the controls readable while the planner itself changes type. */
 .ts-studio {
@@ -582,11 +524,11 @@
   .ts-editing {
     grid-template-areas: "bar" "panel" "canvas";
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 58px auto auto;
+    grid-template-rows: var(--ts-bar-height) auto auto;
   }
   .ts-panel {
     position: sticky;
-    top: 58px;
+    top: var(--ts-bar-height);
     width: min(744px, 100%);
     margin: 0 auto 8px;
     padding: 10px 13px;
@@ -645,11 +587,6 @@
   }
   .ts-fonts button[data-type="Caveat"] {
     font-size: 17px;
-  }
-  .ts-modes button,
-  .ts-style {
-    font-size: 11.5px;
-    padding-inline: 6px;
   }
 }
 

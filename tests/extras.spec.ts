@@ -99,88 +99,165 @@ test("money separates sources from categories, supports edits, backdating, delet
   await expect(row(page, "Content")).toContainText("+$140.00");
 });
 
-test("quick log can be undone; activity edits, deletion and undo carry through to Insights", async ({
+test("untimed activity supports editing and undo without changing the planner’s time allocation", async ({
   page,
 }) => {
   await page.goto("/");
-  const addReplies = async () => {
+  const allocation = page.getByRole("region", { name: "Planner time" });
+  await navigate(page, "Insights");
+  await expect(allocation).toContainText("53h 15m");
+  await allocation.getByRole("button", { name: "Today" }).click();
+  await expect(allocation).toContainText("8h 45m");
+  await navigate(page, "Planner");
+  const logWalk = async () => {
     await button(page, "Quick log").click();
-    await button(page, "X replies · 10m").click();
+    await button(page, "Activity").click();
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.locator('input[type="time"], input[type="number"]'),
+    ).toHaveCount(0);
+    await dialog.getByLabel("Activity", { exact: true }).fill("River walk");
     await button(page, "Log activity").click();
   };
-  await addReplies();
+  await logWalk();
   await button(page, "Undo").click();
   await navigate(page, "Logs");
-  await expect(row(page, "X replies")).toHaveCount(0);
+  await expect(button(page, "Activity")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(row(page, "River walk")).toHaveCount(0);
   await navigate(page, "Planner");
-  await addReplies();
-  await button(page, "Dismiss message").click();
+  await logWalk();
   await navigate(page, "Logs");
-  await expect(row(page, "X replies")).toContainText("10m");
-  await button(page, "Edit X replies").click();
-  await page.getByLabel("Start time").fill("16:05");
-  await page.getByLabel("Minutes").fill("15");
+  await button(page, "Edit River walk").click();
+  await page.getByLabel("Activity", { exact: true }).fill("Hiking");
+  await page.getByLabel("Notes (optional)").fill("Along the river");
   await button(page, "Save changes").click();
-  await expect(row(page, "X replies")).toContainText("15m");
-  await button(page, "Delete X replies").click();
-  await expect(row(page, "X replies")).toHaveCount(0);
+  await expect(row(page, "Hiking")).toContainText("Along the river");
+  await button(page, "Delete Hiking").click();
+  await expect(row(page, "Hiking")).toHaveCount(0);
   await button(page, "Undo").click();
-  await expect(row(page, "X replies")).toContainText("15m");
+  await expect(row(page, "Hiking")).toContainText("Today");
   await navigate(page, "Insights");
-  await expect(page.locator(".ex-sum")).toContainText("4h");
-  await expect(
-    page.locator(".ex-number").filter({ hasText: "Unplanned time" }),
-  ).toContainText("15m");
+  await expect(allocation).toContainText("53h 15m");
+  await expect(page.getByRole("main")).not.toContainText("Time logged");
+  await allocation.getByRole("button", { name: "Today" }).click();
+  await expect(allocation).toContainText("8h 45m");
+  await expect(allocation).not.toContainText("Hiking");
   await page.getByLabel("Today's follower count").fill("950");
   await button(page, "Update today").click();
   await page.reload();
   await navigate(page, "Insights");
   await expect(page.getByText("950", { exact: true })).toBeVisible();
-  await expect(
-    page.locator(".ex-topic").filter({ hasText: "X replies" }),
-  ).toContainText("15m");
 });
 
-test("overlapping activities count once across interests on a phone", async ({
+test("a meal can be captured on a phone, backdated, edited and deleted independently of activity", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await button(page, "Quick log").click();
-  await button(page, "Walk + podcast · 30m").click();
-  await expect(page.getByRole("dialog")).toContainText("share 30m");
-  await button(page, "Log activity").click();
-  await button(page, "Dismiss message").click();
-  await navigate(page, "Logs");
-  await page.getByLabel("Activity", { exact: true }).fill("Sketching");
-  await page.getByLabel("Minutes").fill("20");
-  await page.getByLabel("Start time").fill("16:00");
-  await button(page, "Log activity").click();
-  await navigate(page, "Insights");
-  // 3h45 of sample activity + 30m walk with simultaneous audio and sketching.
-  await expect(page.locator(".ex-sum")).toContainText("4h 15m");
-  for (const entry of ["Podcast", "Walk"]) {
-    await expect(
-      page.locator(".ex-topic").filter({ hasText: entry }),
-    ).toContainText("1h 15m");
-  }
+  await button(page, "Meals").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Meal", { exact: true }).fill("Noodle soup");
+  await dialog
+    .getByRole("combobox", { name: "Meal type" })
+    .selectOption("Lunch");
+  await dialog.getByLabel("Date", { exact: true }).fill("2027-02-27");
+  await dialog.getByLabel("Notes (optional)").fill("Add scallions next time");
   await expect(
-    page.locator(".ex-topic").filter({ hasText: "Sketching" }),
-  ).toContainText("20m");
-  await expect(
-    page.locator(".ex-number").filter({ hasText: "Unplanned time" }),
-  ).toContainText("30m");
+    dialog.locator('input[type="time"], input[type="number"]'),
+  ).toHaveCount(0);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await button(page, "Log meal").click();
+  await expect(dialog).not.toBeVisible();
   await navigate(page, "Logs");
+  await expect(row(page, "Noodle soup")).toContainText("Feb 27 · Lunch");
+  await button(page, "Edit Noodle soup").click();
+  await page.getByLabel("Meal", { exact: true }).fill("Udon");
+  await button(page, "Save changes").click();
+  await button(page, "Activity").click();
+  await expect(row(page, "Udon")).toHaveCount(0);
+  await button(page, "Meals").click();
+  await page.reload();
+  await navigate(page, "Logs");
+  await expect(row(page, "Udon")).toContainText("Add scallions next time");
+  await button(page, "Delete Udon").click();
+  await expect(row(page, "Udon")).toHaveCount(0);
+  await button(page, "Undo").click();
+  await expect(row(page, "Udon")).toContainText("Lunch");
+});
+
+test("quick money shares labels and entries with Logs on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await button(page, "Quick log").click();
   await button(page, "Money").click();
-  await page.getByRole("combobox").selectOption({ label: "+ New category" });
-  await page.getByLabel("New category", { exact: true }).fill("Stamps");
-  await page.getByLabel("Amount ($)").fill("5.95");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption({ label: "+ New category" });
+  await dialog.getByLabel("New category", { exact: true }).fill("Stamps");
+  await dialog.getByLabel("Amount ($)").fill("5.95");
   await button(page, "Add expense").click();
+  await expect(dialog).not.toBeVisible();
+  await navigate(page, "Logs");
   await expect(row(page, "Stamps")).toContainText("−$5.95");
   await expect(
     page.getByRole("combobox").getByRole("option", { name: "Stamps" }),
   ).toHaveCount(1);
+  await page.keyboard.press("l");
+  await dialog.getByRole("combobox").selectOption("Stamps");
+  await dialog.getByLabel("Amount ($)").fill("2.75");
+  await dialog.getByRole("button", { name: "Add expense" }).click();
+  await expect(row(page, "Stamps")).toHaveCount(2);
+  await expect(row(page, "Stamps").first()).toContainText("−$2.75");
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390);
+});
+
+test("editing a historical log preserves the original details without asking for a duration", async ({
+  page,
+}) => {
+  const key = "sunnys-desk:planner-v1";
+  const old = {
+    id: "legacy",
+    date: "2027-02-27",
+    title: "Run",
+    companion: "Music",
+    start: 480,
+    minutes: 35,
+    itemId: "workout",
+  };
+  await page.goto("/");
+  await page.waitForFunction((key) => localStorage.getItem(key), key);
+  await page.evaluate(
+    ({ key, old }) => {
+      const fixture = JSON.parse(localStorage.getItem(key)!);
+      fixture.data.logs = [old];
+      localStorage.setItem(key, JSON.stringify(fixture));
+    },
+    { key, old },
+  );
+  await page.reload();
+  await navigate(page, "Logs");
+  await button(page, "Activity").click();
+  await expect(row(page, "Run + Music")).toContainText("35m");
+  await button(page, "Edit Run").click();
+  await expect(page.getByLabel("Minutes")).toHaveCount(0);
+  await page.getByLabel("Notes (optional)").fill("On the trail");
+  await button(page, "Save changes").click();
+  await expect(row(page, "Run + Music")).toContainText("On the trail");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key)!).data.logs[0],
+        key,
+      ),
+    )
+    .toEqual({ ...old, note: "On the trail" });
 });

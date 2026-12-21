@@ -4,7 +4,7 @@ import {
   CalendarDays,
   CalendarRange,
   Sunrise,
-  Timer,
+  NotebookTabs,
 } from "lucide-react";
 import {
   addDays,
@@ -163,7 +163,7 @@ export default function TimelineContinuous({
                   title="Quick log"
                   onClick={() => p.open("log")}
                 >
-                  <Timer size={16} />
+                  <NotebookTabs size={16} />
                 </button>
                 <button
                   aria-label="Week"

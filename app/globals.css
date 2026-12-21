@@ -1649,3 +1649,55 @@ dialog::backdrop {
   background: var(--paper);
   z-index: 4;
 }
+
+.section-loading {
+  color: var(--muted);
+  font-size: 14px;
+  padding-block: 32px;
+  text-align: center;
+}
+
+/* Animate newly opened content, leaving the scroll and drag surfaces in place. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace .timeline-canvas > *,
+  .workspace .ex-page,
+  .workspace .ts-panel,
+  .modal[open]::backdrop {
+    animation: desk-fade 150ms ease-out;
+  }
+  .workspace .st-menu,
+  .modal[open] .dialog-body,
+  .toast {
+    animation: desk-appear 145ms ease-out;
+  }
+  .workspace .topbar nav button[aria-current]::after {
+    animation: desk-accent 160ms ease-out;
+  }
+  .section-loading {
+    animation: desk-appear 120ms ease-out 160ms backwards;
+  }
+  @keyframes desk-fade {
+    from { opacity: 0.55; }
+  }
+  @keyframes desk-appear {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+  @keyframes desk-accent {
+    from { transform: scaleX(0.35); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-root *,
+  .app-root *::before,
+  .app-root *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}

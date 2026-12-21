@@ -25,7 +25,7 @@ import {
   ArrowUpRight,
   ArrowRight,
   History,
-  Timer,
+  NotebookTabs,
   Sunrise,
   List,
   ArrowUp,
@@ -51,10 +51,12 @@ import {
 } from "../lib/planner";
 import { localTimestamp } from "../lib/clock";
 import { IconBtn, catIcon } from "./ui";
-import Artwork from "./Artwork";
+import dynamic from "next/dynamic";
 import CalendarGestures from "./CalendarGestures";
 import { calendarBlocks } from "../lib/calendarBlocks";
 import type { ThemeId, TaskEditor } from "./themes";
+
+const Artwork = dynamic(() => import("./Artwork"));
 
 export type Panel =
   | "shortcuts"
@@ -882,7 +884,7 @@ export default function Planner(p: Props) {
           Week
         </button>
         <button onClick={() => p.open("log")}>
-          <Timer size={16} />
+          <NotebookTabs size={16} />
           Log
         </button>
       </div>
@@ -916,7 +918,7 @@ export function PlannerFooter({ p }: { p: Props }) {
   return (
     <footer>
       <button onClick={() => p.open("log")}>
-        <Timer size={16} />
+        <NotebookTabs size={16} />
         Quick log
       </button>
       <button onClick={() => p.open("earlier")}>

@@ -1,5 +1,6 @@
 "use client";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
+import dynamic from "next/dynamic";
 import {
   CalendarDays,
   BookOpen,
@@ -21,7 +22,6 @@ import {
   Sun as SunIcon,
   Clock,
   ChevronRight,
-  Timer,
   RotateCcw,
   Menu,
   X,
@@ -61,7 +61,7 @@ import {
   type RepeatAction,
 } from "../lib/recurrence";
 import { browseRows, focusRow, ShortcutGuide } from "./PlannerKeys";
-import { Modal, Mark, IconBtn } from "./ui";
+import { Modal, Mark, IconBtn, SectionLoading } from "./ui";
 import {
   attrs,
   getTheme,
@@ -75,17 +75,10 @@ import {
   type Look,
   type ThemeId,
 } from "./themes";
-import Designs from "./Designs";
 import Planner from "./Layouts";
-import { Month, initialStyle } from "./Notebook";
 import { filteredRows, type View, type Panel, type Filter } from "./Planner";
-import Extras, {
-  type ExtrasData,
-  type Activity,
-  sampleLogs,
-  QuickLog,
-} from "./Extras";
-import { Available, Routines } from "./TimeTools";
+import type { ExtrasData } from "./Extras";
+import { type Activity, sampleLogs } from "../lib/logs";
 import EditItem, { type EditorFields } from "./EditItem";
 import { initializeDeskClock, useDeskClock } from "./Clock";
 import { DEFAULT_TIME_ZONE, localTimestamp } from "../lib/clock";
@@ -101,6 +94,26 @@ import {
   CategoriesProvider,
   type CustomCategory,
 } from "./TaskCategories";
+
+// Keep the default planner and its inline editor ready on the first load.
+// Other sections can start loading on pointer or keyboard intent.
+const Designs = dynamic(() => import("./Designs"), { loading: SectionLoading });
+const Month = dynamic(() => import("./Notebook").then((m) => m.Month));
+const Extras = dynamic(() => import("./Extras"), { loading: SectionLoading });
+const QuickLog = dynamic(() => import("./Extras").then((m) => m.QuickLog), {
+  loading: SectionLoading,
+});
+const Available = dynamic(
+  () => import("./TimeTools").then((m) => m.Available),
+  { loading: SectionLoading },
+);
+const Routines = dynamic(() => import("./TimeTools").then((m) => m.Routines), {
+  loading: SectionLoading,
+});
+
+function preloadExtras() {
+  void import("./Extras").catch(() => {});
+}
 
 const pages = {
   Planner: CalendarDays,
@@ -228,6 +241,8 @@ function Header({
               <button
                 key={name}
                 aria-current={page === name ? "page" : undefined}
+                onPointerEnter={name === "Planner" ? undefined : preloadExtras}
+                onFocus={name === "Planner" ? undefined : preloadExtras}
                 onClick={() => {
                   navigate(name);
                   setMenu(false);
@@ -266,14 +281,22 @@ function Header({
           </div>
         )}
         <div className="global-actions">
-          <button
-            className="design-btn btn"
-            onClick={() => open("gallery")}
-            aria-label="Designs"
-          >
-            <Palette size={17} />
-            <span>Designs</span>
-          </button>
+          {theme === "timeline" ? (
+            <IconBtn
+              icon={Palette}
+              label="Designs"
+              onClick={() => open("gallery")}
+            />
+          ) : (
+            <button
+              className="design-btn btn"
+              onClick={() => open("gallery")}
+              aria-label="Designs"
+            >
+              <Palette size={17} />
+              <span>Designs</span>
+            </button>
+          )}
           <div className="device">
             <IconBtn
               icon={phone ? Monitor : Smartphone}
@@ -351,6 +374,11 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const lastScroll = useRef(0);
   const { look, favorites } = prefs;
   const { items, logs } = data;
+  // Include this week's repeats even after browsing a different planner week.
+  const insightItems = useMemo(
+    () => (page === "Insights" ? itemsOn(data, clock.today) : items),
+    [page, data, items, clock.today],
+  );
   const split =
     page === "Planner" && look.theme === "timeline" && look.mode === "split";
   const editor = look.editor ?? "inline";
@@ -402,7 +430,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     !!popup?.fields,
     receive,
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     const initialClock = initializeDeskClock(live, zone);
     lastToday.current = initialClock.today;
     setDate(initialClock.today);
@@ -697,6 +725,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   }, [changedStyle]);
   function upsertLog(a: Activity) {
     const editing = logs.some((l) => l.id === a.id);
+    const label = a.meal ? "Meal" : "Activity";
     const next = editing
       ? logs.map((l) => (l.id === a.id ? a : l))
       : [a, ...logs];
@@ -706,7 +735,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     } else
       change(
         { ...data, logs: next },
-        editing ? "Activity updated" : "Activity added",
+        label + (editing ? " updated" : " added"),
       );
   }
   function navigate(p: Page) {
@@ -813,8 +842,8 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               styling={!preview && styling}
               setStyling={setStyling}
               notebook={{
-                cover: theme.cover ?? initialStyle.cover,
-                spacing: theme.spacing ?? initialStyle.spacing,
+                cover: theme.cover ?? true,
+                spacing: theme.spacing ?? "Standard",
               }}
               configure={(notebook) => applyLook({ ...theme, ...notebook })}
               theme={theme.theme}
@@ -857,17 +886,18 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
             />
           ) : (
             <Extras
+              key={page}
               live={live}
               extras={extras}
               saveExtras={setExtras}
               page={page}
-              items={items}
+              items={insightItems}
               logs={logs}
               log={upsertLog}
               removeLog={(id) =>
                 change(
                   { ...data, logs: logs.filter((l) => l.id !== id) },
-                  "Activity deleted",
+                  "Entry deleted",
                 )
               }
             />
@@ -987,7 +1017,16 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               </>
             )}
             {pnl === "log" && (
-              <QuickLog live={live} items={items} log={upsertLog} />
+              <QuickLog
+                live={live}
+                extras={extras}
+                saveExtras={setExtras}
+                log={upsertLog}
+                onMoneyAdded={(message) => {
+                  close();
+                  notify({ text: message });
+                }}
+              />
             )}
             {itemEditor}
             {pnl === "filter" &&
@@ -1130,7 +1169,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                     ["gallery", Brush, "Designs"],
                     ["routines", SunIcon, "Daily routines"],
                     ["available", Clock, "Available time"],
-                    ["log", Timer, "Quick log · L"],
+                    ["log", NotebookTabs, "Quick log · L"],
                     ["jump", CalendarClock, "Jump to date · G"],
                     ["earlier", History, "Earlier tasks"],
                     ["assistant", Sparkles, "Try agent demo"],

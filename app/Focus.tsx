@@ -13,7 +13,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sunrise,
-  Timer,
+  NotebookTabs,
 } from "lucide-react";
 import {
   addDays,
@@ -362,7 +362,7 @@ export default function Focus({ p }: { p: PlannerProps }) {
       </section>
       <div className="fd-shortcuts">
         <button onClick={() => open("log")}>
-          <Timer size={15} />
+          <NotebookTabs size={15} />
           Quick log
         </button>
         <button onClick={() => open("earlier")}>

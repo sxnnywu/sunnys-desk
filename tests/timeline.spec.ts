@@ -6,13 +6,64 @@ const button = (page: Page, name: string) =>
 const canvas = (page: Page) => page.locator(".workspace .timeline-canvas");
 
 async function choose(page: Page, mode: (typeof modes)[number]) {
+  await button(page, "Timeline view").click();
   await button(page, mode).click();
+  await expect(button(page, "Timeline view")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await expect(canvas(page)).toHaveAttribute("data-mode", mode.toLowerCase());
 }
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/?theme=timeline");
   await expect(canvas(page)).toBeVisible();
+});
+
+test("compact timeline controls show the current view and support keyboard navigation", async ({
+  page,
+}) => {
+  await page.goto("/?theme=timeline&mode=split");
+  for (const name of ["Timeline view", "Editor", "Style"]) {
+    await expect(button(page, name)).toHaveText("");
+    await expect(button(page, name)).toHaveAttribute("title", /.+/);
+  }
+  const view = button(page, "Timeline view");
+  await expect(button(page, "Daily")).toHaveCount(0);
+  await view.press("Enter");
+  await expect(button(page, "Split")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(button(page, "Daily")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(view).toBeFocused();
+  await expect(button(page, "Split")).toHaveCount(0);
+  await view.click();
+  await button(page, "Editor").click();
+  await expect(view).toHaveAttribute("aria-expanded", "false");
+  await expect(button(page, "Inline")).toBeVisible();
+  await button(page, "Style").click();
+  await expect(button(page, "Inline")).toHaveCount(0);
+  await expect(button(page, "Close style panel")).toBeVisible();
+});
+
+test("reduced motion keeps navigation, the timeline and menus still", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await choose(page, "Continuous");
+  await button(page, "Timeline view").click();
+  await expect(page.locator(".workspace .st-menu")).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await expect(canvas(page).locator(":scope > *").first()).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await expect(button(page, "Timeline view")).toHaveCSS(
+    "transition-duration",
+    "0s",
+  );
 });
 
 test("one task stays editable across Daily, Continuous, Split, undo and reload", async ({
