@@ -2,6 +2,19 @@
 
 A single-person planner with a timeline, an adjustable weekly calendar and a choice of task editors.
 
+## Tech stack
+
+- **Web** — Next.js 16, React 19, TypeScript, Tailwind CSS and custom CSS.
+- **Server** — Node.js on Vercel, Google sign-in, MCP TypeScript SDK and Zod.
+- **Storage** — Private Vercel Blob for hosted data.
+
+## Architecture and system design
+
+The [dashboard](app/page.tsx) reads and saves the planner through [`/api/desk`](app/api/desk/route.ts). Assistants call [`/mcp`](app/mcp/route.ts) with scoped OAuth permissions. Both use the same TypeScript scheduling rules.
+
+- **Scheduling** — The [planner](lib/planner.ts) finds uninterrupted gaps around fixed events and protected time. The [routine scheduler](lib/routinePlan.ts) fits sessions into those gaps. Moving a block preserves the underlying session and its completion history.
+- **Writes** — The [storage layer](server/storage.ts) saves the desk as a versioned JSON document. Conditional writes prevent stale edits from overwriting newer changes. Agent proposals for protected changes require owner approval.
+
 ## Choose a desk
 
 | Mode | How to open it | Where edits go |
