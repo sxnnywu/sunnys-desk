@@ -169,6 +169,28 @@ test("deletion requires review even for one unscheduled task with no conflicts",
   assert.equal(desk.data.items.length, 1);
 });
 
+test("an overnight event cannot be overwritten through its next-day projection", () => {
+  const flight: Item = { ...task, kind: "event", start: 1380, end: 1560 };
+  const desk = workspace([flight]);
+  assert.throws(
+    () =>
+      prepareChanges(
+        desk,
+        [{ ...edit, date: tomorrow, title: "Changed" }],
+        now,
+      ),
+    /start date/,
+  );
+  const rename = prepareChanges(desk, [{ ...edit, title: "Flight" }], now);
+  assert.equal(rename.document.data.items[0].end, 1560);
+  assert.equal(rename.preview[0].after?.end, "02:00");
+  const change = prepareChanges(desk, [{ action: "delete", date, id }], now);
+  assert.match(change.reasons.join(" "), /fixed event/);
+  assert.equal(change.preview[0].before?.end, "02:00");
+  assert.deepEqual(change.preview[0].before?.details, ["Ends on " + tomorrow]);
+  assert.deepEqual(desk.data.items, [flight]);
+});
+
 test("conflicts include tied open starts, fixed blocks and custom protected time", () => {
   const desk = workspace([{ ...task, kind: "event" }]);
   const check = (change: PlannerChange) =>

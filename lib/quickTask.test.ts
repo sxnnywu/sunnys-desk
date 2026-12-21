@@ -106,7 +106,12 @@ test("dates use the selected day and reject invalid dates or offsets", () => {
   assert.equal(parse("Read @+1d", ""), null);
 });
 
-test("midnight may end a range, but overnight or invalid times stay literal", () => {
+test("overnight ranges use the next day and invalid times stay literal", () => {
+  assert.deepEqual(parse("Flight 23:00-02:00"), {
+    title: "Flight",
+    start: 1380,
+    end: 1560,
+  });
   for (const end of ["00:00", "24:00"]) {
     assert.deepEqual(parse("Read 23:00-" + end), {
       title: "Read",
@@ -115,7 +120,7 @@ test("midnight may end a range, but overnight or invalid times stay literal", ()
     });
   }
   for (const token of [
-    "23:00-01:00",
+    "24:00-01:00",
     "9:00-9:00",
     "9:61-10:00",
     "09:30-24:01",

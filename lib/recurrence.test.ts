@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addDays, TODAY, type Item } from "./planner.ts";
+import { addDays, dayItems, TODAY, type Item } from "./planner.ts";
 import {
   changeRepeat,
   fillCatchUp,
@@ -32,6 +32,18 @@ const daily: RepeatRule = {
 };
 const day = (offset: number) => addDays(TODAY, offset);
 const create = (rule = daily) => saveRepeat([], [], monday, rule);
+
+test("a repeat continues into Monday even when the previous week was never opened", () => {
+  const event: Item = { ...monday, kind: "event", start: 1380, end: 1560 };
+  const plan = saveRepeat([], [], event, { ...daily, missed: "expire" });
+  const week = materialize(plan.items, plan.series, day(21));
+  const [arrival, departure] = dayItems(week, day(21));
+  assert.equal(arrival.continuationOf?.occurrence, day(20));
+  assert.equal(departure.occurrence, day(21));
+  assert.equal(materialize(week, plan.series, day(21)), week);
+  assert.ok(week.every((i) => !i.continuationOf));
+});
+
 test("past checklists need no visits to intermediate weeks, and exceptions stay unique", () => {
   const start = { ...monday, date: day(-25) };
   const plan = saveRepeat([], [], start, daily);

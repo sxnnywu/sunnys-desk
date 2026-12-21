@@ -10,6 +10,18 @@ export function clockText(minutes: number | null) {
   );
 }
 
+// An end clock of midnight closes the day. Only fixed events can keep
+// going past midnight. Equal clocks stay equal so validation rejects them.
+export function endMinute(
+  start: number | null,
+  end: number,
+  allowOvernight: boolean,
+) {
+  return start !== null && end < start && (end === 0 || allowOvernight)
+    ? end + 1440
+    : end;
+}
+
 // Bare digits use the 24-hour clock. Allow a short meridiem for fast entry.
 export function typedTime(text: string, end = false): string | null {
   const raw = text.trim().toLowerCase();

@@ -54,6 +54,8 @@ import {
   monday,
   time,
   conflicts,
+  continuesOvernight,
+  dayItems,
   type Item,
 } from "../lib/planner";
 import {
@@ -723,7 +725,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
             category: split && category ? category : baseCategory,
             kind: "task" as const,
           }
-        : args?.item;
+        : (args?.item?.continuationOf ?? args?.item);
     const next = { name, date: d, item, focusTime: args?.focusTime };
     if (popup?.fields && split) {
       setPending(next);
@@ -872,8 +874,14 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     }
     if (item.targetId) item = { ...item, missed: "expire" };
     const before = items.find((i) => i.id === item.id);
+    // Stay on the arrival day when editing a Sunday flight from Monday.
+    const fromArrival =
+      before && continuesOvernight(before) && addDays(before.date, 1) === date;
     const changedDay =
-      item.date !== before?.date || monday(date) !== monday(item.date);
+      item.date !== before?.date ||
+      (fromArrival
+        ? !continuesOvernight(item)
+        : monday(date) !== monday(item.date));
     const plan = saveRepeat(items, data.series, item, rule, scope);
     const text = !before
       ? "Added " + item.title
@@ -1243,7 +1251,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const attention = useMemo(() => {
     if (!live) return;
     const today = clock.today;
-    const day = items.filter((i) => i.date === today);
+    const day = dayItems(items, today);
     const next = day.filter((i) => !i.completed && i.kind !== "routine");
     if (activeInbox.some((t) => t.due && t.due <= today))
       return "A deadline in your task inbox needs a plan";

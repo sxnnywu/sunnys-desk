@@ -6,9 +6,21 @@ import type {
 } from "./changeTypes.ts";
 import { clockAt, localTimestamp } from "./clock.ts";
 import { validDesk } from "./deskFormat.ts";
-import { capacity, conflicts, effectiveEnd, type Item } from "./planner.ts";
+import {
+  capacity,
+  conflicts,
+  continuesOvernight,
+  effectiveEnd,
+  type Item,
+} from "./planner.ts";
 import { roomFor } from "./deskSuggestions.ts";
-import { hhmm, isPlannerDate, plannerId, readDay } from "./plannerRead.ts";
+import {
+  hhmm,
+  isPlannerDate,
+  plannerId,
+  publicItemTimes,
+  readDay,
+} from "./plannerRead.ts";
 import {
   preservedEnds,
   changeRepeat,
@@ -88,6 +100,8 @@ function revise(
     throw new RangeError(
       "This busy block belongs to Google Calendar. Edit the original in Google.",
     );
+  if (item.continuationOf)
+    throw new RangeError("Use the start date to change an overnight event.");
   if (item.kind === "routine")
     throw new RangeError("Edit protected routines in Sunny’s Desk.");
   const { action, due, title, category } = change;
@@ -149,9 +163,16 @@ function revise(
         : null;
   }
   if (change.end !== undefined) next.end = minutes(change.end, true);
+  const sameOvernightSlot =
+    continuesOvernight(item) &&
+    item.start === next.start &&
+    item.date === next.date &&
+    item.end === next.end;
   if (
     next.end !== null &&
-    (next.start === null || next.end <= next.start || next.end > 1440)
+    (next.start === null ||
+      next.end <= next.start ||
+      (next.end > 1440 && !sameOvernightSlot))
   )
     throw new RangeError("Choose an end after the start, up to midnight.");
   if (
@@ -169,7 +190,7 @@ function revise(
 }
 
 function snapshot(item: Item, day: Item[]): ChangeSnapshot {
-  const end = effectiveEnd(item, day);
+  const times = publicItemTimes(item, effectiveEnd(item, day));
   return {
     id: plannerId(item),
     date: item.date,
@@ -177,8 +198,9 @@ function snapshot(item: Item, day: Item[]): ChangeSnapshot {
     category: item.category,
     kind: item.kind,
     completed: !!item.completed,
-    start: item.start === null ? null : hhmm(item.start),
-    end: end === null ? null : hhmm(end),
+    start: times.start,
+    end: times.end,
+    ...(times.endDate && { details: ["Ends on " + times.endDate] }),
     automaticEnd: item.start !== null && item.end === null,
     ...(item.kind === "flex" &&
       item.minutes !== undefined && { minutes: item.minutes }),

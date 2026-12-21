@@ -66,8 +66,9 @@ export function parseQuickTask(
     if (range) {
       const start = Number(range[1]) * 60 + Number(range[2]);
       const stop = Number(range[3]) * 60 + Number(range[4]);
-      const end = stop === 0 && start > 0 ? 1440 : stop;
-      if (end <= start || end > 1440 || end - start === 1440) break;
+      const end = stop < start ? stop + 1440 : stop;
+      if (start >= 1440 || stop > 1440 || end === start || end - start >= 1440)
+        break;
       if (patch.start !== undefined || patch.minutes) return null;
       patch.start = start;
       patch.end = end;

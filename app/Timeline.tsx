@@ -27,6 +27,7 @@ import {
   capacity,
   clockTitle,
   conflicts,
+  continuesOvernight,
   dayItems,
   duration,
   effectiveEnd,
@@ -179,6 +180,10 @@ function Entry({
           </span>
           <span className="tl-details">
             <span className="tl-category">{item.category}</span>
+            {continuesOvernight(item) && <span>Ends next day</span>}
+            {item.continuationOf && (
+              <span>From {label(item.continuationOf.date)}</span>
+            )}
             {routine && <span>Protected</span>}
             {task && !done && item.inProgress && <span>In progress</span>}
             {!!mins && <span>{duration(mins)}</span>}

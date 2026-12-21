@@ -54,7 +54,8 @@ const when = (i: Block) =>
   label(i.date, { month: "short", day: "numeric" }) +
   " · " +
   time(i.start) +
-  (i.freeMarker ? " · Free marker" : " – " + time(i.end));
+  (i.freeMarker ? " · Free marker" : " – " + time(i.end)) +
+  (i.end > 1440 ? " (+1 day)" : "");
 function access() {
   return (
     window as unknown as { google?: { accounts?: { oauth2?: TokenAPI } } }
@@ -528,6 +529,8 @@ export function GoogleCalendar({
       conflicts(scheduled, { ...row.item, ...row.google }).length;
     const renameSession =
       row?.item?.taskId && row?.google?.title !== row.desk?.title;
+    const overnightTask =
+      row?.google && row.google.end > 1440 && row.item?.kind !== "event";
     const canChoose =
       canEdit && row.item && row.google && row.desk && row.status !== "In sync";
     return (
@@ -558,7 +561,10 @@ export function GoogleCalendar({
               </p>
             )}
             {row.status === "Unsupported time" && (
-              <p>Keep both copies timed, on one day and marked busy to sync.</p>
+              <p>
+                Use timed, busy blocks. Overnight events must be shorter than a
+                day.
+              </p>
             )}
           </>
         )}
@@ -575,9 +581,13 @@ export function GoogleCalendar({
               title.
             </small>
           )}
+          {canChoose && overnightTask && (
+            <small>Only fixed events can end the next day in Desk.</small>
+          )}
           {canChoose &&
             !row.item?.routineKey &&
             !renameSession &&
+            !overnightTask &&
             actionButton(
               "pull",
               "Use Google",

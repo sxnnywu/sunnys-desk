@@ -25,7 +25,7 @@ export function briefDay(data: BriefData, date: string, clock: DeskClock) {
   const pending = day.filter((i) => !i.completed && i.kind !== "routine");
   const end = (i: Item) => effectiveEnd(i, day);
   const later = pending.filter(
-    (i) => i.start !== null && (end(i) ?? 1440) > from,
+    (i) => i.start !== null && Math.min(1440, end(i) ?? 1440) > from,
   );
   const current = later.filter((i) => i.start! <= from && end(i) !== null);
   const next = later.find((i) => i.start! > from);
@@ -155,6 +155,8 @@ export function moveDay(
     )
       return;
   }
-  const updates = new Map(next.map((i) => [i.id, i]));
+  const updates = new Map(
+    next.filter((i) => byId.has(i.id)).map((i) => [i.id, i]),
+  );
   return items.map((i) => updates.get(i.id) ?? i);
 }

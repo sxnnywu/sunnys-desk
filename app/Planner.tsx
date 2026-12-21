@@ -49,6 +49,7 @@ import {
   label,
   capacity,
   conflicts,
+  continuesOvernight,
   effectiveEnd,
 } from "../lib/planner";
 import { localTimestamp } from "../lib/clock";
@@ -566,6 +567,13 @@ export function Calendar({ p }: { p: Props }) {
     [weekStart],
   );
   const currentWeek = week.includes(TODAY);
+  const days = useMemo(
+    () =>
+      week.map((date) =>
+        dayItems(p.items, date).filter((i) => i.start !== null),
+      ),
+    [week, p.items],
+  );
   const full = p.expanded;
   const scrollArea = useRef<HTMLDivElement>(null);
   const first = full
@@ -573,13 +581,9 @@ export function Calendar({ p }: { p: Props }) {
     : Math.min(
         // An early-morning clock belongs on the grid, above the usual 8 AM start.
         currentWeek ? Math.min(8, Math.floor(NOW / 60)) : 8,
-        ...p.items
-          .filter(
-            (i) =>
-              week.includes(i.date) &&
-              (i.kind !== "routine" || !!i.nesting?.children.length) &&
-              i.start != null,
-          )
+        ...days
+          .flat()
+          .filter((i) => i.kind !== "routine" || !!i.nesting?.children.length)
           .map((i) => Math.floor(i.start! / 60)),
       );
   const hours = 24 - first;
@@ -648,7 +652,9 @@ export function Calendar({ p }: { p: Props }) {
   useLayoutEffect(() => {
     const area = scrollArea.current;
     if (!editingId || !area) return;
-    const block = area.querySelector<HTMLElement>(".block-event.linked");
+    const block =
+      area.querySelector<HTMLElement>(".lane.focused .block-event.linked") ??
+      area.querySelector<HTMLElement>(".block-event.linked");
     const header = area.querySelector(".day-heads");
     if (!block || !header) return;
     const rect = block.getBoundingClientRect();
@@ -671,8 +677,7 @@ export function Calendar({ p }: { p: Props }) {
   // Hover and pointer movement only change the highlight, never the layout.
   const blocks = useMemo(
     () =>
-      week.map((date) => {
-        const day = dayItems(p.items, date).filter((i) => i.start !== null);
+      days.map((day) => {
         const visible = day.filter((i) => displayEnd(i, day) > first * 60);
         // Browser tooltips open below the pointer and can cover the next
         // block's checklist. Keep the time in its accessible description.
@@ -685,7 +690,7 @@ export function Calendar({ p }: { p: Props }) {
           warning: !block.open && conflicts(day, block.item).length > 0,
         }));
       }),
-    [week, p.items, first],
+    [days, first],
   );
   const previous = useRef({ weekStart, blocks });
   useLayoutEffect(() => {
@@ -709,19 +714,18 @@ export function Calendar({ p }: { p: Props }) {
     }
     // A drop, edit or undo settles in the final slot. Never animate coordinates
     // or sizes since they also determine the next drag's hit region.
-    const last = new Map(before.blocks.flat().map((b) => [b.item.id, b]));
+    const last = new Map(
+      before.blocks.flat().map((b) => [b.item.date + b.item.id, b]),
+    );
     for (const { item, start, end } of blocks.flat()) {
-      const old = last.get(item.id);
+      const old = last.get(item.date + item.id);
       if (
         item.kind === "routine" ||
-        (old &&
-          item.date === old.item.date &&
-          start === old.start &&
-          end === old.end)
+        (old && start === old.start && end === old.end)
       )
         continue;
       const block = area.querySelector<HTMLElement>(
-        `[data-block-id="${CSS.escape(item.id)}"]`,
+        `[data-calendar-lane="${item.date}"] [data-block-id="${CSS.escape(item.id)}"]`,
       );
       block?.animate(
         [{ opacity: 0.45, boxShadow: "0 0 0 2px var(--edge)" }, {}],
@@ -873,8 +877,7 @@ export function Calendar({ p }: { p: Props }) {
                 {blocks[n].map((block) => {
                   const { item, start, end, width, left, warning, open } =
                     block;
-                  const range =
-                    time(item.start!) + (open ? "" : " – " + time(end));
+                  const range = timeRange(item, days[n]);
                   const flexible = item.kind === "task" || item.kind === "flex";
                   const movable =
                     flexible && !(item.routineKey && item.completed);
@@ -972,9 +975,20 @@ export function Calendar({ p }: { p: Props }) {
                             )}
                             {item.title}
                           </span>
-                          <small className="block-time">
-                            {blockTime(item.start!, open ? null : end)}
-                          </small>
+                          {continuesOvernight(item) ? (
+                            <small className="block-time overnight">
+                              <span>{blockTime(item.start!, item.end)} </span>
+                              +1d
+                            </small>
+                          ) : item.continuationOf ? (
+                            <small className="block-time overnight">
+                              Until {blockTime(end, null)}
+                            </small>
+                          ) : (
+                            <small className="block-time">
+                              {blockTime(item.start!, open ? null : end)}
+                            </small>
+                          )}
                         </span>
                       ) : (
                         <span className="wide-title">
@@ -995,10 +1009,7 @@ export function Calendar({ p }: { p: Props }) {
                         </span>
                       )}
                       {p.theme !== "timeline" && full && end - start >= 60 && (
-                        <small>
-                          {time(item.start!)}
-                          {!open && " – " + time(end)}
-                        </small>
+                        <small>{range}</small>
                       )}
                       {movable && (
                         <i className="calendar-resize" title="Drag to resize" />

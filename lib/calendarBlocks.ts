@@ -6,7 +6,7 @@ function markerEnd(item: Item) {
 }
 
 export function displayEnd(item: Item, items: Item[]) {
-  return effectiveEnd(item, items) ?? markerEnd(item);
+  return Math.min(1440, effectiveEnd(item, items) ?? markerEnd(item));
 }
 
 // The input is a day's timed items in start order. Each connected group
@@ -16,7 +16,7 @@ export function calendarBlocks(day: Item[], first: number, allDay = day) {
   const blocks = day.map((item) => {
     const start = Math.max(first, item.start!);
     const until = effectiveEnd(item, allDay);
-    const end = until ?? markerEnd(item);
+    const end = Math.min(1440, until ?? markerEnd(item));
     if (ends.every((value) => value <= start)) ends = [];
     const free = ends.findIndex((value) => value <= start);
     const column = free === -1 ? ends.length : free;

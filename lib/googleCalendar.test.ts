@@ -247,6 +247,72 @@ const destination = {
   summary: "Sunny’s Desk",
   accessRole: "owner",
 };
+
+test("an overnight flight publishes once, stays out of imports and updates the same Google event", async (t) => {
+  const flight: Item = {
+    ...item,
+    kind: "event",
+    title: "Flight",
+    start: 1380,
+    end: 1560,
+  };
+  const calls: string[] = [];
+  let copy: GoogleEvent = { id: "" };
+  t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    if (url.includes("calendarList"))
+      return Response.json({ items: [destination] });
+    calls.push(opts.method!);
+    if (opts.method === "PATCH")
+      assert.ok(url.endsWith("/events/" + copy.id + "?sendUpdates=none"));
+    copy = {
+      ...copy,
+      ...JSON.parse(opts.body as string),
+      etag: '"v' + calls.length + '"',
+    };
+    return Response.json(copy);
+  });
+  const client = conn();
+  const data = block(flight, [flight])!;
+  const { link } = await client.publishBlock(state, flight.id, data);
+  assert.equal(copy.start?.dateTime, "2027-03-02T04:00:00.000Z");
+  assert.equal(copy.end?.dateTime, "2027-03-02T07:00:00.000Z");
+  assert.equal(compareLink(link, [flight], [copy]).status, "In sync");
+  assert.deepEqual(snapshot([flight], [copy]).items, [flight]);
+
+  const changed = [{ ...flight, end: 1590 }];
+  const linked = { ...state, links: [link] };
+  const plan = mirrorPlan(changed, linked, flight.date, changed, [copy]);
+  const result = await publishChanges(
+    client,
+    linked,
+    changed,
+    plan,
+    () => true,
+  );
+  assert.ifError(result.failure);
+  assert.deepEqual(calls, ["POST", "PATCH"]);
+  assert.equal(copy.end?.dateTime, "2027-03-02T07:30:00.000Z");
+  assert.equal(result.calendar.links.length, 1);
+  assert.equal(result.calendar.links[0].base.end, 1590);
+  assert.equal(
+    compareLink(result.calendar.links[0], changed, [copy]).status,
+    "In sync",
+  );
+});
+
+test("a linked event can end the next morning but cannot span multiple days", () => {
+  const trip = { ...base, date: "2027-03-13", start: 1380, end: 1650 };
+  const copy = { ...event, ...calendarPayload(trip) };
+  assert.equal(copy.end.dateTime, "2027-03-14T07:30:00.000Z");
+  assert.deepEqual(remoteBlock(copy), trip);
+  assert.throws(() => calendarPayload({ ...trip, end: 1560 }), /clock change/);
+  for (const end of [trip.start + 1440, 2880])
+    assert.equal(
+      remoteBlock({ ...copy, ...calendarPayload({ ...trip, end }) }),
+      null,
+    );
+});
+
 test("bounded import reads every page with expanded recurrences and no guest email fields", async (t) => {
   const urls: URL[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {

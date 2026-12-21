@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { dayPlan, weekBrief } from "../server/planningTools.ts";
 import { DEMO_CLOCK } from "./clock.ts";
+import { validDesk } from "./deskFormat.ts";
 import { NOW, seed, TODAY, type Item } from "./planner.ts";
 import {
   findOpenWindows,
   getDay,
   isPlannerDate,
   plannerSummary,
+  readDay,
 } from "./plannerRead.ts";
 import { saveRepeat } from "./recurrence.ts";
 
@@ -26,6 +29,76 @@ const block: Item = {
   start: 960,
   end: null,
 };
+const flight: Item = {
+  ...block,
+  title: "Flight",
+  kind: "event",
+  start: 1380,
+  end: 1560,
+};
+
+test("only fixed events shorter than a day may extend beyond midnight", () => {
+  for (const item of [
+    block,
+    { ...flight, end: 1440 },
+    { ...flight, start: 0, end: 1440 },
+    flight,
+    { ...flight, end: 1380 + 1439 },
+  ])
+    assert.ok(validDesk(JSON.parse(JSON.stringify(workspace([item])))));
+  for (const invalid of [
+    { kind: "task" },
+    { kind: "flex" },
+    { kind: "routine" },
+    { start: null },
+    { start: 1440 },
+    { end: 1440.5 },
+    { end: 1380 + 1440 },
+    { end: 2880 },
+  ])
+    assert.equal(
+      validDesk(workspace([{ ...flight, ...invalid } as Item])),
+      false,
+    );
+});
+
+test("a flight reads as one dated event on both days with day-local conflicts and status", () => {
+  const desk = workspace([flight]);
+  const arrival = "2027-03-02";
+  const before = new Date("2027-03-02T04:30:00Z");
+  const after = new Date("2027-03-02T06:30:00Z");
+  const first = getDay(desk, TODAY, before);
+  const second = getDay(desk, arrival, after);
+  const id = first.items.find((item) => item.kind === "event")!.id;
+  for (const day of [first, second]) {
+    const event = day.items.find((item) => item.id === id)!;
+    assert.equal(event.startDate, TODAY);
+    assert.equal(event.endDate, arrival);
+    assert.equal(event.start, "23:00");
+    assert.equal(event.end, "02:00");
+    assert.ok(day.currentIds.includes(id));
+    assert.ok(
+      event.conflictIds?.some((other) =>
+        day.items.some((i) => i.id === other && i.kind === "routine"),
+      ),
+    );
+  }
+  assert.ok(!getDay(desk, TODAY, after).currentIds.includes(id));
+  assert.ok(!getDay(desk, arrival, before).nextIds.includes(id));
+  const record = { document: desk, version: "1" };
+  const plan = dayPlan(record, { date: TODAY }, monday);
+  assert.equal(plan.fixed.find((item) => item.id === id)?.end, "02:00");
+  const week = weekBrief(record, TODAY, monday);
+  assert.equal(
+    week.days[1].conflicts.find((c) => c.titles.includes("Flight"))?.start,
+    "00:00",
+  );
+  const carry = readDay(desk, arrival, after).items.find(
+    (item) => item.id === flight.id,
+  )!;
+  assert.equal(validDesk(workspace([carry])), false);
+  assert.deepEqual(desk.data.items, [flight]);
+});
 
 test("weekly MCP totals compare the previous week without revealing item titles", () => {
   const desk = workspace([

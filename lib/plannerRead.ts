@@ -6,6 +6,7 @@ import {
   addDays,
   capacity,
   conflicts,
+  continuesOvernight,
   dayItems,
   effectiveEnd,
   unplacedMinutes,
@@ -50,6 +51,26 @@ export function localSpan(
   return { start: a.time, end: b.time, startDate: a.date, endDate: b.date };
 }
 
+// An overnight event has one public identity and one dated range, even
+// though conflict and availability calculations use a slice on each day.
+export function publicItemTimes(
+  item: Item,
+  end: number | null,
+): {
+  start: string | null;
+  end: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+} {
+  const original = item.continuationOf ?? item;
+  if (continuesOvernight(original))
+    return localSpan(original.date, original.start, original.end);
+  return {
+    start: item.start === null ? null : hhmm(item.start),
+    end: end === null ? null : hhmm(end),
+  };
+}
+
 export function publicNested(group: NestedGroup) {
   return {
     parent: group.parent,
@@ -81,9 +102,10 @@ export function readDay(
   const desk = document as { data: Parameters<typeof itemsOn>[0] };
   const items = dayItems(itemsOn(desk.data, date, clock), date);
   // Repeat templates and routine rules can add rows absent from the stored
-  // item list. Check those too before sharing any part of a generated day.
+  // item list. Validate the source of any display-only continuation.
+  const sources = items.map((item) => item.continuationOf ?? item);
   if (
-    !validDesk({ ...desk, data: { ...desk.data, items } }) ||
+    !validDesk({ ...desk, data: { ...desk.data, items: sources } }) ||
     items.some(
       (item) =>
         item.kind === "flex" &&
@@ -93,10 +115,17 @@ export function readDay(
   )
     throw new Error("Planner unavailable.");
   // Google consent covers the desk. Existing MCP clients only see busy time.
+  const busy = { title: "Busy", category: "Calendar" };
   return {
     items: items.map((item) =>
       item.google?.source === "import"
-        ? { ...item, title: "Busy", category: "Calendar" }
+        ? {
+            ...item,
+            ...busy,
+            ...(item.continuationOf && {
+              continuationOf: { ...item.continuationOf, ...busy },
+            }),
+          }
         : item,
     ),
     date,
@@ -171,6 +200,7 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
     (item) =>
       item.start !== null &&
       item.start > now &&
+      !item.continuationOf &&
       item.kind !== "routine" &&
       !item.completed,
   )?.start;
@@ -180,9 +210,20 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
   const rows = items.map((item) => {
     const id = ids.get(item)!;
     const end = effectiveEnd(item, items);
-    if (item.start !== null && item.start <= now && end !== null && end > now)
+    if (
+      day.date === clock.today &&
+      item.start !== null &&
+      item.start <= now &&
+      end !== null &&
+      end > now
+    )
       currentIds.push(id);
-    if (item.start === next && item.kind !== "routine" && !item.completed)
+    if (
+      item.start === next &&
+      !item.continuationOf &&
+      item.kind !== "routine" &&
+      !item.completed
+    )
       nextIds.push(id);
     const conflictIds = conflicts(items, item).map((other) => ids.get(other)!);
     return {
@@ -197,8 +238,7 @@ export function getDay(document: unknown, date?: string, instant = new Date()) {
       status:
         (item.routineKey && routineStates.get(item.routineKey)) ||
         status(item, clock.today),
-      start: item.start === null ? null : hhmm(item.start),
-      end: end === null ? null : hhmm(end),
+      ...publicItemTimes(item, end),
       endInferred: item.end === null && end !== null,
       due: item.due && isPlannerDate(item.due) ? item.due : null,
       ...(item.kind === "flex" && {

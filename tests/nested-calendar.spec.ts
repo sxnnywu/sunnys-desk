@@ -171,6 +171,75 @@ test("a fixed flight can overlap wind-down without changing the routine or the n
   expect(await boundaries()).toEqual(before);
 });
 
+test("one overnight event can be edited and deleted from the following day", async ({
+  page,
+}) => {
+  await sample(page, 1380, 1440, 60);
+  const form = page.locator("form.ei");
+  const field = (name: string) => form.getByLabel(name, { exact: true });
+  const save = form.getByRole("button", { name: "Save with overlap" });
+  const flight = (day: string) =>
+    page.getByRole("button", {
+      name: "Open Flight on " + day,
+      exact: true,
+    });
+  const departure = flight("Mon, Mar 1");
+  const arrival = flight("Tue, Mar 2");
+  const saved = () =>
+    page.evaluate(
+      (key) =>
+        JSON.parse(localStorage.getItem(key)!).data.items.filter(
+          (item: { title: string }) => item.title === "Flight",
+        ),
+      key,
+    );
+  await page.getByRole("button", { name: "Quick add", exact: true }).click();
+  await field("Title").fill("Flight");
+  await form.getByRole("button", { name: "Fixed event", exact: true }).click();
+  await field("Start").fill("23:00");
+  await field("End").fill("02:00");
+  await expect(form).toContainText(
+    "Ends next day · Tue, Mar 2 at 2:00 AM · 3h",
+  );
+  await save.click();
+  await expect(departure).toHaveAccessibleDescription(
+    /11:00 PM.*2:00 AM.*\+1 day/,
+  );
+  await expect(arrival).toHaveAccessibleDescription(
+    /12:00 AM.*2:00 AM.*From Mon, Mar 1/,
+  );
+  await expect(departure.locator(".block-time")).toBeVisible();
+  await expect(departure.locator(".block-time")).toContainText("+1d");
+  await expect(arrival.locator(".block-time")).toHaveText("Until 2am");
+  const id = await departure.getAttribute("data-block-id");
+  await expect(arrival).toHaveAttribute("data-block-id", id!);
+  await expect
+    .poll(saved)
+    .toMatchObject([{ id, date, start: 1380, end: 1560 }]);
+  await page.reload();
+  await arrival.click();
+  await expect(field("Date")).toHaveValue(date);
+  await expect(field("Start")).toHaveValue("23:00");
+  await expect(field("End")).toHaveValue("02:00");
+  await field("End").fill("02:30");
+  await save.click();
+  await expect(departure).toHaveAccessibleDescription(/11:00 PM.*2:30 AM/);
+  await expect(arrival).toHaveAccessibleDescription(/12:00 AM.*2:30 AM/);
+  await expect
+    .poll(saved)
+    .toMatchObject([{ id, date, start: 1380, end: 1590 }]);
+  await arrival.click();
+  await form.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete item", exact: true }).click();
+  await expect(departure).toHaveCount(0);
+  await expect(arrival).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(arrival).toHaveAccessibleDescription(/2:30 AM/);
+  await expect
+    .poll(saved)
+    .toMatchObject([{ id, date, start: 1380, end: 1590 }]);
+});
+
 test("Daybook and Week check the same sessions, persist progress and undo independently", async ({
   page,
 }, info) => {

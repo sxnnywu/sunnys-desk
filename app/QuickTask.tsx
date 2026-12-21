@@ -18,7 +18,8 @@ function preview(patch: QuickPatch) {
     patch.start !== undefined &&
       (patch.end === undefined
         ? time(patch.start) + " · Auto end"
-        : [time(patch.start), time(patch.end)].join(" – ")),
+        : [time(patch.start), time(patch.end)].join(" – ") +
+          (patch.end > 1440 ? " (+1 day) · Fixed event" : "")),
     patch.minutes && duration(patch.minutes) + " flexible",
     patch.category && "#" + patch.category,
   ]

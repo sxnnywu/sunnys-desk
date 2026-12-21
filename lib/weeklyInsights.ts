@@ -8,7 +8,8 @@ import { plannerTime } from "./plannerInsights.ts";
 export function plannerWeek(items: Item[], date: string) {
   const first = monday(date);
   const last = addDays(first, 6);
-  const week = items.filter((i) => i.date >= first && i.date <= last);
+  const previous = addDays(first, -1);
+  const week = items.filter((i) => i.date >= previous && i.date <= last);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = addDays(first, i);
     return { date, ...plannerTime(week, date, date) };

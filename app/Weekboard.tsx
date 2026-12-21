@@ -23,6 +23,7 @@ import {
   capacity,
   clockTitle,
   conflicts,
+  continuesOvernight,
   dayItems,
   duration,
   effectiveEnd,
@@ -42,12 +43,14 @@ function range(item: Item, items: Item[]) {
   if (item.start === null) return "Anytime";
   const stop = effectiveEnd(item, items);
   if (stop === null) return compact(item.start);
+  if (item.continuationOf) return "Until " + compact(stop);
   const start = compact(item.start),
     end = compact(stop);
   return (
     (start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start) +
     " – " +
-    end
+    end +
+    (continuesOvernight(item) ? " +1d" : "")
   );
 }
 function edit(p: PlannerProps, item: Item) {

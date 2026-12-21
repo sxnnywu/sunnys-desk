@@ -31,6 +31,8 @@ export function validDesk(value: unknown) {
     (t.due === undefined || day(t.due));
   const { inbox = [], weekly = [], removed = [], calendar } = doc.data;
   if (![inbox, weekly, removed].every(Array.isArray)) return false;
+  if (series.some((s: any) => s?.template?.continuationOf !== undefined))
+    return false;
   for (const entry of inbox) {
     if (
       !task(entry) ||
@@ -67,6 +69,7 @@ export function validDesk(value: unknown) {
         (t: any) =>
           !t ||
           !day(t.date) ||
+          t.continuationOf !== undefined ||
           typeof t.id !== "string" ||
           typeof t.title !== "string" ||
           typeof t.category !== "string" ||
@@ -107,6 +110,7 @@ export function validDesk(value: unknown) {
       !item ||
       typeof item.id !== "string" ||
       ids.has(item.id) ||
+      item.continuationOf !== undefined ||
       typeof item.title !== "string" ||
       typeof item.category !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
@@ -138,9 +142,24 @@ export function validDesk(value: unknown) {
         ))
     )
       return false;
-    for (const t of [item.start, item.end])
-      if (t !== null && (!Number.isInteger(t) || t < 0 || t > 1440))
-        return false;
+    const { start, end } = item;
+    if (
+      start !== null &&
+      (!Number.isInteger(start) || start < 0 || start > 1440)
+    )
+      return false;
+    if (end !== null && (!Number.isInteger(end) || end < 0)) return false;
+    // Midnight still ends a single day. Only an event shorter than a full
+    // day can continue into tomorrow, stored once on its departure date.
+    if (
+      end > 1440 &&
+      (item.kind !== "event" ||
+        !day(item.date) ||
+        start === null ||
+        start >= 1440 ||
+        end - start >= 1440)
+    )
+      return false;
     ids.add(item.id);
   }
   return (

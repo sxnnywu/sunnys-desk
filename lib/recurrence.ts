@@ -1,4 +1,11 @@
-import { addDays, effectiveEnd, monday, TODAY, type Item } from "./planner.ts";
+import {
+  addDays,
+  continuesOvernight,
+  effectiveEnd,
+  monday,
+  TODAY,
+  type Item,
+} from "./planner.ts";
 import { withRoutines } from "./boundaries.ts";
 import type { DeskClock } from "./clock.ts";
 import { projectNeeds, type RoutineData } from "./flexible.ts";
@@ -266,6 +273,10 @@ export function materialize(
   const first = monday(date);
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   const added = missingOccurrences(items, series, days);
+  // Monday can start with the end of an unvisited Sunday's occurrence.
+  const overnight = series.filter((s) => continuesOvernight(s.template));
+  if (overnight.length)
+    added.push(...missingOccurrences(items, overnight, [addDays(first, -1)]));
   return added.length ? [...items, ...added] : items;
 }
 

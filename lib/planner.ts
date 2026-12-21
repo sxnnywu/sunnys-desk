@@ -33,6 +33,8 @@ export const categories: Category[] = [
 ];
 
 export type Item = {
+  // Display only. Edits on the arrival day belong to the original event.
+  continuationOf?: Item;
   // Display-only children, never separate calendar items.
   nesting?: NestedGroup;
   routineKey?: string;
@@ -52,7 +54,7 @@ export type Item = {
   date: string;
   title: string;
   start: number | null;
-  end: number | null;
+  end: number | null; // Minutes from date's midnight, possibly > 1440 for events.
   category: Category;
   kind: "task" | "event" | "routine" | "flex";
   completed?: string;
@@ -116,10 +118,38 @@ export function duration(min: number): string {
   return (min < 0 ? "-" : "") + parts.join(" ");
 }
 
+export function continuesOvernight(item: Item) {
+  return item.kind === "event" && item.start !== null && (item.end ?? 0) > 1440;
+}
+
+// Keep a single stored item. Only day views need a slice after midnight.
+export function continuation(item: Item): Item | undefined {
+  if (!continuesOvernight(item)) return;
+  return {
+    ...item,
+    date: addDays(item.date, 1),
+    start: 0,
+    end: item.end! - 1440,
+    continuationOf: item,
+  };
+}
+
+function itemsForDate(items: Item[], date: string) {
+  const day = items.filter((item) => item.date === date);
+  let previous: string | undefined;
+  for (const item of items) {
+    if (item.date >= date || !continuesOvernight(item)) continue;
+    previous ??= addDays(date, -1);
+    if (item.date === previous && !day.some((row) => row.id === item.id))
+      day.push(continuation(item)!);
+  }
+  return day;
+}
+
 export function dayItems(items: Item[], date: string): Item[] {
-  return items
-    .filter((item) => item.date === date)
-    .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
+  return itemsForDate(items, date).sort(
+    (a, b) => (a.start ?? Infinity) - (b.start ?? Infinity),
+  );
 }
 
 // Derive this from the whole day's schedule. Deletion saves any end that
@@ -145,7 +175,10 @@ export function effectiveEnd(item: Item, items: Item[]): number | null {
 export function timeRange(item: Item, items: Item[]) {
   if (item.start === null) return "Anytime";
   const end = effectiveEnd(item, items);
-  return time(item.start) + (end === null ? "" : " – " + time(end));
+  const range = time(item.start) + (end === null ? "" : " – " + time(end));
+  if (item.continuationOf)
+    return range + " · From " + label(item.continuationOf.date);
+  return range + (continuesOvernight(item) ? " (+1 day)" : "");
 }
 
 type Interval = { start: number; end: number };
@@ -158,12 +191,22 @@ function interval(item: Item, day: Item[]): Interval | null {
 
 export function conflicts(items: Item[], item: Item): Item[] {
   if (item.start === null) return [];
-  const others = items.filter(
-    (other) => other.date === item.date && other.id !== item.id,
+  const hits = dayConflicts(items, item);
+  const next = continuation(item);
+  if (next) {
+    for (const other of dayConflicts(items, next))
+      if (!hits.some((hit) => hit.id === other.id)) hits.push(other);
+  }
+  return hits;
+}
+
+function dayConflicts(items: Item[], item: Item): Item[] {
+  const others = itemsForDate(items, item.date).filter(
+    (other) => other.id !== item.id,
   );
   const target = interval(item, others);
   if (!target) {
-    const start = item.start;
+    const start = item.start!;
     return others.filter(
       (i) =>
         i.nesting &&

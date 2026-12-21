@@ -225,11 +225,14 @@ export function remoteBlock(event: GoogleEvent): Block | null {
     ignored(marker ? { ...event, transparency: "opaque" } : event)
   )
     return null;
+  // Linked blocks keep one identity across midnight. Measure the end on
+  // the start date's wall clock, even across a Toronto offset change.
   const until =
     start.today === end.today
       ? end.now
-      : addDays(start.today, 1) === end.today && end.now === 0
-        ? 1440
+      : addDays(start.today, 1) === end.today &&
+          (end.now === 0 || end.now < start.now)
+        ? 1440 + end.now
         : 0;
   if (marker)
     return until === start.now + 1

@@ -1,7 +1,7 @@
 "use client";
 
 import WhenField from "./WhenField";
-import { clockText as clock } from "../lib/picker";
+import { clockText as clock, endMinute } from "../lib/picker";
 import { useId, useState, useLayoutEffect, useRef } from "react";
 import {
   ChevronDown,
@@ -204,6 +204,11 @@ export default function EditItem({
       next.from = "";
       next.to = "";
     } else if (patch.start !== undefined) {
+      if (patch.end !== undefined && patch.end > 1440 && canChangeKind) {
+        next.kind = "event";
+        next.inbox = false;
+        next.weeklyCount = undefined;
+      }
       next.from = clock(patch.start);
       next.to = clock(patch.end ?? null);
     }
@@ -217,9 +222,10 @@ export default function EditItem({
       : null;
 
   const start = minutes(from);
-  // The end of this day is represented by midnight on the clock.
+  const allowOvernight = kind === "event";
+  const clockEnd = minutes(to);
   const end =
-    to === "00:00" && start !== null && start > 0 ? 1440 : minutes(to);
+    clockEnd === null ? null : endMinute(start, clockEnd, allowOvernight);
   const length = start !== null && end !== null ? end - start : 0;
   const automatic = start !== null && end === null;
   const flex = kind === "flex";
@@ -227,6 +233,15 @@ export default function EditItem({
   const linked = !!item.taskId;
   const canChangeKind =
     !item.routineKey && !linked && !fields.additional.length;
+  const switchToEvent = canChangeKind && (
+    <button
+      type="button"
+      className="ei-override"
+      onClick={() => changeKind("event")}
+    >
+      switch to a fixed event
+    </button>
+  );
   const canInbox =
     kind === "task" &&
     !item.routineKey &&
@@ -273,11 +288,21 @@ export default function EditItem({
     // Keep an explicit end when the end is entered first.
     if (next === null) return update({ from: "", to: "" });
     if (span <= 0) return update({ from: value });
-    update({ from: value, to: next + span > 1440 ? "" : clock(next + span) });
+    update({
+      from: value,
+      to: !allowOvernight && next + span > 1440 ? "" : clock(next + span),
+    });
   }
 
   const dateValid =
     /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
+  const nextDay = allowOvernight && end !== null && end >= 1440 && dateValid;
+  const nextDayHint = nextDay && (
+    <small id={endHint} role="status">
+      Ends next day · {label(addDays(date, 1))} at {time(end)} ·{" "}
+      {duration(length)}
+    </small>
+  );
   const problem =
     item.routineKey && (start === null || end === null)
       ? "Set both times or remove the block to plan this session later."
@@ -296,15 +321,27 @@ export default function EditItem({
               ? "Choose a date."
               : start === null && end !== null
                 ? "Add a start time or clear the end."
-                : end !== null && length <= 0
-                  ? "Choose an end after the start, up to midnight."
-                  : flex &&
-                      (!Number.isInteger(Number(reserved)) ||
-                        Number(reserved) <= 0 ||
-                        Number(reserved) > 1440)
-                    ? "Reserve between 1 and 1,440 minutes."
-                    : "";
+                : allowOvernight && end !== null && length === 0
+                  ? "Choose a different end time. Events must be under 24 hours."
+                  : end !== null && length <= 0
+                    ? "Choose an end after the start, up to midnight."
+                    : flex &&
+                        (!Number.isInteger(Number(reserved)) ||
+                          Number(reserved) <= 0 ||
+                          Number(reserved) > 1440)
+                      ? "Reserve between 1 and 1,440 minutes."
+                      : "";
   const items = dateValid ? itemsFor(date) : [];
+  function conflictItems(day: string, current = itemsFor(day)) {
+    if (end === null || end <= 1440) return current;
+    const following = addDays(day, 1);
+    // itemsFor can already contain the next day. Replace it to include
+    // that day's routine and recurrence projections once across week edges.
+    return [
+      ...current.filter((i) => i.date !== following),
+      ...itemsFor(following).filter((i) => i.date === following),
+    ];
+  }
   const others = linked
     ? items.filter((i) => i.id !== item.id && i.taskId === item.taskId)
     : [];
@@ -314,7 +351,8 @@ export default function EditItem({
   const scopeError = seriesProblem(series, draft, scope, items);
   const recurrenceError =
     scopeError || (appliesRule ? repeatProblem(rule, date) : "");
-  const overlaps = problem || inbox ? [] : conflicts(items, draft);
+  const schedule = !problem && !inbox ? conflictItems(date, items) : items;
+  const overlaps = problem || inbox ? [] : conflicts(schedule, draft);
   const sessionClashes = problem
     ? []
     : fields.additional.flatMap((row) =>
@@ -328,7 +366,7 @@ export default function EditItem({
         ),
       );
   const proposed = overlaps.length
-    ? [...items.filter((i) => i.id !== item.id), draft]
+    ? [...schedule.filter((i) => i.id !== item.id), draft]
     : [];
   const upcoming =
     !problem &&
@@ -344,7 +382,7 @@ export default function EditItem({
           series.find((s) => s.id === item.seriesId),
           item.occurrence,
         ).flatMap((day) =>
-          conflicts(itemsFor(day), { ...draft, date: day }).filter(
+          conflicts(conflictItems(day), { ...draft, date: day }).filter(
             (other) =>
               !item.seriesId ||
               other.seriesId !== item.seriesId ||
@@ -511,6 +549,7 @@ export default function EditItem({
               </button>
             </div>
           )}
+          {!details && !suggestion && nextDayHint}
         </>
       ) : (
         <label className="ei-title">
@@ -551,7 +590,7 @@ export default function EditItem({
               {flex
                 ? "Set aside minutes for this day. Pick a slot whenever you like."
                 : kind === "event"
-                  ? "Fixed events stay in place until you edit their date or time."
+                  ? "An end time earlier than the start means the next day."
                   : start === null
                     ? "Leave times blank for a to-do, or pick a slot to schedule it."
                     : "A time block you can check off. Its deadline is separate."}
@@ -640,13 +679,14 @@ export default function EditItem({
                       title="End"
                       value={to}
                       after={start}
+                      allowOvernight={allowOvernight}
                       anchor={date}
                       placeholder={
                         automatic && stop !== null
                           ? time(stop) + " · Auto"
                           : "Auto end"
                       }
-                      hint={automatic ? endHint : undefined}
+                      hint={automatic || nextDay ? endHint : undefined}
                       change={(to) => update({ to })}
                       clear={to ? "Auto end" : undefined}
                     />
@@ -656,7 +696,8 @@ export default function EditItem({
                       field="Start"
                       canGoEarlier={start >= 15}
                       canGoLater={
-                        start + 15 < 1440 && (end ?? start) + 15 <= 1440
+                        start + 15 < 1440 &&
+                        (allowOvernight || (end ?? start) + 15 <= 1440)
                       }
                       move={(delta) => changeStart(clock(start + delta))}
                     />
@@ -665,11 +706,16 @@ export default function EditItem({
                     <Adjust
                       field="End"
                       canGoEarlier={end - 15 > (start ?? -1)}
-                      canGoLater={end + 15 <= (start ? 1440 : 1439)}
+                      canGoLater={
+                        allowOvernight && start !== null
+                          ? length + 15 < 1440
+                          : end + 15 <= (start ? 1440 : 1439)
+                      }
                       move={(delta) => update({ to: clock(end + delta) })}
                     />
                   )}
                 </div>
+                {nextDayHint}
                 {automatic && (
                   <small id={endHint} role="status">
                     {stop === null
@@ -695,7 +741,7 @@ export default function EditItem({
                           key={n}
                           aria-pressed={length === n}
                           onClick={() => update({ to: clock(start + n) })}
-                          disabled={start + n > 1440}
+                          disabled={!allowOvernight && start + n > 1440}
                         >
                           {duration(n)}
                         </button>
@@ -1061,23 +1107,16 @@ export default function EditItem({
       {problem && (
         <p className="ei-notice" role="alert">
           {problem}
+          {length < 0 && switchToEvent && (
+            <> For an overnight plan, {switchToEvent}.</>
+          )}
         </p>
       )}
       {protectedConflict && (
         <p className="ei-notice" role="alert">
           {protectedConflict.title} is protected.{" "}
-          {canChangeKind ? (
-            <>
-              Choose another time or{" "}
-              <button
-                type="button"
-                className="ei-override"
-                onClick={() => changeKind("event")}
-              >
-                switch to a fixed event
-              </button>{" "}
-              to keep this time.
-            </>
+          {switchToEvent ? (
+            <>Choose another time or {switchToEvent} to keep this time.</>
           ) : (
             "Choose another time or add an activity inside it in Flexible routines."
           )}
@@ -1089,7 +1128,8 @@ export default function EditItem({
             <TriangleAlert size={15} /> Overlapping plans
           </strong>
           {overlaps.map((i) => (
-            <p key={i.id}>
+            <p key={i.date + i.id}>
+              {i.date !== date && label(i.date) + " · "}
               {i.title} · {timeRange(i, proposed)}
             </p>
           ))}
@@ -1103,7 +1143,7 @@ export default function EditItem({
             Overlaps on upcoming dates
           </strong>
           {upcoming.map((i) => (
-            <p key={i.id}>
+            <p key={i.date + i.id}>
               {label(i.date)} · {i.title} · {time(i.start!)}
             </p>
           ))}

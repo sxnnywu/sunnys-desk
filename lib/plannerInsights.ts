@@ -1,4 +1,4 @@
-import { effectiveEnd, type Item } from "./planner.ts";
+import { continuation, effectiveEnd, type Item } from "./planner.ts";
 import { nestedSegments } from "./nested.ts";
 
 type Allocation = { category: string; scheduled: number; inferred: number };
@@ -19,16 +19,21 @@ function roundMinutes(rows: Allocation[], source: Source, total: number) {
 // Items include the planner's materialized occurrences for the selected dates.
 export function plannerTime(items: Item[], first: string, last: string) {
   const days = new Map<string, Item[]>();
-  for (const item of items) {
+  function include(item: Item) {
     if (
       item.date < first ||
       item.date > last ||
       item.start === null ||
       (item.kind === "routine" && !item.nesting)
     )
-      continue;
+      return;
     if (!days.has(item.date)) days.set(item.date, []);
     days.get(item.date)!.push(item);
+  }
+  for (const item of items) {
+    include(item);
+    const next = continuation(item);
+    if (next) include(next);
   }
 
   const totals = { scheduled: 0, inferred: 0 };
@@ -73,7 +78,7 @@ export function plannerTime(items: Item[], first: string, last: string) {
       return {
         category: item.category,
         start: item.start!,
-        end,
+        end: Math.min(end, 1440),
         inferred: item.end === null,
       };
     });

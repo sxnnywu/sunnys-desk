@@ -148,6 +148,16 @@
     display: none;
   }
 }
+/* An overnight event often shares a narrow lane with sleep or wind-down. */
+@container event (height >= 4em) and (width < 6em) {
+  .timeline-canvas .calendar .block-event.event .block-time.overnight {
+    display: block;
+    white-space: normal;
+  }
+  .timeline-canvas .calendar .block-time.overnight span {
+    display: none;
+  }
+}
 .timeline-canvas > .tl:not(.tl-flow) {
   padding-top: clamp(12px, 1.65cqw, 26px);
 }

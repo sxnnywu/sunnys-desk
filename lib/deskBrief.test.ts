@@ -26,6 +26,22 @@ const source = (...items: Item[]): BriefData => ({
   boundaries: [],
 });
 
+test("moving other tasks on arrival day preserves the overnight event", () => {
+  const flight: Item = {
+    ...row,
+    id: "flight",
+    date: addDays(date, -1),
+    kind: "event",
+    start: 1380,
+    end: 1560,
+  };
+  const move = (start: number) =>
+    moveDay([flight, row], date, [{ id: row.id, start, end: start + 30 }]);
+  assert.equal(move(90), undefined);
+  assert.equal(move(120)?.[0], flight);
+  assert.deepEqual(briefDay(source(flight), flight.date, clock).current, []);
+});
+
 test("personal briefing counts planned weekly work and puts inbox deadlines first", () => {
   const desk: BriefData = {
     ...source({ ...row, targetId: "goal" }),

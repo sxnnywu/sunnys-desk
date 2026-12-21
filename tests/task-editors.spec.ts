@@ -212,15 +212,43 @@ test("Quick entry previews the exact time and saves fixed event changes directly
   await expect(form(page)).not.toContainText("Anytime");
 });
 
-test("Inline rejects invalid times and saves a valid fixed event edit through reload", async ({
+test("Quick entry keeps a Sunday flight editable from the next week", async ({
+  page,
+}) => {
+  await page.goto("/?demo=1&editor=quick&add=1");
+  await title(page).fill("Flight 23:00-02:00 @+6d");
+  await title(page).press("Enter");
+  await expect(form(page)).toContainText(
+    "Ends next day · Mon, Mar 8 at 2:00 AM · 3h",
+  );
+  await button(page, "Details").click();
+  await expect(button(page, "Fixed event")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(form(page).getByLabel("End", { exact: true })).toHaveValue(
+    "02:00",
+  );
+  await expect(form(page)).toContainText("Mon, Mar 8 · Sleep");
+  await button(page, "Save with overlap").click();
+  await expect(button(page, "Open Flight on Sun, Mar 7")).toBeVisible();
+  await button(page, "Next week").last().click();
+  await button(page, "Open Flight on Mon, Mar 8").click();
+  await expect(form(page)).toContainText("Sun, Mar 7");
+  await title(page).fill("Return flight");
+  await button(page, "Save with overlap").click();
+  await expect(button(page, "Open Return flight on Mon, Mar 8")).toBeVisible();
+});
+
+test("Inline rejects equal times and saves a valid fixed event edit through reload", async ({
   page,
 }) => {
   await split(page, "inline");
   await button(page, "Edit Oro call").click();
   const end = form(page).getByLabel("End", { exact: true });
-  await end.fill("16:45");
+  await end.fill("17:00");
   await expect(form(page).getByRole("alert")).toContainText(
-    "Choose an end after the start",
+    "Choose a different end time",
   );
   await expect(save(page, "Save changes")).toBeDisabled();
   await end.fill("17:45");

@@ -188,6 +188,14 @@
 .pf-times button:nth-child(4n + 1) {
   font-weight: 650;
 }
+.pf-times button:has(small) {
+  gap: 3px;
+  padding-inline: 1px;
+}
+.pf-times button small {
+  font-size: 0.75em;
+  font-weight: 550;
+}
 .pf-pop button:not(:disabled):hover {
   background: var(--soft);
   color: var(--ink);

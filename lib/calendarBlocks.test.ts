@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calendarBlocks, displayEnd } from "./calendarBlocks.ts";
-import { conflicts, type Item } from "./planner.ts";
+import {
+  addDays,
+  conflicts,
+  dayItems,
+  timeRange,
+  type Item,
+} from "./planner.ts";
+import { plannerWeek } from "./weeklyInsights.ts";
 
 function event(id: string, start: number, end: number | null = null): Item {
   return {
@@ -14,6 +21,40 @@ function event(id: string, start: number, end: number | null = null): Item {
     end,
   };
 }
+
+test("one Sunday flight occupies both days without leaking into the next week twice", () => {
+  const flight: Item = {
+    ...event("flight", 1380, 1560),
+    kind: "event",
+    date: "2027-01-31",
+  };
+  const monday = addDays(flight.date, 1);
+  const [departure] = calendarBlocks(dayItems([flight], flight.date), 0);
+  const [arrival] = calendarBlocks(dayItems([flight], monday), 0);
+  assert.equal(departure.item, flight);
+  assert.equal(departure.end, 1440);
+  assert.equal(arrival.item.continuationOf, flight);
+  assert.deepEqual([arrival.start, arrival.end], [0, 120]);
+  assert.equal(timeRange(flight, []), "11:00 PM – 2:00 AM (+1 day)");
+  assert.equal(plannerWeek([flight], flight.date).minutes, 60);
+  assert.equal(plannerWeek([flight], monday).minutes, 120);
+  assert.deepEqual(dayItems([{ ...flight, end: 1440 }], monday), []);
+  assert.deepEqual(dayItems([flight], addDays(monday, 1)), []);
+
+  const pickup = { ...event("pickup", 90, 135), date: monday };
+  const later = { ...event("later", 120, 135), date: monday };
+  const early = { ...event("early", 1360, 1390), date: flight.date };
+  const items = [flight, early, pickup, later];
+  assert.deepEqual(conflicts(items, flight), [early, pickup]);
+  assert.deepEqual(
+    conflicts(items, pickup)
+      .map((i) => i.id)
+      .sort(),
+    ["flight", "later"],
+  );
+  assert.deepEqual(conflicts([flight, arrival.item], flight), []);
+  assert.equal(plannerWeek([flight, pickup], monday).minutes, 135);
+});
 
 test("inferred spans fill the entire gap to the next start", () => {
   const day = [event("a", 547), event("b", 590), event("c", 660, 760)];

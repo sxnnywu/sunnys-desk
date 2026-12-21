@@ -13,6 +13,7 @@ import {
   hhmm,
   isPlannerDate,
   plannerId,
+  publicItemTimes,
   readDay,
 } from "../lib/plannerRead.ts";
 import type { Stored } from "./storage.ts";
@@ -54,8 +55,10 @@ function summarize(day: ReturnType<typeof getDay>) {
       conflictCount++;
       const fixed = a.kind === "event" || b.kind === "event";
       const protectedTime = a.kind === "routine" || b.kind === "routine";
+      const aStart = a.startDate && a.startDate < day.date ? "00:00" : a.start;
+      const bStart = b.startDate && b.startDate < day.date ? "00:00" : b.start;
       const pair = {
-        start: a.start > b.start ? a.start : b.start,
+        start: aStart > bStart ? aStart : bStart,
         titles: [briefTitle(a.title), briefTitle(b.title)],
         fixed,
         protected: protectedTime,
@@ -174,8 +177,7 @@ export function dayPlan(
       id: plannerId(item),
       title: briefTitle(item.title),
       kind: item.kind,
-      start: item.start === null ? null : hhmm(item.start),
-      end: end === null ? null : hhmm(end),
+      ...publicItemTimes(item, end),
     };
   };
   const changes = draft.moves.map(({ id, start, end }) => ({

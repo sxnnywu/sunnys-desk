@@ -41,7 +41,11 @@ export function weekRows(p: PlannerProps) {
   const first = monday(p.date);
   return Array.from({ length: 7 }, (_, i) => {
     const day = addDays(first, i);
-    return { day, items: filteredRows(p.items, day, "All items", true) };
+    // A weekly category list needs just one entry, even across midnight.
+    const items = filteredRows(p.items, day, "All items", true).filter(
+      (row) => !row.continuationOf || day === first,
+    );
+    return { day, items };
   });
 }
 

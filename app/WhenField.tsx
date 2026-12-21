@@ -22,6 +22,7 @@ type Props = {
   placeholder?: string;
   autoFocus?: boolean;
   after?: number | null;
+  allowOvernight?: boolean;
   clear?: string;
 };
 
@@ -128,6 +129,7 @@ export default function WhenField({
   placeholder,
   autoFocus,
   after,
+  allowOvernight,
   clear,
 }: Props) {
   const isDate = kind === "date";
@@ -343,6 +345,7 @@ export default function WhenField({
                 key={value}
                 value={value}
                 after={after}
+                allowOvernight={allowOvernight}
                 today={anchor === TODAY}
                 choose={choose}
               />

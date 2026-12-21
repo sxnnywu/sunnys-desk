@@ -109,7 +109,56 @@ test("time choices fit without scrolling and arrow keys cross noon", async ({
   await expect(field(page, "End")).toHaveValue("23:45");
 });
 
-test("keyboard users can reach midnight and adjustments keep the block within the day", async ({
+test("event end times cross midnight by keyboard and keep their duration when moved", async ({
+  page,
+}) => {
+  await page.goto(demo);
+  const form = page.locator("form.ei");
+  const end = field(page, "End");
+  await field(page, "Title").fill("Flight");
+  await field(page, "Start").fill("23:00");
+  await form.getByRole("button", { name: "Fixed event", exact: true }).click();
+  await end.click();
+  await choice(page, "Evening").click();
+  await expect(choice(page, "11:00 PM")).toBeDisabled();
+  await choice(page, "11:45 PM").press("ArrowRight");
+  await expect(choice(page, "12:00 AM")).toBeFocused();
+  await expect(choice(page, "2:00 AM")).toHaveAccessibleDescription("Next day");
+  await choice(page, "2:00 AM").click();
+  await expect(end).toHaveValue("02:00");
+  await expect(end).toHaveAccessibleDescription(
+    "Ends next day · Tue, Mar 2 at 2:00 AM · 3h",
+  );
+  await form.getByRole("button", { name: "Start 15 minutes later" }).click();
+  await expect(end).toHaveValue("02:15");
+  await field(page, "Start").fill("20:00");
+  await expect(end).toHaveValue("23:00");
+  await expect(form).not.toContainText("Ends next day");
+  await field(page, "Start").fill("23:00");
+  await expect(end).toHaveValue("02:00");
+});
+
+test("typing an early end only rolls over for fixed events", async ({
+  page,
+}) => {
+  await page.goto(demo);
+  const form = page.locator("form.ei");
+  await field(page, "Title").fill("Flight");
+  await field(page, "Start").fill("11pm");
+  await field(page, "End").fill("2am");
+  await expect(form.getByRole("alert")).toContainText(
+    "Choose an end after the start",
+  );
+  await expect(add(page)).toBeDisabled();
+  await form.getByRole("button", { name: "switch to a fixed event" }).click();
+  await expect(form).toContainText(
+    "Ends next day · Tue, Mar 2 at 2:00 AM · 3h",
+  );
+  await form.getByRole("button", { name: "End 15 minutes earlier" }).click();
+  await expect(field(page, "End")).toHaveValue("01:45");
+});
+
+test("keyboard users can reach midnight and adjustments keep tasks within the day", async ({
   page,
 }) => {
   await page.goto(demo);
