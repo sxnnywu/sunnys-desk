@@ -1,0 +1,19 @@
+README.md
+  s_1ca5bca6081975::t_1c8baf095ae924 43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fd966acc8b0f7831622139ea2db57fc551f97ff8",
+  "prompts": {},
+  "sessions": {
+    "s_1ca5bca6081975": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a296b7-f831-70d1-9123-eb482de0dff3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Sunny Wu <163035570+sxnnywu@users.noreply.github.com>"
+    }
+  }
+}
