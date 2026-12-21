@@ -112,6 +112,18 @@ async function mutate(name: Store, change: Mutation) {
 // Grants live outside desk snapshots so restoring a backup cannot restore access.
 export const readDesk = () => readStore("desk");
 
+// Outgoing links can be assigned or removed after the planner save. Keep
+// Google's incoming events (including their source identity) in the comparison.
+function scheduleRows(items: Item[]) {
+  return JSON.stringify(
+    items.map((item) =>
+      item.google?.source === "published"
+        ? { ...item, google: undefined }
+        : item,
+    ),
+  );
+}
+
 // A new version invalidates proposals on the affected days. Keep independent
 // requests reviewable after a style change, a log entry or a different day's
 // edit. Approval still recomputes the exact diff against the current document.
@@ -134,7 +146,7 @@ function carryForward(previous: Stored, next: Stored) {
   const sameRules = dependencies(before) === dependencies(after);
   const sameItems =
     sameRules &&
-    JSON.stringify(before.data.items) === JSON.stringify(after.data.items);
+    scheduleRows(before.data.items) === scheduleRows(after.data.items);
   const requests = next.history.requests.map((entry) => {
     if (
       entry.status !== "pending" ||
@@ -146,7 +158,7 @@ function carryForward(previous: Stored, next: Stored) {
       entry.changes.flatMap((c) => [c.date, c.toDate ?? c.date]),
     );
     const affected = (doc: Desk) =>
-      JSON.stringify(
+      scheduleRows(
         doc.data.items.filter(
           (item) =>
             dates.has(item.date) ||

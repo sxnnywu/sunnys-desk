@@ -70,8 +70,30 @@
 .desk-restore p {
   margin-bottom: 10px;
 }
-.desk-inbox {
+.desk-inbox,
+.desk-brief {
   position: relative;
+}
+.desk-brief i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  top: 3px;
+  right: 3px;
+  background: color-mix(in srgb, var(--accent) 85%, var(--ink));
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+@container desk (width < 410px) {
+  .topbar:has(.desk-inbox) .wordmark span,
+  .desk[data-theme="retro"] .topbar:has(.desk-brief) .wordmark span {
+    display: none;
+  }
+}
+@container desk (width < 365px) {
+  .topbar:has(.desk-brief) .wordmark span {
+    display: none;
+  }
 }
 .desk-inbox span {
   position: absolute;
@@ -88,10 +110,5 @@
 @media (prefers-reduced-motion: no-preference) {
   .desk-inbox span {
     animation: desk-reveal var(--motion-enter) var(--motion-ease);
-  }
-}
-@container desk (width < 365px) {
-  .topbar:has(.desk-inbox) .wordmark span {
-    display: none;
   }
 }

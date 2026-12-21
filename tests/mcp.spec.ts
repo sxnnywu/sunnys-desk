@@ -13,6 +13,7 @@ import {
 import { join } from "node:path";
 import type { ChangeMode, Proposal } from "../lib/changeTypes";
 import type { getDay } from "../lib/plannerRead";
+import type { dayPlan, weekBrief } from "../server/planningTools";
 import { emptyExtras } from "../lib/extrasData";
 import {
   extraPermissions,
@@ -282,10 +283,12 @@ test("two independently approved clients read the same planner and can be revoke
         "get_day",
         "get_schedule_change",
         "get_time_summary",
+        "get_week_brief",
         "log_meal",
         "log_transaction",
         "propose_schedule_change",
         "save_learning_item",
+        "suggest_day_plan",
         "update_learning_item",
       ]);
       for (const tool of tools) {
@@ -354,6 +357,39 @@ test("two independently approved clients read the same planner and can be revoke
         ],
       });
       expect(JSON.stringify(gaps)).not.toMatch(/PRIVATE_|Plan |Example/);
+      const brief = await client.callTool({
+        name: "get_week_brief",
+        arguments: { date },
+      });
+      const week = brief.structuredContent as ReturnType<typeof weekBrief>;
+      expect(week.days).toHaveLength(7);
+      expect(week).toMatchObject({
+        first: "2099-02-23",
+        last: date,
+        timeZone: "America/Toronto",
+        version: (result.structuredContent as { version: string }).version,
+      });
+      expect(week.days.at(-1)).toMatchObject({
+        date,
+        openMinutes: 210,
+        reservedMinutes: 45,
+        unclaimedMinutes: 165,
+        largestGap: { start: "18:00", end: "19:00", minutes: 60 },
+      });
+      const focus = await client.callTool({
+        name: "suggest_day_plan",
+        arguments: { date, intent: "focus", minutes: 60 },
+      });
+      expect(focus.structuredContent).toMatchObject({
+        version: week.version,
+        status: "preview",
+        changes: [],
+        unclaimedMinutes: 165,
+        focus: { start: expect.any(String), end: expect.any(String) },
+      });
+      expect(JSON.stringify([brief, focus])).not.toMatch(
+        /PRIVATE_|synthetic-storage-check|notion\.so/,
+      );
     }
     for (const name of ["get_transactions", "create_task", "get_day"])
       expect(
@@ -404,6 +440,9 @@ test("two independently approved clients read the same planner and can be revoke
     };
     await revoke("Atlas");
     await expect(day(first)).rejects.toMatchObject({ code: 401 });
+    await expect(
+      first.callTool({ name: "get_week_brief", arguments: { date } }),
+    ).rejects.toMatchObject({ code: 401 });
     expect((await day(second)).structuredContent).toMatchObject({ date });
     await revoke("Birch");
   } finally {
@@ -468,7 +507,10 @@ test("two agents share approvals and direct edits while only the owner can decid
   const { api, inbox, owner, call, day, status, propose, apply, revoke } =
     operations(page, headers);
 
-  await desk.save(sample(20));
+  // Keep the same 165 minutes unclaimed with 20 minutes of reading reserved.
+  const document = sample(20);
+  document.data.items.find((i) => i.id === "prep")!.end = 1345;
+  await desk.save(document);
   try {
     const first = await connect(page, origin, "Maple", 43103, "propose");
     clients.push(first);
@@ -476,15 +518,38 @@ test("two agents share approvals and direct edits while only the owner can decid
     clients.push(second);
     const { items, version, unclaimedMinutes } = await day(first);
     expect(version).toBeTruthy();
+    expect(unclaimedMinutes).toBe(165);
     const flex = items.find((i) => i.kind === "flex")!;
     const task = items.find((i) => i.title === "Plan 480")!;
-    const request = {
+    const suggestions = (await call(first, "suggest_day_plan", { date }))
+      .structuredContent as ReturnType<typeof dayPlan>;
+    expect(suggestions).toMatchObject({
+      status: "preview",
+      intent: "plan",
       version,
+      reservedMinutes: 20,
+      unclaimedMinutes,
+      changes: [{ action: "edit", date, id: flex.id }],
+    });
+    const { start, end } = suggestions.changes[0];
+    expect(
+      Date.parse(date + "T" + end + "Z") - Date.parse(date + "T" + start + "Z"),
+    ).toBe(20 * 60000);
+    expect(
+      (await call(second, "suggest_day_plan", { date })).structuredContent,
+    ).toMatchObject({
+      version,
+      unclaimedMinutes,
+      changes: suggestions.changes,
+    });
+    expect(
+      (await (await api.get(inbox, { headers })).json()).proposals,
+    ).toHaveLength(0);
+    const request = {
+      version: suggestions.version,
       requestId: randomUUID(),
       summary: "Fit in 20 minutes of reading",
-      changes: [
-        { action: "edit", date, id: flex.id, start: "18:00", end: "18:20" },
-      ],
+      changes: suggestions.changes,
     };
     // Malformed fields and attempts to decide a request through MCP never persist.
     for (const changes of [
@@ -511,7 +576,7 @@ test("two agents share approvals and direct edits while only the owner can decid
       preview: expect.arrayContaining([
         expect.objectContaining({
           before: expect.objectContaining({ start: null }),
-          after: expect.objectContaining({ start: "18:00", end: "18:20" }),
+          after: expect.objectContaining({ start, end }),
         }),
       ]),
     });
@@ -545,11 +610,12 @@ test("two agents share approvals and direct edits while only the owner can decid
     ).toHaveLength(1);
     const exported = await (await api.get("/api/desk", { headers })).json();
     expect(JSON.stringify(exported)).not.toContain(request.summary);
-    expect(exported.document).toEqual(sample(20));
+    expect(exported.document).toEqual(document);
 
     const review = new URL(receipt.reviewUrl);
     expect(review.origin).toBe(origin);
     expect(review.searchParams.get("proposals")).toBe("1");
+    expect(review.searchParams.get("proposal")).toBe(receipt.id);
     await page.goto(review.href);
     const response = page.waitForResponse(
       (r) => r.url() === origin + inbox && r.request().method() === "POST",
@@ -569,7 +635,7 @@ test("two agents share approvals and direct edits while only the owner can decid
       reservedMinutes: 0,
       unclaimedMinutes,
       items: expect.arrayContaining([
-        expect.objectContaining({ id: flex.id, start: "18:00", end: "18:20" }),
+        expect.objectContaining({ id: flex.id, start, end }),
       ]),
     });
 
@@ -684,6 +750,156 @@ test("two agents share approvals and direct edits while only the owner can decid
     await Promise.allSettled(clients.map((client) => client.close()));
     await desk.restore();
     await revoke("Maple", "Cedar");
+  }
+});
+
+test("weekly and delay previews use only planner data and distinguish protected conflicts from open time", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = new URL(baseURL!).origin;
+  const desk = await isolatedDesk(page, origin);
+  const { call, day, api, inbox, revoke } = operations(page, desk.headers);
+  const saturday = "2099-02-28";
+  const document = sample();
+  const task = {
+    category: "General",
+    kind: "task",
+    date: saturday,
+    start: 540,
+    end: 570,
+  };
+  await desk.save({
+    ...document,
+    data: {
+      ...document.data,
+      weekly: [
+        {
+          id: "PRIVATE_GOAL",
+          title: "PRIVATE_TARGET",
+          category: "General",
+          count: 3,
+          since: saturday,
+        },
+      ],
+      inbox: [
+        {
+          id: "PRIVATE_ID_1",
+          title: "PRIVATE_BACKLOG",
+          category: "General",
+          kind: "task",
+        },
+        {
+          id: "PRIVATE_ID_2",
+          title: "Send notes",
+          category: "General",
+          kind: "task",
+          due: saturday,
+        },
+      ],
+      items: [
+        ...document.data.items,
+        {
+          ...task,
+          id: "PRIVATE_GOOGLE",
+          kind: "event",
+          title: "PRIVATE_MEETING",
+          start: 450,
+          end: 490,
+          google: {
+            source: "import",
+            eventId: "PRIVATE_EVENT",
+            calendarId: "PRIVATE_CALENDAR",
+          },
+        },
+        {
+          ...task,
+          id: "PRIVATE_TASK",
+          title: "Prepare outline",
+          due: saturday,
+          shelfId: "PRIVATE_SHELF",
+        },
+        {
+          ...task,
+          id: "PRIVATE_OPEN",
+          title: "Open start",
+          start: 1200,
+          end: null,
+        },
+      ],
+    },
+  });
+  const client = await connect(page, origin, "Linden", 43110);
+  try {
+    const before = await day(client, saturday);
+    const taskId = before.items.find((i) => i.title === "Prepare outline")!.id;
+    const brief = (await call(client, "get_week_brief", { date: saturday }))
+      .structuredContent as ReturnType<typeof weekBrief>;
+    const summary = brief.days.find((i) => i.date === saturday)!;
+    expect(summary).toMatchObject({
+      uncertain: true,
+      deadlineCount: 2,
+      conflictCount: 1,
+      conflicts: [
+        {
+          fixed: true,
+          protected: true,
+          titles: expect.arrayContaining(["Busy"]),
+        },
+      ],
+      deadlines: expect.arrayContaining([
+        expect.objectContaining({ title: "Send notes", workDate: null }),
+      ]),
+    });
+    expect(summary.priorityTasks[0]).toMatchObject({
+      id: taskId,
+      title: "Prepare outline",
+    });
+    const draft = (
+      await call(client, "suggest_day_plan", {
+        date: saturday,
+        intent: "late",
+        minutes: 30,
+      })
+    ).structuredContent;
+    expect(draft).toMatchObject({
+      version: before.version,
+      uncertain: true,
+      status: "preview",
+      fixed: expect.arrayContaining([
+        expect.objectContaining({ title: "Busy", kind: "event" }),
+      ]),
+      changes: [
+        {
+          action: "edit",
+          date: saturday,
+          id: taskId,
+          start: "09:30",
+          end: "10:00",
+        },
+      ],
+    });
+    for (const args of [
+      { date: saturday, minutes: 0 },
+      { date: saturday, minutes: 1441 },
+      { date: "2099-02-29" },
+      { intent: "apply" },
+      { date: saturday, includeLogs: true },
+    ])
+      expect((await call(client, "suggest_day_plan", args)).isError).toBe(true);
+    expect(
+      (await call(client, "get_week_brief", { date, includeGoals: true }))
+        .isError,
+    ).toBe(true);
+    expect((await day(client, saturday)).version).toBe(before.version);
+    expect(
+      (await (await api.get(inbox, { headers: desk.headers })).json())
+        .proposals,
+    ).toHaveLength(0);
+  } finally {
+    await client.close();
+    await desk.restore();
+    await revoke("Linden");
   }
 });
 

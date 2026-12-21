@@ -50,6 +50,16 @@ Desk publishes timed blocks from today onward, including automatic ends and the 
 
 Vercel builds each push to `main` on GitHub and publishes successful builds to production. Check the Vercel status on the GitHub commit to follow a deployment. Routine updates use the existing private store and need no data import.
 
+## Desk assistant
+
+Choose the sparkle in the header, press **A**, or [open the local assistant](http://127.0.0.1:3217/?demo=1&assistant=1). A small dot flags an upcoming overlap, a flexible reservation or a deadline that still needs a plan. The assistant shows the time left today and the longest gap separately. **Week** compares all seven days.
+
+- **Plan my day** makes room for deadlines, flexible intentions and unfinished work. Adjust the estimate for tasks without a duration. Remove unwanted moves with their checkboxes.
+- **Running late** looks for a later slot without moving appointments, routines or repeats. Check **Staying put** for details.
+- **Focus time** finds one continuous opening. Review a new block or attach it to an inbox task or weekly goal. Leave the window open if you prefer.
+
+These previews run locally. Only **Apply** saves the checked moves. **Undo** restores them together. The connected AI assistants use the same scheduling logic through [MCP](docs/mcp.md). **Ask ChatGPT, Dot or Codex** copies a prompt you can paste into your preferred assistant. The prompt includes the requested date and duration, without event titles.
+
 ## Connect an assistant to the planner
 
 Open **Desk settings → Connections** to grant read-only planner access, allow suggestions or enable direct edits to individual tasks. Use **Schedule changes** to review before-and-after details, approve or dismiss proposals and undo the last applied change. Fixed events, conflicts, repeated items, deletions and group changes always need review.
@@ -136,11 +146,11 @@ Press **?** to view shortcuts and access undo and redo for up to 50 changes sinc
 - Choose Thursday on the week, change a row, and see the calendar update. **G** jumps to a date.
 - Open the unclaimed time summary. Place reading at 4:30 PM and check the 2h 45m total. Release it and try wind-down instead. Set Thursday’s wake time to 8 AM to see a conflict with the dentist.
 - Try changing the end time of a scheduled task. Open **Insights** to see how this changes the time allocated to its category.
-- **Try agent demo** previews a 30-minute shift to the evening demo preparation task. Dinner and the call stay fixed. Accept or dismiss the suggestion. Use **Undo** in the notification to revert an accepted change.
+- **Try agent demo** previews a 30-minute delay on the sample day. Dinner and the call stay fixed. Accept or dismiss the suggestion. Use **Undo** in the notification to revert an accepted change.
 
 ## Scope and checks
 
-The agent demo is separate from the live review inbox. Planner repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
+The sample and hosted desks use the same suggestion rules. The hosted desk also has an agent review inbox. Planner repeats are generated when a week is opened. Checklists marked for catch-up also fill in earlier dates, including weeks you have not visited.
 
 | Command | What it checks |
 | --- | --- |

@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies } from "next/headers.js";
 import { randomUUID } from "node:crypto";
 
 const sessionName = "__Host-desk";
@@ -81,7 +81,11 @@ export async function signIn(credential: string) {
   const jar = await cookies();
   const nonce = jar.get(challengeName)?.value;
   // Expiring a __Host- cookie also requires Secure and Path=/.
-  jar.set(challengeName, "", { ...cookieOptions, sameSite: "strict", maxAge: 0 });
+  jar.set(challengeName, "", {
+    ...cookieOptions,
+    sameSite: "strict",
+    maxAge: 0,
+  });
   if (!nonce || !credential || credential.length > 8192) return false;
   const { OAuth2Client } = await import("google-auth-library");
   const audience = process.env.GOOGLE_CLIENT_ID!;

@@ -9,6 +9,7 @@ const actions = [
   ["Cancel edit or drag", "Esc"],
   ["Jump to date", "G"],
   ["Quick log", "L"],
+  ["Desk assistant", "A"],
   ["Today in Split", "T"],
   ["Previous or next day", "← / →"],
   ["Previous or next row", "↑ / ↓"],

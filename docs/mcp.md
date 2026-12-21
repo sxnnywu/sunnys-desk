@@ -2,9 +2,15 @@
 
 Ask “What’s left today?”, “Suggest a new time for reading before my call” or “Add a task to buy stamps on Friday.” The server uses the same week, exceptions, automatic ends, protected routines and flexible reservations as the planner.
 
+## Planning with an assistant
+
+Use **Desk assistant** (sparkle icon or **A**) to try the same suggestions locally. In a connected client, ask “I’m running 30 minutes late. Show what could move, keep my appointments fixed and send me a proposal.” The client can call `suggest_day_plan` to draft the moves. To send them for review it uses `propose_schedule_change` with the returned version, the complete set of changes and a new request ID. An empty draft needs no write.
+
+For a weekly check-in, ask “Which day has the most uninterrupted time and what’s due?” A weekly brief summarizes seven calendar days starting Monday. It flags uncertain durations and leaves private weekly goals, the shelf, undated inbox items without deadlines and logs out of the response. Shelf search still uses its separate permission. The assistant can also find a continuous focus window without adding a calendar block.
+
 ## Review and apply changes
 
-1. Ask an assistant to **suggest** a change. Open the review link or the **Schedule changes** inbox in the planner. Compare dates, times, categories, deadlines, completion and any affected automatic ends.
+1. Ask an assistant to **suggest** a change. Open the review link to see that exact proposal or open **Schedule changes** in the planner and choose a request. Compare dates, times, categories, deadlines, completion and any affected automatic ends.
 2. **Approve** saves the whole proposal together. **Dismiss** leaves the planner alone. If the schedule on an affected day changes, ask for a fresh suggestion. Other days can still have pending proposals.
 3. In **History**, check which connection made a change. **Undo** restores the latest applied change while the schedule is still current. This works for approvals and direct edits.
 
@@ -74,6 +80,8 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
+| `get_week_brief` | `{"date":"2027-03-01"}` | Weekly capacity, largest reliable gaps, deadlines, conflicts and up to three priority tasks per day |
+| `suggest_day_plan` | `{"intent":"late","minutes":30}` | Read-only preview with reasons, fixed blocks, skipped items and proposed moves. Use `plan` for daily scheduling or `focus` for one opening |
 | `get_day` | `{"date":"2027-03-01"}` | Planned items with stable opaque IDs, automatic ends, current and next items, conflicts, availability and outstanding deadlines, including inbox tasks with no work date |
 | `find_open_windows` | `{"minMinutes":60}` | Only time windows of at least an hour, plus totals for the full day without item names |
 | `propose_schedule_change` | `{"version":"<version>","requestId":"plan-001","changes":[{"action":"edit","date":"2027-03-01","id":"<item id>","start":"14:00"}]}` | A pending preview with a review link |
@@ -118,4 +126,4 @@ In the second terminal, set `DESK_LOCAL_DIR` to the path printed above, then run
 DESK_STORAGE_TESTS=1 DESK_MCP_TESTS=1 DESK_URL=http://127.0.0.1:3238 npm run e2e -- tests/mcp.spec.ts --workers=1
 ```
 
-The tests use two independent SDK clients and synthetic data. They cover matching 165 unclaimed minutes, placing a reservation without counting it twice, direct edits, approvals, dismissal, retries, conflicting saves, undo, scope enforcement, token rotation, revocation and excluded private fields. Run `tests/proposal-ui.spec.ts` for mobile review and sync checks. For live client verification, check tool discovery separately in each client and use a fictional desk for edit tests.
+The tests use two independent SDK clients and synthetic data. They cover matching 165 unclaimed minutes, placing a reservation without counting it twice, direct edits, approvals, dismissal, retries, conflicting saves, undo, scope enforcement, token rotation, revocation and excluded private fields. Run `tests/assistant.spec.ts` and `tests/proposal-ui.spec.ts` for mobile previews, exact proposal links and sync checks. `tests/mcp-calendar.spec.ts` covers undo after a Google publication and staleness after a real edit. For live client verification, check tool discovery separately in each client and use a fictional desk for edit tests.

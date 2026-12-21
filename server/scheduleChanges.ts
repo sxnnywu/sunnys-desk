@@ -163,7 +163,10 @@ function receipt(record: Stored, grant: Grant, requestId: string) {
     ...project(record, entry),
     requestId,
     version: record.version,
-    reviewUrl: new URL("/?live=1&proposals=1", grant.resource).href,
+    reviewUrl: new URL(
+      "/?live=1&proposals=1&proposal=" + encodeURIComponent(entry.id),
+      grant.resource,
+    ).href,
   };
 }
 
@@ -256,7 +259,19 @@ export async function decideChange(
           "A more recent edit prevents undoing this change.",
         );
       const doc = record.document as Planner;
-      const items = revert(doc.data.items, undo.items);
+      // Undo the plan, keeping any link assigned, replaced or removed since
+      // that edit. A removed addition leaves its calendar link for review.
+      const current = new Map(doc.data.items.map((item) => [item.id, item]));
+      const items = revert(doc.data.items, undo.items).map((item) => {
+        const live = current.get(item.id);
+        if (!live || live === item) return item;
+        if (
+          live.google?.source === "published" ||
+          item.google?.source === "published"
+        )
+          return { ...item, google: live.google };
+        return item;
+      });
       const series = revert(doc.data.series, undo.series);
       const restored = new Set(undo.items.restore.map(([, i]) => i.id));
       return saveEntry(

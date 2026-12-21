@@ -1,0 +1,368 @@
+dialog:has(.da) {
+  width: min(528px, calc(100% - 22px));
+}
+dialog:has(.da) .modal-title {
+  margin-bottom: 10px;
+}
+.da {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.48;
+  container: assist / inline-size;
+}
+.da fieldset {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+}
+.da :is(strong, b, h3) {
+  font-weight: 630;
+}
+.da :is(small, p, summary) {
+  color: var(--muted);
+  font-size: 13px;
+}
+.da small {
+  display: block;
+}
+.da-navigation,
+.da-overview,
+.da-duration,
+.da-buttons,
+.da-held button,
+.da-ideas button,
+.da-inbox,
+.da-week button,
+.da-deadline {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.da-navigation {
+  gap: 5px;
+}
+.da-navigation .ib {
+  height: 29px;
+  width: 29px;
+  color: var(--muted);
+}
+.da-navigation .ib:disabled {
+  opacity: 0.32;
+}
+.da-navigation .ib:first-child {
+  margin-left: -6px;
+}
+.da-navigation > div {
+  flex: 1;
+}
+.da-navigation strong {
+  font-size: 14px;
+  text-align: center;
+}
+.da-link,
+.da-held button,
+.da-ask summary {
+  font-weight: 540;
+  font-size: 13px;
+  padding: 6px;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.da-link:hover,
+.da-held button:hover,
+.da-ask summary:hover {
+  color: var(--ink);
+  background: var(--bg);
+}
+.da-overview,
+.da-found {
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--soft) 70%, var(--paper));
+  padding: 15px;
+  gap: 14px;
+}
+.da-sun {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--paper) 78%, var(--accent));
+  border-radius: 50%;
+}
+.da-overview strong,
+.da-found b {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.da-overview p,
+.da-found p {
+  color: var(--ink);
+  margin-top: 3px;
+}
+.da-found label {
+  margin-top: 10px;
+}
+.da-found label select {
+  max-width: 71%;
+}
+.da-found button {
+  margin-top: 12px;
+}
+.da-deadline {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  margin-top: -2px;
+  font-size: 13px;
+}
+.da-deadline:hover {
+  text-decoration: underline;
+}
+.da-modes {
+  background: var(--bg);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 4px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.da-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 35px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 560;
+}
+.da-modes button:hover {
+  color: var(--ink);
+}
+.da-modes [aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: 0 1px 4px #20162f18;
+  background: var(--paper);
+}
+.da-duration {
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.da-duration select {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 5px 7px;
+  border-radius: 8px;
+  margin: 0;
+  min-height: 32px;
+}
+.da-plan,
+.da-week {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.da-moves label {
+  display: flex;
+  gap: 13px;
+  align-items: flex-start;
+  cursor: pointer;
+  padding: 12px 3px;
+  border-top: 1px solid var(--line);
+}
+.da-moves label:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.da-moves input {
+  accent-color: color-mix(in srgb, var(--edge, var(--accent)) 75%, var(--ink));
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 3px 0 0;
+  border-radius: 5px;
+}
+.da-moves input + div {
+  transition: opacity 0.15s ease;
+}
+.da-moves input:not(:checked) + div {
+  opacity: 0.5;
+}
+.da-moves label p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  margin: 3px 0;
+}
+.da-moves label p b {
+  font-weight: 590;
+  color: var(--ink);
+}
+.da-moves small {
+  font-size: 12px;
+}
+.da-held button {
+  margin-left: -4px;
+}
+.da-held button[aria-expanded="true"] svg:last-child {
+  transform: rotate(90deg);
+}
+.da-held svg {
+  transition: transform 0.16s;
+}
+.da-held li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 2px;
+  font-size: 13px;
+}
+.da-held li small {
+  max-width: 60%;
+  text-align: right;
+}
+.da-buttons {
+  justify-content: flex-end;
+}
+.da-buttons button {
+  min-height: 35px;
+}
+.da p[role="alert"] {
+  color: var(--alert, #af564a);
+}
+.da-week button,
+.da-ideas button,
+.da-inbox {
+  text-align: left;
+  width: 100%;
+  padding: 9px 4px;
+  border-radius: 8px;
+}
+.da-week button:disabled {
+  opacity: 0.45;
+}
+.da-week button > span {
+  width: 56px;
+  font-weight: 540;
+}
+.da-week button > div,
+.da-ideas span {
+  flex: 1;
+}
+.da-week {
+  gap: 2px;
+}
+.da-week button:not(:disabled):hover,
+.da-ideas button:hover,
+.da-inbox:hover {
+  background: var(--bg);
+}
+.da-ideas {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.da-ideas h3 {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--muted);
+}
+.da-ask {
+  padding-top: 9px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.da-ask summary {
+  cursor: pointer;
+}
+.da-ask blockquote {
+  font-size: 13px;
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 9px;
+  margin: 10px 0;
+}
+.da-ask p {
+  margin-top: 5px;
+}
+.da-inbox {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0;
+}
+.da-inbox:first-child {
+  background: var(--soft);
+  color: var(--ink);
+  padding: 10px;
+}
+.da-inbox svg:last-child {
+  margin-left: auto;
+}
+@container assist (width < 405px) {
+  .da-modes svg {
+    display: none;
+  }
+  .da-modes button {
+    font-size: 12px;
+    min-height: 39px;
+    line-height: 1.2;
+  }
+  .da-navigation {
+    gap: 2px;
+  }
+  .da-overview {
+    padding: 12px;
+    gap: 10px;
+  }
+  .da-sun {
+    width: 32px;
+    height: 32px;
+  }
+  .da-overview strong {
+    font-size: 16px;
+  }
+  .da-overview small {
+    font-size: 12px;
+  }
+  .da-navigation strong {
+    font-size: 13px;
+  }
+  .da-duration select {
+    font-size: 16px;
+  }
+  .da-link {
+    padding: 4px;
+  }
+  .da-moves label {
+    gap: 9px;
+    padding-inline: 0;
+  }
+  .da-moves label p {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .da-plan,
+  .da-week,
+  .da-overview,
+  .da-held ul,
+  .da-ask[open] blockquote {
+    animation: da-arrive 0.19s ease-out both;
+  }
+  @keyframes da-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}

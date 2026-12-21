@@ -332,7 +332,29 @@ export function useDeskSync<T>(
     if (changed) channel.current?.postMessage(base);
     if (base !== version.current) await refresh();
   }
-  return { status, pendingCount, isCurrent, syncInbox };
+  // A device or assistant may have edited the desk while a preview was
+  // open. Verify its base before applying. PUT still checks for a later race.
+  async function verifyPreview() {
+    if (!connection) return true;
+    const base = version.current;
+    if (!base || !isCurrent(base)) return false;
+    try {
+      const res = await fetch("/api/desk", {
+        cache: "no-store",
+        headers: { ...deskHeaders, "x-current-version": base },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) return false;
+      const remote = await res.json();
+      return (
+        isCurrent(base) &&
+        (remote.unchanged === true || remote.version === base)
+      );
+    } catch {
+      return false;
+    }
+  }
+  return { status, pendingCount, isCurrent, syncInbox, verifyPreview };
 }
 
 export function downloadDesk(value: unknown) {

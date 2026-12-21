@@ -47,6 +47,23 @@
   background: var(--paper);
   box-shadow: 0 1px 3px #20182316;
 }
+.sc-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+}
+.sc-picker select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--button-radius);
+  font-size: 13px;
+  padding: 7px 10px;
+}
 .sc-source {
   flex-wrap: wrap;
 }
@@ -69,8 +86,25 @@
   gap: 7px;
 }
 .sc-diff > small,
+.sc-heading,
 .sc-snapshot:only-of-type {
   grid-column: 1/-1;
+}
+.sc-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+}
+.sc-heading .sc-shift {
+  color: var(--ink);
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sc-diff + .sc-diff {
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
 }
 .sc-snapshot {
   border-radius: var(--button-radius);
@@ -90,6 +124,9 @@
 .sc-snapshot strong {
   margin: 3px 0;
   font-size: 14px;
+}
+.sc-time {
+  font-weight: 550;
 }
 .sc-snapshot small:last-child {
   margin-top: 5px;
@@ -118,6 +155,10 @@
 .sc-warning li + li {
   margin-top: 5px;
 }
+.sc-warning {
+  list-style: disc;
+  padding-inline-start: 27px;
+}
 .sc-actions {
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -136,8 +177,22 @@
   margin-top: 7px;
 }
 @container inbox (width < 375px) {
+  .sc-picker select {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .sc-picker .ib {
+    width: 38px;
+    height: 40px;
+  }
   .sc-diff {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-heading strong {
+    width: 100%;
+  }
+  .sc-snapshot {
+    padding-block: 8px;
   }
   .sc-actions .btn {
     flex: 1;

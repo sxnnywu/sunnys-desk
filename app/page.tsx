@@ -9,7 +9,6 @@ import {
   Settings2,
   Palette,
   Plus,
-  ArrowRight,
   Check,
   Smartphone,
   Laptop,
@@ -27,7 +26,6 @@ import {
   X,
   Brush,
   Monitor,
-  LockKeyhole,
   CalendarClock,
   Plug,
   Inbox,
@@ -37,7 +35,6 @@ import {
   categories as standardCategories,
   TODAY,
   NOW,
-  dayItems,
   addDays,
   label,
   monday,
@@ -139,6 +136,9 @@ const Designs = dynamic(() => import("./Designs"), { loading: SectionLoading });
 const Connections = dynamic(() => import("./Connections"), {
   loading: SectionLoading,
 });
+const DeskAssistant = dynamic(() => import("./DeskAssistant"), {
+  loading: SectionLoading,
+});
 const Proposals = dynamic(() => import("./Proposals"), {
   loading: SectionLoading,
 });
@@ -170,6 +170,7 @@ type Panel =
   | PlannerPanel
   | "connections"
   | "proposals"
+  | "brief"
   | "search"
   | "gcal"
   | "googleEvent";
@@ -189,7 +190,8 @@ const titles: Record<Panel, string> = {
   routines: "Daily routines",
   log: "Quick log",
   earlier: "Earlier tasks",
-  assistant: "Agent preview",
+  assistant: "Desk assistant",
+  brief: "Desk assistant",
   settings: "Desk settings",
   connections: "Connections",
   proposals: "Schedule changes",
@@ -199,6 +201,7 @@ const titles: Record<Panel, string> = {
 type Popup = {
   name: Panel;
   request?: string;
+  proposalId?: string;
   item?: Item;
   date: string;
   focusTime?: boolean;
@@ -263,7 +266,9 @@ function Header({
   date,
   focus,
   pendingCount,
+  attention,
 }: {
+  attention?: string;
   pendingCount?: number;
   theme: ThemeId;
   date: string;
@@ -339,6 +344,16 @@ function Header({
           </div>
         )}
         <div className="global-actions">
+          <button
+            className="ib desk-brief"
+            aria-label="Desk assistant"
+            title={attention || "Desk assistant · A"}
+            aria-description={attention}
+            onClick={() => open("brief")}
+          >
+            <Sparkles size={17} />
+            {attention && <i aria-hidden="true" />}
+          </button>
           {pendingCount !== undefined && (
             <button
               className="ib desk-inbox"
@@ -529,6 +544,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     pendingCount,
     isCurrent,
     syncInbox,
+    verifyPreview,
   } = useDeskSync(
     connection,
     current,
@@ -573,12 +589,18 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         setReady(true);
         return;
       }
+      if (params.get("assistant") === "1") {
+        show({ name: "brief", date: TODAY });
+        setReady(true);
+        return;
+      }
       if (
         live &&
         (params.get("proposals") === "1" || params.get("connections") === "1")
       ) {
         show({
           name: params.get("proposals") === "1" ? "proposals" : "connections",
+          proposalId: params.get("proposal")?.slice(0, 100) || undefined,
           date: TODAY,
         });
         setReady(true);
@@ -918,6 +940,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       }
       if (e.key === "?") open("shortcuts");
       if (e.key === "n") open("new");
+      if (e.key === "a") open("brief");
       if (e.key === "l") open("log");
       if (e.key === "g") open("jump");
       if (e.key === "Escape" && expanded) setWeek(false);
@@ -1118,6 +1141,30 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     setData((prev) => ({ ...prev, items: updated, calendar }));
     notify({ text: message });
   }
+  const attention = useMemo(() => {
+    if (!live) return;
+    const today = clock.today;
+    const day = items.filter((i) => i.date === today);
+    const next = day.filter((i) => !i.completed && i.kind !== "routine");
+    if (activeInbox.some((t) => t.due && t.due <= today))
+      return "A deadline in your task inbox needs a plan";
+    if (next.some((i) => i.start === null && i.due && i.due <= today))
+      return "An unscheduled task is due";
+    if (
+      next.some(
+        (i) =>
+          i.start !== null && i.start >= clock.now && conflicts(day, i).length,
+      )
+    )
+      return "Upcoming plans overlap";
+    if (next.some((i) => i.kind === "flex" && i.start === null && i.minutes))
+      return "Find a time for your flexible plans";
+  }, [items, clock, activeInbox, live]);
+  const [seenHint, markHint] = useState("");
+  const hintKey = clock.today + " " + attention;
+  useEffect(() => {
+    if (popup?.name === "brief") markHint(hintKey);
+  }, [popup?.name, hintKey]);
   function render(theme: Look, preview = false) {
     return (
       <div
@@ -1126,6 +1173,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       >
         <Header
           pendingCount={live && !preview ? pendingCount : undefined}
+          attention={!preview && seenHint !== hintKey ? attention : undefined}
           theme={theme.theme}
           page={preview ? "Planner" : page}
           navigate={navigate}
@@ -1555,12 +1603,46 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                     ))}
                 </>
               )}
-              {pnl === "assistant" && <Proposal {...param} close={close} />}
+              {(pnl === "brief" || pnl === "assistant") && (
+                <DeskAssistant
+                  data={data}
+                  shelf={shelf}
+                  clock={clock}
+                  live={live}
+                  initialDate={
+                    pnl === "assistant" ||
+                    page !== "Planner" ||
+                    param.date < clock.today
+                      ? clock.today
+                      : param.date
+                  }
+                  initialIntent={pnl === "assistant" ? "late" : "plan"}
+                  pendingCount={pendingCount}
+                  syncing={sync !== "saved"}
+                  verify={verifyPreview}
+                  applyChanges={(rows, d) => {
+                    commitPlan({ items: rows }, "Applied plan", d);
+                    setDate(d);
+                    setFilter("All items");
+                    setCategory("");
+                    if (page !== "Planner") navigate("Planner");
+                  }}
+                  openPlan={(item, existing) =>
+                    showPlanner(
+                      { ...item, category: item.category || baseCategory },
+                      existing,
+                    )
+                  }
+                  inbox={() => open("proposals")}
+                  close={close}
+                />
+              )}
               {pnl === "connections" && live && (
                 <Connections request={popup.request} />
               )}
               {pnl === "proposals" && live && (
                 <Proposals
+                  focusId={popup.proposalId}
                   status={sync}
                   isCurrent={isCurrent}
                   syncInbox={syncInbox}
@@ -1653,21 +1735,19 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                       ["log", NotebookTabs, "Quick log · L"],
                       ["jump", CalendarClock, "Jump to date · G"],
                       ["earlier", History, "Earlier tasks"],
-                      ["assistant", Sparkles, "Try agent demo"],
+                      ["brief", Sparkles, "Desk assistant · A"],
                     ] as const
-                  )
-                    .filter(([action]) => !live || action !== "assistant")
-                    .map(([action, Icon, title]) => (
-                      <button
-                        key={action}
-                        className="choice"
-                        onClick={() => open(action)}
-                      >
-                        <Icon size={18} />
-                        {title}
-                        <ChevronRight size={15} />
-                      </button>
-                    ))}
+                  ).map(([action, Icon, title]) => (
+                    <button
+                      key={action}
+                      className="choice"
+                      onClick={() => open(action)}
+                    >
+                      <Icon size={18} />
+                      {title}
+                      <ChevronRight size={15} />
+                    </button>
+                  ))}
                   {pausedItems(data.series).length > 0 && (
                     <button className="choice" onClick={() => open("repeats")}>
                       <Repeat2 size={18} />
@@ -1766,83 +1846,5 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         </Presence>
       </div>
     </CategoriesProvider>
-  );
-}
-function Proposal({
-  items,
-  apply,
-  close,
-}: {
-  items: Item[];
-  close: () => void;
-  apply: (items: Item[], text: string) => void;
-}) {
-  const today = dayItems(items, TODAY);
-  const demo = today.find(
-    (i) =>
-      i.id === "demo" &&
-      i.start !== null &&
-      i.end !== null &&
-      !i.completed &&
-      i.kind === "task",
-  );
-  const proposed = demo
-    ? { ...demo, start: demo.start! + 30, end: demo.end! + 30 }
-    : null;
-  const blocked =
-    proposed && (proposed.end > 1440 || conflicts(items, proposed).length > 0);
-  return (
-    <div className="proposal">
-      <span className="note">Simulated MCP request · Monday, March 1</span>
-      <h3>“I’m running 30 minutes late.”</h3>
-      {demo && proposed && !blocked ? (
-        <>
-          <p>Move the evening task back by 30 minutes.</p>
-          <article>
-            <b>{demo.title}</b>
-            <div>
-              {time(demo.start!)} <ArrowRight size={15} />{" "}
-              <strong>{time(proposed.start)}</strong> – {time(proposed.end)}
-            </div>
-          </article>
-          <b className="flex items-center gap-2">
-            <LockKeyhole size={15} /> Staying fixed
-          </b>
-          {today
-            .filter(
-              (i) => i.kind === "event" && i.start !== null && i.start >= NOW,
-            )
-            .map((i) => (
-              <div className="fixed-plan" key={i.id}>
-                <span>{i.title}</span>
-                {time(i.start!)}
-              </div>
-            ))}
-        </>
-      ) : (
-        <p>
-          No safe change to suggest. The evening task was moved, completed, or
-          removed, or another block is in the way.
-        </p>
-      )}
-      <div className="flex justify-end gap-2 mt-6">
-        <button className="btn" onClick={close}>
-          Dismiss
-        </button>
-        {proposed && !blocked && (
-          <button
-            className="btn primary"
-            onClick={() =>
-              apply(
-                items.map((i) => (i.id === proposed.id ? proposed : i)),
-                "Applied agent suggestion",
-              )
-            }
-          >
-            Accept change
-          </button>
-        )}
-      </div>
-    </div>
   );
 }
