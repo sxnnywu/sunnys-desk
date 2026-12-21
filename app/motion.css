@@ -112,7 +112,7 @@
   .desk-problem, .toast span, .st-menu h3, .tc-editor,
   .rp-dates, .rp-row, .rp-days, .rp-preview, .rp-actions,
   .ei-pair, .ei-notice, .ei-durations, .ei-gaps, .ei-summary,
-  .ei-source details[open] p, .qt-guide, .tt-section, .tt-clash, .tt-note,
+  .ei-source[open] p, .qt-guide, .tt-section, .tt-clash, .tt-note,
   .desk-restore, .cu-slots, .cu-dialog [role="status"], .cu-dialog [role="alert"] {
     animation: desk-reveal 150ms var(--motion-ease);
   }

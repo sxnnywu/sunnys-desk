@@ -5,7 +5,6 @@ import { clockText as clock } from "../lib/picker";
 import { useId, useState, useLayoutEffect, useRef } from "react";
 import {
   ChevronDown,
-  ArrowUpRight,
   CircleCheck,
   Clock3,
   LockKeyhole,
@@ -118,30 +117,6 @@ function fieldsFor(item: Item, series: Series[]) {
 
 function when(item: Item, items: Item[]) {
   return label(item.date) + " · " + timeRange(item, items);
-}
-
-function SourceDetails({ source }: { source: NonNullable<Item["source"]> }) {
-  const url = /^https:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|site|com)\//i.test(
-    source.url,
-  )
-    ? source.url
-    : null;
-  if (!url && !source.notes) return null;
-  return (
-    <div className="ei-source">
-      {url && (
-        <a href={url} target="_blank" rel="noopener noreferrer">
-          Open in Notion <ArrowUpRight size={14} aria-hidden />
-        </a>
-      )}
-      {source.notes && (
-        <details>
-          <summary>Notes from Notion</summary>
-          <p>{source.notes}</p>
-        </details>
-      )}
-    </div>
-  );
 }
 
 export default function EditItem({
@@ -969,7 +944,12 @@ export default function EditItem({
           )}
         </>
       )}
-      {item.source && <SourceDetails source={item.source} />}
+      {item.source?.notes && (
+        <details className="ei-source">
+          <summary>Notes from Notion</summary>
+          <p>{item.source.notes}</p>
+        </details>
+      )}
       {item.kind === "task" &&
         kind !== "task" &&
         (item.completed || item.due) && (

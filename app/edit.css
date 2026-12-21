@@ -60,24 +60,15 @@
   pointer-events: none;
 }
 .ei .ei-source {
-  display: grid;
-  gap: 6px;
   font-size: 12px;
   color: var(--muted);
   min-width: 0;
 }
-.ei-source a,
 .ei-source summary {
   cursor: pointer;
   width: fit-content;
   font-weight: 550;
 }
-.ei-source a {
-  display: inline-flex;
-  gap: 3px;
-  align-items: center;
-}
-.ei-source a:hover,
 .ei-source summary:hover {
   color: var(--ink);
 }

@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
   await expect(cue(page)).toBeVisible();
 });
 
-test("start-only rows keep editable status, original link and read-only notes", async ({
+test("imported rows keep editable status and notes without a Notion link", async ({
   page,
 }) => {
   await expect(cue(page)).toHaveAttribute(
@@ -62,9 +62,8 @@ test("start-only rows keep editable status, original link and read-only notes", 
     "in-progress",
   );
   await form.getByLabel("Status", { exact: true }).selectOption("not-started");
-  await expect(
-    form.getByRole("link", { name: "Open in Notion" }),
-  ).toHaveAttribute("href", source.url);
+  await expect(form.getByRole("link", { name: /notion/i })).toHaveCount(0);
+  await expect(form.locator(`a[href="${source.url}"]`)).toHaveCount(0);
   await form.getByText("Notes from Notion").click();
   await expect(form.getByText("First line Second line")).toBeVisible();
   await form.getByLabel("Start", { exact: true }).clear();
@@ -76,6 +75,15 @@ test("start-only rows keep editable status, original link and read-only notes", 
     "title",
     "Carousel cue · 6:07 PM – 7:00 PM",
   );
+  expect(
+    await page.evaluate(
+      (key) =>
+        JSON.parse(localStorage.getItem(key)!).data.items.find(
+          (i: { id: string }) => i.id === "fixture-1",
+        ).source.url,
+      key,
+    ),
+  ).toBe(source.url);
   await expect(cue(page)).not.toHaveClass(/conflict/);
   await expect(row).not.toContainText("In progress");
   await row.click();
