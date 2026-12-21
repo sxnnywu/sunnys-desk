@@ -67,13 +67,25 @@
   font-size: 13px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .planner-time-data {
-    animation: planner-time-in 150ms ease-out;
+  .planner-time-total strong,
+  .planner-time-head p,
+  .planner-time-data > p {
+    animation: planner-time-in 150ms var(--motion-ease, ease-out);
+  }
+  .planner-time-bar {
+    animation: planner-time-bar-in 210ms var(--motion-ease, ease-out);
+    transform-origin: left;
   }
   @keyframes planner-time-in {
     from {
       opacity: 0.45;
       transform: translateY(2px);
+    }
+  }
+  @keyframes planner-time-bar-in {
+    from {
+      opacity: 0.35;
+      transform: scaleX(0.9);
     }
   }
 }

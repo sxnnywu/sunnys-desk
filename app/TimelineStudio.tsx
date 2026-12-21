@@ -22,6 +22,7 @@ import TimelineSplit from "./TimelineSplit";
 import SplitTools, { ToolPicker } from "./SplitTools";
 import { shades, type Look, type TimelineMode } from "./themes";
 import { Calendar, type PlannerProps } from "./Planner";
+import { changeView } from "./motion";
 
 export type TimelineOptions = {
   look: Look;
@@ -46,14 +47,16 @@ export default function TimelineStudio({
   const week = p.weekTab || p.expanded;
   const styleToggle = useRef<HTMLButtonElement>(null);
   const close = () => {
-    setStyling(false);
+    changeView("planner", () => setStyling(false));
     styleToggle.current?.focus({ preventScroll: true });
   };
   const select = (next: TimelineMode) => {
     if (next === mode) return;
-    p.onSelect("");
-    applyLook({ ...look, mode: next });
-    window.scrollTo({ top: 0 });
+    changeView("planner", () => {
+      p.onSelect("");
+      applyLook({ ...look, mode: next });
+      window.scrollTo({ top: 0 });
+    });
   };
   return (
     <div
@@ -112,7 +115,7 @@ export default function TimelineStudio({
             aria-label="Style"
             title="Timeline style"
             aria-expanded={styling}
-            onClick={() => setStyling(!styling)}
+            onClick={() => changeView("planner", () => setStyling(!styling))}
           >
             <Paintbrush size={16} />
           </button>
@@ -278,8 +281,18 @@ function StylePanel({
     };
   }, []);
   const [section, setSection] = useState<(typeof sections)[number]>("Looks");
-  const edit = (changes: Partial<Settings>) =>
+  function edit(changes: Partial<Settings>) {
+    // Commit the preset before another control (like hour height) can edit it.
     applyLook({ ...look, ...changes });
+    if (
+      ("type" in changes || "body" in changes || "spacing" in changes) &&
+      matchMedia("(prefers-reduced-motion: no-preference)").matches
+    )
+      panel.current?.nextElementSibling?.animate(
+        { opacity: [0.6, 1] },
+        { duration: 160, easing: "ease-out" },
+      );
+  }
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape" && !document.querySelector("dialog[open]"))

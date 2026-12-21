@@ -47,7 +47,7 @@ test("calendar edits survive gallery, compare, mixing, and reload", async ({
     "data-type",
     "DM Serif",
   );
-  await expect(page.locator(".day-list")).toContainText("New idea");
+  await expect(page.locator(".workspace .day-list")).toContainText("New idea");
   await page.reload();
   await expect(button(page, "Open New idea on Thu, Mar 4")).toHaveCount(1);
   expect(errors).toEqual([]);

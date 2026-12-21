@@ -13,6 +13,7 @@ import {
 } from "../lib/planner";
 import { isExpired } from "../lib/recurrence";
 import type { PlannerProps } from "./Planner";
+import { Presence } from "./Presence";
 import "./catchUp.css";
 
 const latest = "2100-12-31";
@@ -51,32 +52,41 @@ export default function CatchUp({ p }: { p: PlannerProps }) {
         <ChevronRight size={14} />
         Earlier tasks <span>{earlier.length}</span>
       </button>
-      <ul hidden={!expanded} id={list}>
-        {expanded &&
-          earlier.map((item) => (
-            <li key={item.id} data-cat={item.category}>
-              <button
-                className="tl-check"
-                role="checkbox"
-                aria-checked={false}
-                aria-label={"Complete earlier " + item.title}
-                onClick={() => p.toggle(item)}
-              >
-                <span />
-              </button>
-              <div className="cu-info">
-                {item.title}
-                <small>
-                  {item.date === TODAY ? "Today" : dayLabel(item.date)}
-                  {item.start !== null && " · " + time(item.start)}
-                  {item.inProgress && " · In progress"}
-                  {item.due && " · Due " + dayLabel(item.due)}
-                </small>
+      <div id={list}>
+        <Presence>
+          {expanded && (
+            <div className="tl-earlier">
+              <div>
+                <ul>
+                  {earlier.map((item) => (
+                    <li key={item.id} data-cat={item.category}>
+                      <button
+                        className="tl-check"
+                        role="checkbox"
+                        aria-checked={false}
+                        aria-label={"Complete earlier " + item.title}
+                        onClick={() => p.toggle(item)}
+                      >
+                        <span />
+                      </button>
+                      <div className="cu-info">
+                        {item.title}
+                        <small>
+                          {item.date === TODAY ? "Today" : dayLabel(item.date)}
+                          {item.start !== null && " · " + time(item.start)}
+                          {item.inProgress && " · In progress"}
+                          {item.due && " · Due " + dayLabel(item.due)}
+                        </small>
+                      </div>
+                      <Replan p={p} item={item} />
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <Replan p={p} item={item} />
-            </li>
-          ))}
-      </ul>
+            </div>
+          )}
+        </Presence>
+      </div>
     </section>
   );
 }
@@ -98,7 +108,9 @@ export function Replan({ p, item }: ReplanProps) {
         <CalendarClock size={16} />
         <span>Replan</span>
       </button>
-      {open && <MoveDialog p={p} item={item} close={() => setOpen(false)} />}
+      <Presence>
+        {open && <MoveDialog p={p} item={item} close={() => setOpen(false)} />}
+      </Presence>
     </>
   );
 }

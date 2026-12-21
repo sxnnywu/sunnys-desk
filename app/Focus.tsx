@@ -251,7 +251,7 @@ export default function Focus({ p }: { p: PlannerProps }) {
           </button>
         </div>
       </div>
-      <section className="fd-now">
+      <section className="fd-now" key={date}>
         {today && (
           <Dial
             minutes={minutes}
@@ -343,7 +343,7 @@ export default function Focus({ p }: { p: PlannerProps }) {
           )}
         </div>
         {next.length ? (
-          <ul className="fd-queue">{next.map(row)}</ul>
+          <ul key={date} className="fd-queue">{next.map(row)}</ul>
         ) : (
           <button className="fd-empty" onClick={create}>
             <Plus size={16} />

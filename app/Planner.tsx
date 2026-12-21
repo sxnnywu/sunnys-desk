@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -55,6 +56,7 @@ import dynamic from "next/dynamic";
 import CalendarGestures from "./CalendarGestures";
 import { calendarBlocks } from "../lib/calendarBlocks";
 import type { ThemeId, TaskEditor } from "./themes";
+import "./calendarMotion.css";
 
 const Artwork = dynamic(() => import("./Artwork"));
 
@@ -104,8 +106,6 @@ type Props = View & {
   move: (item: Item) => void;
   add: (date: string, title: string) => void;
 };
-const thisWeek = (date: string) =>
-  Array.from({ length: 7 }, (_, i) => addDays(monday(date), i));
 export type PlannerProps = Props;
 export const isNow = (item: Item) =>
   item.date === TODAY &&
@@ -542,7 +542,11 @@ function blockTime(start: number, end: number | null) {
 }
 
 export function Calendar({ p }: { p: Props }) {
-  const week = thisWeek(p.date);
+  const weekStart = monday(p.date);
+  const week = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
+    [weekStart],
+  );
   const currentWeek = week.includes(TODAY);
   const full = p.expanded;
   const scrollArea = useRef<HTMLDivElement>(null);
@@ -631,18 +635,81 @@ export function Calendar({ p }: { p: Props }) {
     const top = header.getBoundingClientRect().bottom;
     const bottom = area.getBoundingClientRect().bottom;
     if (rect.top < top || rect.bottom > bottom) {
-      area.scrollTop +=
-        rect.top - top - Math.max(0, (bottom - top - rect.height) / 2);
+      area.scrollBy({
+        top: rect.top - top - Math.max(0, (bottom - top - rect.height) / 2),
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+      // Direct manipulation takes over immediately if the reveal is in flight.
+      const stop = () =>
+        area.scrollTo({ top: area.scrollTop, behavior: "instant" });
+      area.addEventListener("pointerdown", stop, { once: true });
+      return () => area.removeEventListener("pointerdown", stop);
     }
   }, [editingId]);
-  const days = week.map((date) =>
-    dayItems(p.items, date).filter(
-      (i) =>
-        i.start !== null &&
-        (i.end === null ? i.start >= first * 60 : i.end > first * 60),
-    ),
+  // Hover and pointer movement only change the highlight, never the layout.
+  const blocks = useMemo(
+    () =>
+      week.map((date) => {
+        const day = dayItems(p.items, date).filter(
+          (i) =>
+            i.start !== null &&
+            (i.end === null ? i.start >= first * 60 : i.end > first * 60),
+        );
+        return calendarBlocks(day, first * 60).map((block) => ({
+          ...block,
+          warning:
+            block.item.end !== null && conflicts(day, block.item).length > 0,
+        }));
+      }),
+    [week, p.items, first],
   );
-  const blocks = days.map((day) => calendarBlocks(day, first * 60));
+  const previous = useRef({ weekStart, blocks });
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = { weekStart, blocks };
+    const area = scrollArea.current;
+    if (
+      !area ||
+      p.preview ||
+      before.blocks === blocks ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    if (before.weekStart !== weekStart) {
+      // Treat the week as one surface and keep its scroll position and focus.
+      const fade = area.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+        duration: 155,
+        easing: "ease-out",
+      });
+      return () => fade.cancel();
+    }
+    // A drop, edit or undo settles in the final slot. Never animate coordinates
+    // or sizes since they also determine the next drag's hit region.
+    const last = new Map(before.blocks.flat().map((b) => [b.item.id, b]));
+    for (const { item, start, end } of blocks.flat()) {
+      const old = last.get(item.id);
+      if (
+        item.kind === "routine" ||
+        (old &&
+          item.date === old.item.date &&
+          start === old.start &&
+          end === old.end)
+      )
+        continue;
+      const block = area.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(item.id)}"]`,
+      );
+      block?.animate(
+        [{ opacity: 0.45, boxShadow: "0 0 0 2px var(--edge)" }, {}],
+        {
+          duration: 180,
+          easing: "ease-out",
+        },
+      );
+    }
+  }, [weekStart, blocks, p.preview]);
   return (
     <section className={"paper week-pane" + (full ? " expanded" : "")}>
       {(p.theme !== "calendar" || full) && (
@@ -696,7 +763,7 @@ export function Calendar({ p }: { p: Props }) {
                 onClick={() => {
                   p.focusDay(date);
                   if (full) p.expand();
-                  else p.tab(false);
+                  else if (p.weekTab) p.tab(false);
                 }}
                 className={
                   (date === TODAY ? "is-today " : "") +
@@ -741,14 +808,15 @@ export function Calendar({ p }: { p: Props }) {
                   p.open("new", { date, minute });
                 }}
               >
-                {blocks[n].map(({ item, start, end, width, left }) => {
+                {blocks[n].map(({ item, start, end, width, left, warning }) => {
                   const point = item.end === null;
                   const position = ((start - first * 60) / (hours * 60)) * 100;
                   const movable = item.kind === "task" || item.kind === "flex";
-                  const warning = !point && conflicts(days[n], item).length > 0;
                   return (
                     <button
                       key={item.id}
+                      data-block-id={item.id}
+                      data-completed={!!item.completed || undefined}
                       data-cat={item.category}
                       title={
                         item.title +

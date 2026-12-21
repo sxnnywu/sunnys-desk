@@ -13,6 +13,7 @@ import {
 import { addDays, monday, label } from "../lib/planner";
 import { filteredRows, type PlannerProps } from "./Planner";
 import { useCategories, NewCategory } from "./TaskCategories";
+import { Presence } from "./Presence";
 import "./splitTools.css";
 
 const editors = [
@@ -121,17 +122,19 @@ export function ToolPicker({
         <Icon size={16} />
         {showLabel && <span>{name}</span>}
       </button>
-      {open && (
-        <div
-          className="st-menu"
-          id={id}
-          role="group"
-          aria-label={groupLabel}
-          data-compact={compact}
-        >
-          {children(close)}
-        </div>
-      )}
+      <Presence>
+        {open && (
+          <div
+            className="st-menu"
+            id={id}
+            role="group"
+            aria-label={groupLabel}
+            data-compact={compact}
+          >
+            {children(close)}
+          </div>
+        )}
+      </Presence>
     </div>
   );
 }

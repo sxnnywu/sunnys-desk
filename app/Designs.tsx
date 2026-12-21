@@ -51,6 +51,7 @@ function Sample({
     >
       <div
         style={{ transform: "scale(" + scale + ")", width }}
+        key={[phone, look.theme, look.palette, look.spacing].join("-")}
         className="sample-content"
         {...attrs(look)}
       >

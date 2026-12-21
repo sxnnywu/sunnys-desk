@@ -62,6 +62,8 @@ import {
 } from "../lib/recurrence";
 import { browseRows, focusRow, ShortcutGuide } from "./PlannerKeys";
 import { Modal, Mark, IconBtn, SectionLoading } from "./ui";
+import { Presence } from "./Presence";
+import { changeView } from "./motion";
 import {
   attrs,
   getTheme,
@@ -697,11 +699,13 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
           themes[
             (themes.length + index + (e.key === "]" ? 1 : -1)) % themes.length
           ];
-        applyLook(remembered(prefs, next.id));
-        setChangedStyle(next.name);
-        tab(false);
-        setExpanded(false);
-        window.scrollTo(0, 0);
+        changeView("page", () => {
+          applyLook(remembered(prefs, next.id));
+          setChangedStyle(next.name);
+          tab(false);
+          setExpanded(false);
+          window.scrollTo(0, 0);
+        });
         return;
       }
       if (split && !weekTab && !expanded) {
@@ -712,7 +716,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       if (e.key === "n") open("new");
       if (e.key === "l") open("log");
       if (e.key === "g") open("jump");
-      if (e.key === "Escape" && expanded) setExpanded(false);
+      if (e.key === "Escape" && expanded) setWeek(false);
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
@@ -739,9 +743,19 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       );
   }
   function navigate(p: Page) {
-    notify(null);
-    setPage(p);
-    window.scrollTo(0, 0);
+    const select = () => {
+      notify(null);
+      setPage(p);
+      window.scrollTo(0, 0);
+    };
+    if (p === page || popup) select();
+    else changeView("page", select);
+  }
+  function setWeek(visible: boolean, full = false) {
+    changeView("planner", () => {
+      setExpanded(visible && full);
+      tab(visible);
+    });
   }
   function switchDevice() {
     const el = document.querySelector<HTMLElement>(".workspace .day-list");
@@ -749,6 +763,13 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     setPhone((v) => !v);
     setExpanded(false);
     tab(false);
+    if (matchMedia("(prefers-reduced-motion: no-preference)").matches)
+      document
+        .querySelector(".workspace")
+        ?.animate(
+          { opacity: [0.55, 1], scale: [0.99, 1] },
+          { duration: 190, easing: "ease-out" },
+        );
     requestAnimationFrame(() => {
       if (el) el.scrollTop = lastScroll.current;
     });
@@ -854,14 +875,8 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               focusDay={focusDay}
               onSelect={onSelect}
               toggle={toggle}
-              expand={() => {
-                setExpanded(!expanded);
-                tab(!expanded);
-              }}
-              tab={(v) => {
-                if (!v) setExpanded(false);
-                tab(v);
-              }}
+              expand={() => setWeek(!expanded, true)}
+              tab={(v) => setWeek(v)}
               move={move}
               add={(date, title) =>
                 change(
@@ -937,341 +952,353 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         )}
         {render(look)}
         {live && <ConnectionBar status={sync} doc={current} />}
-        {popup && !inline && (
-          <Modal
-            variant={variant}
-            title={variant === "quick" ? "Quick entry" : titles[popup.name]}
-            close={close}
-            wide={pnl === "gallery"}
-          >
-            {pnl === "gallery" && (
-              <Designs
-                render={(look) => render(look, true)}
-                look={look}
-                phone={phone}
-                resolve={(theme) => remembered(prefs, theme)}
-                favorites={favorites}
-                star={(id) =>
-                  setPrefs({
-                    ...prefs,
-                    favorites: favorites.includes(id)
-                      ? favorites.filter((x) => x !== id)
-                      : [...favorites.slice(-1), id],
-                  })
-                }
-                apply={(look, nextPhone) => {
-                  applyLook(look);
-                  if (phone !== nextPhone) switchDevice();
-                  tab(false);
-                  setExpanded(false);
-                  navigate("Planner");
-                  close();
-                }}
-              />
-            )}
-            {pnl === "available" && (
-              <Available
-                {...param}
-                edit={(item) => open("edit", { item, date: item.date })}
-              />
-            )}
-            {pnl === "routines" && (
-              <Routines
-                date={param.date}
-                items={items}
-                rules={data.boundaries}
-                itemsFor={itemsFor}
-                save={(rule) =>
-                  commitPlan(
-                    applyBoundary(items, data.boundaries, rule),
-                    rule.weekdays
-                      ? "Updated repeating routines"
-                      : "Routines updated for " + label(rule.date),
-                  )
-                }
-              />
-            )}
-            {pnl === "shortcuts" && (
-              <ShortcutGuide
-                back={past.current.at(-1)?.text}
-                forward={future.current.at(-1)?.text}
-                undo={() => stepHistory()}
-                redo={() => stepHistory(true)}
-              />
-            )}
-            {pnl === "repeats" && (
-              <>
-                <p className="note">
-                  Resume from today. Dates missed during the pause stay clear.
-                </p>
-                {pausedItems(data.series).map((item) => (
-                  <button
-                    className="choice"
-                    key={item.seriesId}
-                    onClick={() => repeatAction(item, "resume")}
-                  >
-                    <Repeat2 size={16} />
-                    <span>{item.title}</span>Resume
-                  </button>
-                ))}
-              </>
-            )}
-            {pnl === "log" && (
-              <QuickLog
-                live={live}
-                extras={extras}
-                saveExtras={setExtras}
-                log={upsertLog}
-                onMoneyAdded={(message) => {
-                  close();
-                  notify({ text: message });
-                }}
-              />
-            )}
-            {itemEditor}
-            {pnl === "filter" &&
-              (["All items", "Remaining", "Tasks", "Events"] as Filter[]).map(
-                (f) => (
-                  <button
-                    key={f}
-                    className="choice"
-                    onClick={() => {
-                      setFilter(f);
-                      close();
-                    }}
-                  >
-                    {f}
-                    {f === filter && <Check size={17} />}
-                  </button>
-                ),
-              )}
-            {pnl === "jump" && (
-              <form
-                className="goto"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  focusDay(new FormData(e.currentTarget).get("date") as string);
-                  close();
-                  navigate("Planner");
-                }}
-              >
-                <input
-                  type="date"
-                  name="date"
-                  aria-label="Date"
-                  defaultValue={popup.date}
-                  min="1900-01-01"
-                  max="2100-12-31"
-                  required
+        <Presence>
+          {popup && !inline && (
+            <Modal
+              key={popup.name}
+              variant={variant}
+              title={variant === "quick" ? "Quick entry" : titles[popup.name]}
+              close={close}
+              wide={pnl === "gallery"}
+            >
+              {pnl === "gallery" && (
+                <Designs
+                  render={(look) => render(look, true)}
+                  look={look}
+                  phone={phone}
+                  resolve={(theme) => remembered(prefs, theme)}
+                  favorites={favorites}
+                  star={(id) =>
+                    setPrefs({
+                      ...prefs,
+                      favorites: favorites.includes(id)
+                        ? favorites.filter((x) => x !== id)
+                        : [...favorites.slice(-1), id],
+                    })
+                  }
+                  apply={(look, nextPhone) => {
+                    applyLook(look);
+                    if (phone !== nextPhone) switchDevice();
+                    tab(false);
+                    setExpanded(false);
+                    navigate("Planner");
+                    close();
+                  }}
                 />
-                <div className="flex gap-2 justify-end">
-                  <button
-                    className="btn"
-                    type="button"
-                    onClick={() => {
-                      focusDay(TODAY);
-                      close();
-                      navigate("Planner");
-                    }}
-                  >
-                    Today
-                  </button>
-                  <button className="btn primary">Go to date</button>
-                </div>
-              </form>
-            )}
-            {pnl === "earlier" && (
-              <>
-                <p className="note">
-                  Complete a task here to keep its original date.
-                </p>
-                {items
-                  .filter(
-                    (i) => i.date < TODAY && i.kind === "task" && !isExpired(i),
-                  )
-                  .map((i) => (
+              )}
+              {pnl === "available" && (
+                <Available
+                  {...param}
+                  edit={(item) => open("edit", { item, date: item.date })}
+                />
+              )}
+              {pnl === "routines" && (
+                <Routines
+                  date={param.date}
+                  items={items}
+                  rules={data.boundaries}
+                  itemsFor={itemsFor}
+                  save={(rule) =>
+                    commitPlan(
+                      applyBoundary(items, data.boundaries, rule),
+                      rule.weekdays
+                        ? "Updated repeating routines"
+                        : "Routines updated for " + label(rule.date),
+                    )
+                  }
+                />
+              )}
+              {pnl === "shortcuts" && (
+                <ShortcutGuide
+                  back={past.current.at(-1)?.text}
+                  forward={future.current.at(-1)?.text}
+                  undo={() => stepHistory()}
+                  redo={() => stepHistory(true)}
+                />
+              )}
+              {pnl === "repeats" && (
+                <>
+                  <p className="note">
+                    Resume from today. Dates missed during the pause stay clear.
+                  </p>
+                  {pausedItems(data.series).map((item) => (
                     <button
                       className="choice"
-                      key={i.id}
-                      onClick={() => toggle(i)}
+                      key={item.seriesId}
+                      onClick={() => repeatAction(item, "resume")}
                     >
-                      <span>
-                        {i.title}
-                        <small>
-                          Planned {label(i.date)}
-                          {i.completed
-                            ? " · Done " + label(i.completed.slice(0, 10))
-                            : ""}
-                        </small>
-                      </span>
-                      {i.completed ? (
-                        <Check size={17} />
-                      ) : (
-                        <span>Complete</span>
-                      )}
+                      <Repeat2 size={16} />
+                      <span>{item.title}</span>Resume
                     </button>
                   ))}
-              </>
-            )}
-            {pnl === "assistant" && <Proposal {...param} close={close} />}
-            {pnl === "settings" && (
-              <>
-                {connection ? (
-                  <>
-                    <p className="note">
-                      {zone} ·{" "}
-                      {sync === "saved"
-                        ? connection.local
-                          ? "Saved on this Mac"
-                          : "Synced"
-                        : sync === "saving"
-                          ? "Saving…"
-                          : "Check connection"}
-                      {imported && (
-                        <>
-                          <br />
-                          {imported.count} Notion items copied on{" "}
-                          {label(imported.asOf, {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })}
-                        </>
-                      )}
-                    </p>
-                    <ManageCategories
-                      custom={prefs.categories ?? []}
-                      save={(categories) =>
-                        setPrefs((current) => ({ ...current, categories }))
-                      }
-                    />
-                    <BackupControls
-                      doc={current}
-                      local={connection.local}
-                      status={sync}
-                      restore={(next) => {
-                        receive(next);
-                        close();
-                        notify({ text: "Backup restored" });
-                      }}
-                    />
-                  </>
-                ) : (
-                  <p className="note">
-                    Fictional week · March 1, 2027 at 4:20 PM
-                    <br />
-                    Changes stay in this browser.
-                  </p>
-                )}
-                {(
-                  [
-                    ["shortcuts", Keyboard, "Shortcuts & history · ?"],
-                    ["gallery", Brush, "Designs"],
-                    ["routines", SunIcon, "Daily routines"],
-                    ["available", Clock, "Available time"],
-                    ["log", NotebookTabs, "Quick log · L"],
-                    ["jump", CalendarClock, "Jump to date · G"],
-                    ["earlier", History, "Earlier tasks"],
-                    ["assistant", Sparkles, "Try agent demo"],
-                  ] as const
-                )
-                  .filter(([action]) => !live || action !== "assistant")
-                  .map(([action, Icon, title]) => (
+                </>
+              )}
+              {pnl === "log" && (
+                <QuickLog
+                  live={live}
+                  extras={extras}
+                  saveExtras={setExtras}
+                  log={upsertLog}
+                  onMoneyAdded={(message) => {
+                    close();
+                    notify({ text: message });
+                  }}
+                />
+              )}
+              {itemEditor}
+              {pnl === "filter" &&
+                (["All items", "Remaining", "Tasks", "Events"] as Filter[]).map(
+                  (f) => (
                     <button
-                      key={action}
+                      key={f}
                       className="choice"
-                      onClick={() => open(action)}
+                      onClick={() => {
+                        setFilter(f);
+                        close();
+                      }}
                     >
-                      <Icon size={18} />
-                      {title}
+                      {f}
+                      {f === filter && <Check size={17} />}
+                    </button>
+                  ),
+                )}
+              {pnl === "jump" && (
+                <form
+                  className="goto"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    focusDay(
+                      new FormData(e.currentTarget).get("date") as string,
+                    );
+                    close();
+                    navigate("Planner");
+                  }}
+                >
+                  <input
+                    type="date"
+                    name="date"
+                    aria-label="Date"
+                    defaultValue={popup.date}
+                    min="1900-01-01"
+                    max="2100-12-31"
+                    required
+                  />
+                  <div className="flex gap-2 justify-end">
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => {
+                        focusDay(TODAY);
+                        close();
+                        navigate("Planner");
+                      }}
+                    >
+                      Today
+                    </button>
+                    <button className="btn primary">Go to date</button>
+                  </div>
+                </form>
+              )}
+              {pnl === "earlier" && (
+                <>
+                  <p className="note">
+                    Complete a task here to keep its original date.
+                  </p>
+                  {items
+                    .filter(
+                      (i) =>
+                        i.date < TODAY && i.kind === "task" && !isExpired(i),
+                    )
+                    .map((i) => (
+                      <button
+                        className="choice"
+                        key={i.id}
+                        onClick={() => toggle(i)}
+                      >
+                        <span>
+                          {i.title}
+                          <small>
+                            Planned {label(i.date)}
+                            {i.completed
+                              ? " · Done " + label(i.completed.slice(0, 10))
+                              : ""}
+                          </small>
+                        </span>
+                        {i.completed ? (
+                          <Check size={17} />
+                        ) : (
+                          <span>Complete</span>
+                        )}
+                      </button>
+                    ))}
+                </>
+              )}
+              {pnl === "assistant" && <Proposal {...param} close={close} />}
+              {pnl === "settings" && (
+                <>
+                  {connection ? (
+                    <>
+                      <p className="note">
+                        {zone} ·{" "}
+                        {sync === "saved"
+                          ? connection.local
+                            ? "Saved on this Mac"
+                            : "Synced"
+                          : sync === "saving"
+                            ? "Saving…"
+                            : "Check connection"}
+                        {imported && (
+                          <>
+                            <br />
+                            {imported.count} Notion items copied on{" "}
+                            {label(imported.asOf, {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </>
+                        )}
+                      </p>
+                      <ManageCategories
+                        custom={prefs.categories ?? []}
+                        save={(categories) =>
+                          setPrefs((current) => ({ ...current, categories }))
+                        }
+                      />
+                      <BackupControls
+                        doc={current}
+                        local={connection.local}
+                        status={sync}
+                        restore={(next) => {
+                          receive(next);
+                          close();
+                          notify({ text: "Backup restored" });
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <p className="note">
+                      Fictional week · March 1, 2027 at 4:20 PM
+                      <br />
+                      Changes stay in this browser.
+                    </p>
+                  )}
+                  {(
+                    [
+                      ["shortcuts", Keyboard, "Shortcuts & history · ?"],
+                      ["gallery", Brush, "Designs"],
+                      ["routines", SunIcon, "Daily routines"],
+                      ["available", Clock, "Available time"],
+                      ["log", NotebookTabs, "Quick log · L"],
+                      ["jump", CalendarClock, "Jump to date · G"],
+                      ["earlier", History, "Earlier tasks"],
+                      ["assistant", Sparkles, "Try agent demo"],
+                    ] as const
+                  )
+                    .filter(([action]) => !live || action !== "assistant")
+                    .map(([action, Icon, title]) => (
+                      <button
+                        key={action}
+                        className="choice"
+                        onClick={() => open(action)}
+                      >
+                        <Icon size={18} />
+                        {title}
+                        <ChevronRight size={15} />
+                      </button>
+                    ))}
+                  {pausedItems(data.series).length > 0 && (
+                    <button className="choice" onClick={() => open("repeats")}>
+                      <Repeat2 size={18} />
+                      Paused repeats
                       <ChevronRight size={15} />
                     </button>
-                  ))}
-                {pausedItems(data.series).length > 0 && (
-                  <button className="choice" onClick={() => open("repeats")}>
-                    <Repeat2 size={18} />
-                    Paused repeats
-                    <ChevronRight size={15} />
-                  </button>
-                )}
-                {!live && (
-                  <button
-                    className="choice"
-                    onClick={() => {
-                      if (!reset) {
-                        confirmReset(true);
-                        return;
-                      }
-                      try {
-                        for (const k of [
-                          key,
-                          ...["shelf", "logs-view", "snapshots", "money"].map(
-                            (s) => "sunnys-desk:" + s,
-                          ),
-                        ])
-                          localStorage.removeItem(k);
-                      } catch {}
-                      location.reload();
-                    }}
-                  >
-                    <RotateCcw size={17} />
-                    {reset
-                      ? "Clear all local edits and restore sample? Click to confirm"
-                      : "Reset sample data and designs"}
-                  </button>
-                )}
-              </>
-            )}
-          </Modal>
-        )}
-        {changedStyle && (
-          <div className="style-flash" role="status">
-            <Palette size={16} />
-            {changedStyle}
-          </div>
-        )}
-        {pending && (
-          <Modal title="Discard your edits?" close={() => setPending(null)}>
-            <p className="note">
-              You have unsaved changes to{" "}
-              {popup?.fields?.title.trim() || "this item"}.
-            </p>
-            <div className="flex gap-2 justify-end">
-              <button className="btn" onClick={() => display(pending)}>
-                Discard edits
-              </button>
-              <button
-                autoFocus
-                className="btn primary"
-                onClick={() => setPending(null)}
-              >
-                Keep editing
-              </button>
+                  )}
+                  {!live && (
+                    <button
+                      className="choice"
+                      onClick={() => {
+                        if (!reset) {
+                          confirmReset(true);
+                          return;
+                        }
+                        try {
+                          for (const k of [
+                            key,
+                            ...["shelf", "logs-view", "snapshots", "money"].map(
+                              (s) => "sunnys-desk:" + s,
+                            ),
+                          ])
+                            localStorage.removeItem(k);
+                        } catch {}
+                        location.reload();
+                      }}
+                    >
+                      <RotateCcw size={17} />
+                      {reset
+                        ? "Clear all local edits and restore sample? Click to confirm"
+                        : "Reset sample data and designs"}
+                    </button>
+                  )}
+                </>
+              )}
+            </Modal>
+          )}
+        </Presence>
+        <Presence>
+          {changedStyle ? (
+            <div className="style-flash" role="status">
+              <Palette size={16} />
+              {changedStyle}
             </div>
-          </Modal>
-        )}
-        {notice && (!popup || !notice.history) && (
-          <div className="toast" role="status">
-            <span>{notice.text}</span>
-            {notice.history && future.current.length > 0 && (
-              <button onClick={() => stepHistory(true)}>
-                <Redo2 size={15} />
-                Redo
-              </button>
-            )}
-            {notice.history && past.current.length > 0 && (
-              <button onClick={() => stepHistory()}>
-                <Undo2 size={15} />
-                Undo
-              </button>
-            )}
-            <IconBtn
-              label="Dismiss message"
-              icon={X}
-              onClick={() => notify(null)}
-            />
-          </div>
-        )}
+          ) : null}
+        </Presence>
+        <Presence>
+          {pending && (
+            <Modal title="Discard your edits?" close={() => setPending(null)}>
+              <p className="note">
+                You have unsaved changes to{" "}
+                {popup?.fields?.title.trim() || "this item"}.
+              </p>
+              <div className="flex gap-2 justify-end">
+                <button className="btn" onClick={() => display(pending)}>
+                  Discard edits
+                </button>
+                <button
+                  autoFocus
+                  className="btn primary"
+                  onClick={() => setPending(null)}
+                >
+                  Keep editing
+                </button>
+              </div>
+            </Modal>
+          )}
+        </Presence>
+        <Presence>
+          {notice && (!popup || !notice.history) && (
+            <div className="toast" role="status">
+              <span key={notice.text}>{notice.text}</span>
+              {notice.history && future.current.length > 0 && (
+                <button onClick={() => stepHistory(true)}>
+                  <Redo2 size={15} />
+                  Redo
+                </button>
+              )}
+              {notice.history && past.current.length > 0 && (
+                <button onClick={() => stepHistory()}>
+                  <Undo2 size={15} />
+                  Undo
+                </button>
+              )}
+              <IconBtn
+                label="Dismiss message"
+                icon={X}
+                onClick={() => notify(null)}
+              />
+            </div>
+          )}
+        </Presence>
       </div>
     </CategoriesProvider>
   );

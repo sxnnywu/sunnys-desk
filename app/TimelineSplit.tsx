@@ -11,6 +11,7 @@ import {
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { Calendar, type PlannerProps } from "./Planner";
 import Timeline from "./Timeline";
+import { changeView } from "./motion";
 import CalendarGestures from "./CalendarGestures";
 
 const defaultRatio = 44;
@@ -114,7 +115,9 @@ export default function TimelineSplit({
             className="tl-week-toggle"
             aria-expanded={open}
             aria-controls={weekId}
-            onClick={() => setOpen(!open)}
+            onClick={() =>
+              changeView("planner", () => setOpen((wasOpen) => !wasOpen))
+            }
           >
             <Toggle size={16} />
             {open ? "Hide week" : "Show week"}

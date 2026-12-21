@@ -36,6 +36,7 @@ import {
   type PlannerProps,
 } from "./Planner";
 import { IconBtn } from "./ui";
+import { changeView } from "./motion";
 
 function Entry({ item, p }: { item: Item; p: PlannerProps }) {
   const done = !!item.completed;
@@ -109,7 +110,7 @@ function Agenda({ p }: { p: PlannerProps }) {
         {duration(Math.abs(free))} {free < 0 ? "short" : "unclaimed"}
         <ArrowUpRight size={14} />
       </button>
-      <ol>
+      <ol key={p.date}>
         {rows.map((i) => (
           <Entry key={i.id} p={p} item={i} />
         ))}
@@ -166,7 +167,9 @@ export default function CalendarLayout({ p }: { p: PlannerProps }) {
         <button
           className="btn small cal-toggle"
           aria-pressed={agenda}
-          onClick={() => setAgenda(!agenda)}
+          onClick={() =>
+            changeView("planner", () => setAgenda((open) => !open))
+          }
         >
           {agenda ? <PanelRightClose size={16} /> : <PanelRight size={16} />}
           Agenda
@@ -174,7 +177,9 @@ export default function CalendarLayout({ p }: { p: PlannerProps }) {
         <button
           ref={mobile}
           className="btn small cal-mobile"
-          onClick={() => setMobileDay(!mobileDay)}
+          onClick={() =>
+            changeView("planner", () => setMobileDay((day) => !day))
+          }
         >
           {mobileDay ? (
             <>

@@ -32,6 +32,8 @@ import {
 } from "../lib/planner";
 import { meals, type Activity } from "../lib/logs";
 import { PlannerInsights } from "./PlannerInsights";
+import { Presence } from "./Presence";
+import { RowMotion } from "./RowMotion";
 import "./extras.css";
 
 const logViews = ["Money", "Meals", "Activity"] as const;
@@ -482,7 +484,12 @@ function Shelf(store: ExtraStore) {
       ) : (
         <>
           <h2>Continue</h2>
-          <div className="ex-shelf">
+          <RowMotion
+            className="ex-shelf"
+            watch={[entries]}
+            selector=".ex-book"
+            resize
+          >
             {reading.map((r, i) => {
               const Icon = media[r.kind];
               return (
@@ -515,8 +522,13 @@ function Shelf(store: ExtraStore) {
             {!reading.length && (
               <p>Choose something below when you’re ready.</p>
             )}
-          </div>
-          <div className="ex-paper ex-list">
+          </RowMotion>
+          <RowMotion
+            className="ex-paper ex-list"
+            watch={[entries, tab]}
+            selector=".ex-row"
+            resize
+          >
             <Switch
               choices={["Saved", "Finished", "Dropped"]}
               selected={tab}
@@ -548,14 +560,16 @@ function Shelf(store: ExtraStore) {
               );
             })}
             {!rest.length && <p>Nothing here yet.</p>}
-          </div>
-          {draft && (
-            <EditReading
-              entry={draft}
-              save={update}
-              close={() => setDraft(undefined)}
-            />
-          )}
+          </RowMotion>
+          <Presence>
+            {draft && (
+              <EditReading
+                entry={draft}
+                save={update}
+                close={() => setDraft(undefined)}
+              />
+            )}
+          </Presence>
         </>
       )}
     </>
@@ -671,7 +685,9 @@ function Money(store: ExtraStore & QuickMoney) {
       }}
     >
       {!store.onMoneyAdded && (
-        <h2>{editing ? "Edit transaction" : "New transaction"}</h2>
+        <h2 key={editing}>
+          {editing ? "Edit transaction" : "New transaction"}
+        </h2>
       )}
       <Switch
         choices={["Expense", "Income"]}
@@ -700,7 +716,7 @@ function Money(store: ExtraStore & QuickMoney) {
         />
       </label>
       {!!data.labels[type].length && (
-        <label>
+        <label key={field} className="ex-changing">
           {field}
           <select value={category} onChange={(e) => select(e.target.value)}>
             {data.labels[type].map((k) => (
@@ -711,7 +727,7 @@ function Money(store: ExtraStore & QuickMoney) {
         </label>
       )}
       {!category && (
-        <label>
+        <label className="ex-changing">
           New {field.toLowerCase()}
           <input
             required
@@ -732,13 +748,20 @@ function Money(store: ExtraStore & QuickMoney) {
   return (
     <div className="ex-columns">
       {form}
-      <section className="ex-paper ex-list">
+      <RowMotion
+        as="section"
+        className="ex-paper ex-list"
+        watch={[data.entries]}
+        selector=".ex-row"
+        resize
+      >
         <div className="ex-between">
           <h2>Transactions</h2>
           <small>USD</small>
         </div>
         {previous?.applied === data && (
           <Feedback
+            key={previous.message}
             message={previous.message}
             undo={() => {
               save(previous.data);
@@ -751,7 +774,11 @@ function Money(store: ExtraStore & QuickMoney) {
           const credit = entry.type === "Income";
           const Icon = credit ? ArrowDownLeft : ArrowUpRight;
           return (
-            <div key={entry.id} className="ex-row">
+            <div
+              key={entry.id}
+              className="ex-row"
+              data-editing={entry.id === editing}
+            >
               <button className="ex-select" onClick={() => edit(entry)}>
                 <span
                   className={credit ? "ex-round ex-tone2" : "ex-round ex-tone1"}
@@ -790,7 +817,7 @@ function Money(store: ExtraStore & QuickMoney) {
           );
         })}
         {!data.entries.length && <p>No transactions yet.</p>}
-      </section>
+      </RowMotion>
     </div>
   );
 }
@@ -800,7 +827,7 @@ export function QuickLog(
 ) {
   const [view, setView] = useExtra(props, "logView");
   return (
-    <div className="ex-page ex-quick">
+    <RowMotion className="ex-page ex-quick" watch={[view]} resize>
       <Switch
         choices={logViews}
         selected={view}
@@ -812,7 +839,7 @@ export function QuickLog(
       ) : (
         <EntryForm key={view} view={view} log={props.log} />
       )}
-    </div>
+    </RowMotion>
   );
 }
 
@@ -917,12 +944,22 @@ function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
           reset();
         }}
       />
-      <section className="ex-paper ex-list">
+      <RowMotion
+        as="section"
+        className="ex-paper ex-list"
+        watch={[logs]}
+        selector=".ex-row"
+        resize
+      >
         <div className="ex-between">
           <h2>Recent {view.toLowerCase()}</h2>
         </div>
         {entries.map((entry) => (
-          <div key={entry.id} className="ex-row">
+          <div
+            key={entry.id}
+            className="ex-row"
+            data-editing={entry.id === editing?.id}
+          >
             <button className="ex-select" onClick={() => setEditing(entry)}>
               <span
                 className={"ex-round " + (isMeal ? "ex-tone1" : "ex-tone2")}
@@ -954,7 +991,7 @@ function JournalLog({ view, logs, log, removeLog }: LogActions & Journal) {
           </div>
         ))}
         {!entries.length && <p>No {view.toLowerCase()} yet.</p>}
-      </section>
+      </RowMotion>
     </div>
   );
 }
@@ -1018,7 +1055,7 @@ function Followers(store: ExtraStore) {
         <div className="ex-bars">
           {recent.map((s) => (
             <div key={s.date}>
-              <b>{s.count.toLocaleString("en-US")}</b>
+              <b key={s.count}>{s.count.toLocaleString("en-US")}</b>
               <span style={{ height: (s.count / ceiling) * 110 }} />
               <small>{shortDate(s.date)}</small>
             </div>

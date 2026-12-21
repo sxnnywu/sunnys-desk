@@ -70,6 +70,7 @@ test("calendar text changes event labels independently and survives reload", asy
   const sizes = page.getByRole("group", { name: "Calendar text", exact: true });
   await expect(event).toHaveCSS("font-size", "10px");
   await button(page, "Style").click();
+  await expect(sizes).toBeVisible();
   const taskSize = await task.evaluate((el) => getComputedStyle(el).fontSize);
   const daySize = await day.evaluate((el) => getComputedStyle(el).fontSize);
   for (const size of [11, 10, 12]) {

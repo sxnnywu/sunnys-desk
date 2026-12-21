@@ -131,25 +131,42 @@
   background: var(--bg);
   border: 1px solid var(--line);
   padding: 4px;
-  display: inline-flex;
+  display: inline-grid;
+  position: relative;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   border-radius: min(14px, var(--radius));
   gap: 3px;
+}
+.ex-switch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  grid-area: 1 / 1 / 2 / 2;
+  border-radius: var(--ex-control);
+  background: var(--soft);
+  pointer-events: none;
+}
+.ex-switch:has(> button:nth-child(2)[aria-pressed="true"])::before {
+  translate: calc(100% + 3px);
+}
+.ex-switch:has(> button:nth-child(3)[aria-pressed="true"])::before {
+  translate: calc(200% + 6px);
 }
 .ex-heading .ex-switch {
   background: var(--paper);
 }
 .ex-switch button {
+  position: relative;
   color: var(--muted);
-  flex: 1;
   min-height: 34px;
+  font-weight: 600;
 }
 .ex-switch button[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--soft);
-  font-weight: 650;
 }
 .ex-ghost:hover,
-.ex-switch button:hover,
+.ex-switch button[aria-pressed="false"]:hover,
 .ex-actions button:hover,
 .ex-close:hover,
 .ex-text:hover,
@@ -260,6 +277,7 @@
   align-items: start;
 }
 .ex-shelf {
+  align-content: start;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 16px 0 var(--ex-bottom);
 }
@@ -298,6 +316,9 @@
 .ex-row b {
   font-variant-numeric: tabular-nums;
 }
+.ex-row[data-editing="true"] {
+  background-color: color-mix(in srgb, var(--soft) 54%, transparent);
+}
 .ex-select,
 .ex-book-open {
   display: flex;
@@ -314,11 +335,15 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.ex-select:hover b,
-.ex-book-open:hover strong {
-  text-decoration: underline;
+.ex-select b,
+.ex-book-open strong {
+  text-decoration: underline transparent;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+.ex-select:hover b,
+.ex-book-open:hover strong {
+  text-decoration-color: currentColor;
 }
 .ex-round {
   width: 35px;
@@ -545,9 +570,52 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ex-switch button {
+  .ex-switch::before {
+    transition: translate 180ms var(--motion-ease, ease-out);
+  }
+  .ex-cover {
     transition:
-      background-color 120ms ease,
-      color 120ms ease;
+      rotate 175ms var(--motion-ease, ease-out),
+      translate 175ms var(--motion-ease, ease-out);
+  }
+  .ex-book-open:is(:hover, :focus-visible) .ex-cover {
+    rotate: 0deg;
+    translate: 0 -2px;
+  }
+  .ex-row {
+    transition: background-color 150ms ease;
+  }
+  .ex-select b,
+  .ex-book-open strong {
+    transition: text-decoration-color 125ms ease;
+  }
+  .ex-form,
+  .ex-form > h2,
+  .ex-form > a,
+  .ex-changing,
+  .ex-feedback,
+  .ex-list > p,
+  .ex-save .ex-ghost,
+  .ex-columns > .ex-list,
+  .ex-capture .ex-btn svg,
+  .ex-bars b {
+    animation: ex-reveal 155ms var(--motion-ease, ease-out);
+  }
+  .ex-bars span {
+    transform-origin: bottom;
+    animation: ex-bar-in 210ms var(--motion-ease, ease-out);
+    transition: height 210ms var(--motion-ease, ease-out);
+  }
+  @keyframes ex-reveal {
+    from {
+      opacity: 0.25;
+      translate: 0 3px;
+    }
+  }
+  @keyframes ex-bar-in {
+    from {
+      opacity: 0.4;
+      transform: scaleY(0.75);
+    }
   }
 }

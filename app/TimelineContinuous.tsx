@@ -35,10 +35,18 @@ export default function TimelineContinuous({
   const root = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const fromScroll = useRef<string | null>(null);
+  const previous = useRef(p.date);
+  const scrolling = useRef(0);
   const first = monday(p.date);
   const dates = Array.from({ length: 7 }, (_, index) => addDays(first, index));
 
-  function reveal(date: string) {
+  function stop() {
+    cancelAnimationFrame(scrolling.current);
+    scrolling.current = 0;
+  }
+
+  function reveal(date: string, animate = false) {
+    stop();
     const node = root.current?.querySelector<HTMLElement>(
       `[data-flow-date="${date}"]`,
     );
@@ -47,8 +55,31 @@ export default function TimelineContinuous({
       strip.current.offsetHeight +
       parseFloat(getComputedStyle(strip.current).top);
     const target = node.getBoundingClientRect().top - offset;
-    if (target > 1 || target < -1)
+    if (Math.abs(target) <= 1) return;
+    const motion =
+      animate &&
+      window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+    // Jump straight to distant days rather than rushing through a whole week.
+    if (!motion || Math.abs(target) > innerHeight * 1.3) {
       window.scrollBy({ top: target, behavior: "instant" });
+      if (motion)
+        node.animate([{ opacity: 0.35 }, { opacity: 1 }], {
+          duration: 170,
+          easing: "ease-out",
+        });
+      return;
+    }
+    const start = performance.now();
+    const origin = window.scrollY;
+    function step(now: number) {
+      const t = Math.min(1, Math.max(0, (now - start) / 225));
+      window.scrollTo({
+        top: origin + target * (1 - (1 - t) ** 3),
+        behavior: "instant",
+      });
+      scrolling.current = t < 1 ? requestAnimationFrame(step) : 0;
+    }
+    scrolling.current = requestAnimationFrame(step);
   }
 
   // Keep the shared selection when moving between modes, including dates
@@ -58,7 +89,8 @@ export default function TimelineContinuous({
       p.date !== fromScroll.current &&
       (p.date !== first || window.scrollY > 0)
     )
-      reveal(p.date);
+      reveal(p.date, previous.current !== p.date);
+    previous.current = p.date;
     fromScroll.current = null;
   }, [p.date, first, p.filter, look, styling]);
 
@@ -66,7 +98,10 @@ export default function TimelineContinuous({
     if (p.preview) return;
     let frame = 0;
     function follow() {
-      if (!strip.current || !root.current) return;
+      // A layout transition can briefly expose another day while the style
+      // panel or toolbar moves. Keep the chosen date through that snapshot.
+      if (document.documentElement.dataset.deskTransition) return;
+      if (scrolling.current || !strip.current || !root.current) return;
       const edge = strip.current.getBoundingClientRect().bottom + 3;
       const blocks =
         root.current.querySelectorAll<HTMLElement>("[data-flow-date]");
@@ -91,8 +126,19 @@ export default function TimelineContinuous({
     };
   }, [first, p.date, p.focusDay, p.preview]);
 
+  useEffect(() => {
+    if (p.preview) return;
+    const events = ["pointerdown", "wheel", "touchstart", "keydown"];
+    for (const type of events)
+      window.addEventListener(type, stop, { passive: true });
+    return () => {
+      stop();
+      for (const type of events) window.removeEventListener(type, stop);
+    };
+  }, [p.preview]);
+
   function choose(date: string) {
-    if (date === p.date) reveal(date);
+    if (date === p.date) reveal(date, true);
     else p.focusDay(date);
   }
 

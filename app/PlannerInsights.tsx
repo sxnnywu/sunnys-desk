@@ -10,6 +10,7 @@ import {
   type Item,
 } from "../lib/planner";
 import { plannerTime } from "../lib/plannerInsights";
+import { RowMotion } from "./RowMotion";
 import "./plannerInsights.css";
 
 const periods = ["Today", "This week"] as const;
@@ -30,7 +31,7 @@ export function PlannerInsights({ items }: { items: Item[] }) {
       <div className="ex-between planner-time-head">
         <div>
           <h2>Time allocation</h2>
-          <p>
+          <p key={period}>
             Planner ·{" "}
             {week ? shortDate(first) + " – " + shortDate(last) : label(first)}
           </p>
@@ -48,11 +49,16 @@ export function PlannerInsights({ items }: { items: Item[] }) {
           ))}
         </div>
       </div>
-      <div className="planner-time-data" key={period}>
+      <RowMotion
+        className="planner-time-data"
+        watch={[period, items]}
+        selector="li"
+        resize
+      >
         {minutes > 0 ? (
           <>
             <div className="planner-time-total" aria-live="polite">
-              <strong>{duration(minutes)}</strong>
+              <strong key={period}>{duration(minutes)}</strong>
               <span>
                 {scheduled && estimated
                   ? duration(scheduled) +
@@ -64,7 +70,7 @@ export function PlannerInsights({ items }: { items: Item[] }) {
                     : "scheduled"}
               </span>
             </div>
-            <div className="planner-time-bar" aria-hidden="true">
+            <div className="planner-time-bar" key={period} aria-hidden="true">
               {categories.map((row) => (
                 <span
                   key={row.category}
@@ -114,7 +120,7 @@ export function PlannerInsights({ items }: { items: Item[] }) {
             Planner to see it here.
           </p>
         )}
-      </div>
+      </RowMotion>
     </section>
   );
 }

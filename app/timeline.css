@@ -303,6 +303,10 @@
   background: var(--tint);
   color: var(--tone);
 }
+.tl-check[aria-checked="false"] svg {
+  opacity: 0;
+  stroke-dashoffset: 25;
+}
 .tl-add {
   padding-left: var(--indent);
   margin-block: 6px 10px;
@@ -332,6 +336,82 @@
 }
 .tl-bottom button:last-child {
   margin-left: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace .tl-day b,
+  .workspace .tl-item,
+  .workspace .tl-icon,
+  .workspace .tl-category,
+  .workspace .tl-check span {
+    transition:
+      background-color 150ms ease-out,
+      color 130ms ease-out,
+      border-color 130ms ease-out,
+      box-shadow 150ms ease-out,
+      scale 115ms ease-out;
+  }
+  .workspace .tl-day:active b,
+  .workspace .tl-check:active span {
+    scale: 0.92;
+  }
+  .workspace .tl-check svg {
+    stroke-dasharray: 25;
+    transition:
+      stroke-dashoffset 175ms ease-out,
+      opacity 120ms ease-out;
+  }
+  .workspace .tl-open {
+    transition:
+      opacity 130ms ease-out,
+      transform 120ms ease-out;
+  }
+  .workspace .tl-time,
+  .workspace .tl-name strong {
+    transition:
+      color 155ms ease-out,
+      text-decoration-color 155ms ease-out;
+  }
+  .workspace .tl-item:not(.tl-done) strong {
+    text-decoration: line-through transparent;
+  }
+  .workspace .tl-past svg,
+  .workspace .cu-toggle svg {
+    transition: transform 165ms ease-out;
+  }
+  .workspace .tl-earlier {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 185ms ease-out,
+      opacity 145ms ease-out;
+    @starting-style {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+  .workspace .tl-earlier > div {
+    overflow: hidden;
+  }
+  .workspace .motion-layer[inert] > .tl-earlier {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  .workspace .tl-head h1 button > span {
+    display: inline-block;
+  }
+  .workspace .tl-head h1 button > span,
+  .workspace .tl-day > *,
+  .workspace .tl-rows,
+  .workspace .tl-add > * {
+    animation: tl-reveal 165ms ease-out;
+  }
+  @keyframes tl-reveal {
+    from {
+      opacity: 0.45;
+      translate: 0 3px;
+    }
+  }
 }
 @container desk (max-width: 660px) {
   .tl {

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Check, ChevronDown, Plus } from "lucide-react";
 import { categories } from "../lib/planner";
+import { RowMotion } from "./RowMotion";
 import "./taskCategories.css";
 
 export type CustomCategory = { name: string; color: string };
@@ -305,7 +306,7 @@ export function CategoryField({
   }
 
   return (
-    <div className="tc-field">
+    <RowMotion className="tc-field" watch={[creating]} resize>
       <div className="tc-main">
         <label htmlFor={id} className="tc-label">
           Category
@@ -355,6 +356,6 @@ export function CategoryField({
           onCancel={close}
         />
       )}
-    </div>
+    </RowMotion>
   );
 }

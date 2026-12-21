@@ -35,10 +35,10 @@ test("hour height resizes the week live without changing text or row spacing, an
 }) => {
   await button(page, "Style").click();
   const height = slider(page);
+  await expect(height).toHaveValue("56");
   const row = button(page, "Edit Prep demo");
   const rowHeight = await row.evaluate((el) => el.clientHeight);
   const event = button(page, "Open Oro call on Mon, Mar 1");
-  await expect(height).toHaveValue("56");
   await expectHour(page, 56);
 
   await height.press("Home");
@@ -90,6 +90,7 @@ test("phone Spacing adjusts the scrollable week while the date strip stays pinne
   await slider(page).press("End");
   await expectHour(page, 96);
   await button(page, "Close style panel").click();
+  await expect(page.getByLabel("Timeline style", { exact: true })).toBeHidden();
 
   const viewport = page.locator(".workspace .tl-overview .calendar-overflow");
   const dates = viewport.locator(".day-heads");

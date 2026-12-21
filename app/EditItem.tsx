@@ -22,6 +22,7 @@ import {
   type Item,
 } from "../lib/planner";
 import { CategoryField, useCategories } from "./TaskCategories";
+import { RowMotion } from "./RowMotion";
 import QuickTask from "./QuickTask";
 import { parseQuickTask, type QuickPatch } from "../lib/quickTask";
 import {
@@ -301,52 +302,49 @@ export default function EditItem({
           .slice(0, 4)
       : [];
 
-  if (deleting)
-    return (
-      <div
-        className="ei"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            setDeleting(false);
-          }
-        }}
-      >
-        <p>
-          Delete <strong>{item.title}</strong> from {label(item.date)}?
-          {item.seriesId &&
-            " You can remove this occurrence or stop future repeats too. Completed history and other individual changes are kept."}
-        </p>
-        <div className="ei-actions">
+  const content = deleting ? (
+    <div
+      className="ei"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setDeleting(false);
+        }
+      }}
+    >
+      <p>
+        Delete <strong>{item.title}</strong> from {label(item.date)}?
+        {item.seriesId &&
+          " You can remove this occurrence or stop future repeats too. Completed history and other individual changes are kept."}
+      </p>
+      <div className="ei-actions">
+        <button
+          type="button"
+          className="btn"
+          autoFocus
+          onClick={() => setDeleting(false)}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => remove(item)}
+        >
+          {item.seriesId ? "Delete this one" : "Delete item"}
+        </button>
+        {item.seriesId && !item.completed && (
           <button
             type="button"
             className="btn"
-            autoFocus
-            onClick={() => setDeleting(false)}
+            onClick={() => onAction("delete")}
           >
-            Cancel
+            Delete this and following
           </button>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => remove(item)}
-          >
-            {item.seriesId ? "Delete this one" : "Delete item"}
-          </button>
-          {item.seriesId && !item.completed && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onAction("delete")}
-            >
-              Delete this and following
-            </button>
-          )}
-        </div>
+        )}
       </div>
-    );
-
-  return (
+    </div>
+  ) : (
     <form
       className="ei"
       data-editor={variant}
@@ -741,5 +739,15 @@ export default function EditItem({
         </button>
       </div>
     </form>
+  );
+  if (panel) return content;
+  return (
+    <RowMotion
+      className="editor-content"
+      watch={[kind, deleting, details, more, rule?.frequency, scope]}
+      resize
+    >
+      {content}
+    </RowMotion>
   );
 }

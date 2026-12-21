@@ -1,0 +1,202 @@
+:root {
+  --motion-ease: cubic-bezier(.2,.75,.25,1);
+  --motion-quick: 120ms;
+  --motion-enter: 185ms;
+}
+
+.motion-layer {
+  display: contents;
+}
+.motion-layer[inert] > * {
+  pointer-events: none;
+}
+
+/* Short, local responses for controls. Never interpolate live drag coordinates. */
+@media (prefers-reduced-motion: no-preference) {
+  .app-root :where(button, a, summary, select, textarea, input:not([type="range"])) {
+    transition-property: color, background-color, border-color, box-shadow, outline-color, opacity, transform;
+    transition-duration: var(--motion-quick);
+    transition-timing-function: var(--motion-ease);
+  }
+  .app-root :is(.choice, .cu-days button, .cu-slots button, .ib, .btn, .st-trigger,
+    .st-option, .ts-panel button, .rp-days button, .ei-kinds button, .switch button, .ex-switch button) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: var(--motion-quick);
+    transition-timing-function: var(--motion-ease);
+  }
+  .choice:hover {
+    background-color: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  .app-root :is(.ib, .btn, .st-trigger, .st-option, .ts-panel button,
+    .rp-days button, .ei-kinds button, .switch button, .ex-switch button):active:not(:disabled) {
+    scale: .97;
+    transform: none;
+  }
+  .workspace .topbar nav button[aria-current]::after {
+    animation: desk-accent 175ms var(--motion-ease);
+  }
+  .app-root :is(.ts-shades button, .tc-swatch span, .ts-presets b, .favorite svg,
+    .ei-more svg, .tick span, .st-option i, .pastels button) {
+    transition: color var(--motion-quick), background-color var(--motion-quick),
+      border-color var(--motion-quick), outline-offset var(--motion-quick),
+      scale var(--motion-quick), transform var(--motion-enter) var(--motion-ease);
+  }
+  .favorite[aria-pressed=true] svg,
+  .st-trigger[aria-expanded=true] svg,
+  .st-option[aria-pressed=true] svg:last-child {
+    animation: desk-select var(--motion-enter) var(--motion-ease);
+  }
+
+  /* The browser releases focus at close. Only the picture of the dialog
+     and its backdrop remain while the top layer transitions out. */
+  .app-root dialog {
+    --dialog-offset: 0 7px;
+    --dialog-scale: .99;
+    opacity: 0;
+    translate: var(--dialog-offset);
+    scale: var(--dialog-scale);
+    transition: opacity var(--motion-quick) ease-out,
+      translate var(--motion-quick) var(--motion-ease),
+      scale var(--motion-quick) var(--motion-ease),
+      display var(--motion-quick) allow-discrete,
+      overlay var(--motion-quick) allow-discrete;
+  }
+  .app-root dialog[data-editor="panel"] {
+    --dialog-offset: 28px 0;
+    --dialog-scale: 1;
+  }
+  .app-root dialog[open] {
+    opacity: 1;
+    translate: none;
+    scale: none;
+    transition-duration: var(--motion-enter);
+  }
+  .app-root dialog::backdrop {
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--motion-quick) ease-out,
+      display var(--motion-quick) allow-discrete,
+      overlay var(--motion-quick) allow-discrete;
+  }
+  .app-root dialog[open]::backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  @starting-style {
+    .app-root dialog[open] {
+      opacity: 0;
+      translate: var(--dialog-offset);
+      scale: var(--dialog-scale);
+    }
+    .app-root dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+  .st-menu {
+    --appear-offset: 0 -5px;
+  }
+  .st-menu, .toast, .style-flash {
+    transition: opacity 155ms ease-out, translate 155ms var(--motion-ease);
+  }
+  .motion-layer[inert] > :is(.st-menu, .toast, .style-flash) {
+    opacity: 0;
+    translate: var(--appear-offset, 0 5px);
+    transition-duration: 105ms;
+  }
+  @starting-style {
+    .st-menu, .toast, .style-flash {
+      opacity: 0;
+      translate: var(--appear-offset, 0 5px);
+    }
+  }
+  .desk-problem, .toast span, .st-menu h3, .tc-editor,
+  .rp-dates, .rp-row, .rp-days, .rp-preview, .rp-actions,
+  .ei-pair, .ei-notice, .ei-durations, .ei-gaps, .ei-summary,
+  .ei-source details[open] p, .qt-guide, .tt-section, .tt-clash, .tt-note,
+  .desk-restore, .cu-slots, .cu-dialog [role="status"], .cu-dialog [role="alert"] {
+    animation: desk-reveal 150ms var(--motion-ease);
+  }
+  .workspace :is(.ex-page, .fd-now, .fd-queue, .nb-table, .nb-cover,
+    .new-week, .ts-panel, .ts-settings section[data-visible="true"]),
+  .gallery-modal :is(.tiles, .mixer, .comparison, .gallery-info, .sample-content),
+  .workspace .timeline-canvas > * {
+    animation: desk-reveal var(--motion-enter) var(--motion-ease);
+  }
+  .section-loading {
+    animation: desk-appear var(--motion-quick) ease-out 160ms backwards;
+  }
+  .desk-gate section {
+    animation: desk-reveal 180ms ease-out;
+  }
+  .desk-gate section:has([role="status"]) > svg {
+    animation: desk-sun 2.2s ease-in-out infinite alternate;
+  }
+  @container desk (max-width: 780px) {
+    .workspace .topbar nav {
+      transition: opacity 135ms ease-out, translate 160ms var(--motion-ease), visibility 0s;
+    }
+    .workspace .topbar nav:not(.menu-open) {
+      opacity: 0;
+      translate: 0 -5px;
+      transition-delay: 0s, 0s, 140ms;
+    }
+  }
+
+  /* Snapshot only the changing surface. The header, controls and scroll
+     containers remain interactive throughout the transition. */
+  :root[data-desk-transition] {
+    view-transition-name: none;
+  }
+  :root[data-desk-transition="page"] .workspace > main,
+  :root[data-desk-transition="planner"] .workspace > main {
+    view-transition-name: desk-content;
+  }
+  :root[data-desk-transition] .workspace[data-theme="timeline"] > main {
+    background: var(--bg);
+  }
+  :root[data-desk-transition]::view-transition,
+  ::view-transition-group(desk-content),
+  ::view-transition-image-pair(desk-content),
+  ::view-transition-old(desk-content) {
+    pointer-events: none;
+  }
+  ::view-transition-group(desk-content) {
+    animation: none;
+  }
+  ::view-transition-old(desk-content) {
+    animation: desk-out 145ms ease-out both;
+    mix-blend-mode: normal;
+  }
+  @keyframes desk-out {
+    to { opacity: 0; translate: 0 -3px; }
+  }
+  @keyframes desk-appear {
+    from { opacity: 0; translate: var(--appear-offset, 0 5px); }
+  }
+  @keyframes desk-reveal {
+    from { opacity: .38; }
+  }
+  @keyframes desk-accent {
+    from { transform: scaleX(.35); }
+  }
+  @keyframes desk-select {
+    from { scale: .8; opacity: .4; }
+    65% { scale: 1.05; }
+  }
+  @keyframes desk-sun {
+    to { rotate: 28deg; scale: 1.07; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-root *,
+  .app-root *::before,
+  .app-root *::after,
+  .app-root dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}

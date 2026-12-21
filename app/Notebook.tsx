@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { RowMotion } from "./RowMotion";
+import { changeView } from "./motion";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -266,10 +268,19 @@ export default function Notebook({
           <IconBtn
             icon={style.cover ? ImageOff : Image}
             label={style.cover ? "Hide cover" : "Show cover"}
-            onClick={() => configure({ ...style, cover: !style.cover })}
+            onClick={() =>
+              changeView("planner", () =>
+                configure({ ...style, cover: !style.cover }),
+              )
+            }
           />
         </div>
-        <div className="nb-table">
+        <RowMotion
+          className="nb-table"
+          watch={[p.items, p.date, p.filter, style.spacing]}
+          selector=".day-row"
+          disabled={p.preview}
+        >
           <div className="nb-cols">
             <span>
               <Type size={15} />
@@ -324,7 +335,7 @@ export default function Notebook({
               {rows.length ? "Add item" : "Nothing here · Add item"}
             </button>
           )}
-        </div>
+        </RowMotion>
         <PlannerFooter p={p} />
       </div>
     </section>

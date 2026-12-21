@@ -24,6 +24,7 @@ import "./gallery.css";
 import "./timelineStudio.css";
 import "./timelineContinuous.css";
 import "./timelineSplit.css";
+import "./motion.css";
 
 export const metadata: Metadata = {
   title: "Sunny’s Desk",

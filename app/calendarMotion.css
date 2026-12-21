@@ -1,0 +1,71 @@
+/* Only visual feedback eases. The pointer, preview and live grid always agree. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace .calendar .day-heads button b,
+  .workspace .wb-head b,
+  .workspace .wb-check span,
+  .workspace .day-row .tick span {
+    transition:
+      background-color 145ms ease-out,
+      box-shadow 145ms ease-out,
+      color 130ms ease-out,
+      border-color 130ms ease-out,
+      scale 120ms ease-out;
+  }
+  .workspace .calendar .day-heads button:active b,
+  .workspace .wb-head button:active b {
+    scale: 0.94;
+  }
+  .workspace .calendar .lane,
+  .workspace .wb-stack,
+  .workspace .cal-agenda li,
+  .workspace .day-row {
+    transition: background-color 145ms ease-out;
+  }
+  .workspace .calendar .block-event {
+    transition:
+      box-shadow 130ms ease-out,
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      color 130ms ease-out,
+      opacity 135ms ease-out;
+  }
+  .workspace .calendar .block-event:active {
+    transform: none;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 16%, transparent);
+  }
+  .workspace .calendar .block-event > span,
+  .workspace .calendar .calendar-resize::after {
+    transition: opacity 135ms ease-out;
+  }
+  .workspace .calendar-ghost {
+    transition: outline-color 100ms ease-out;
+  }
+  .workspace .calendar-date-target,
+  .workspace .calendar-drag-hint,
+  .workspace .wb-stack form,
+  .workspace .wb-card,
+  .workspace .cal-agenda,
+  .workspace .cal-agenda ol,
+  .workspace .daybook form.inline-add {
+    animation: calendar-reveal 140ms ease-out;
+  }
+  .workspace .wb-earlier svg {
+    transition: transform 140ms ease-out;
+  }
+  .workspace .wb-detail strong,
+  .workspace .cal-agenda li span {
+    transition: color 130ms ease-out;
+  }
+  @keyframes calendar-reveal {
+    from {
+      opacity: 0.45;
+    }
+  }
+}
+
+.workspace
+  .calendar
+  .block-event[data-completed]:not(.linked, :hover, :focus-visible)
+  > span {
+  opacity: 0.75;
+}

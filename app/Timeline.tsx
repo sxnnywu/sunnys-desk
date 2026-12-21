@@ -37,6 +37,7 @@ import { catIcon } from "./ui";
 import { weekRows } from "./SplitTools";
 import CatchUp, { Replan } from "./CatchUp";
 import { filteredRows, isNow, type PlannerProps } from "./Planner";
+import { RowMotion } from "./RowMotion";
 
 export function Dates({ p }: { p: PlannerProps }) {
   const start = monday(p.date);
@@ -195,7 +196,9 @@ function Entry({
           aria-label={(done ? "Reopen " : "Complete ") + item.title}
           onClick={() => p.toggle(item)}
         >
-          <span>{done && <Check size={13} strokeWidth={2.6} />}</span>
+          <span>
+            <Check aria-hidden="true" size={13} strokeWidth={2.6} />
+          </span>
         </button>
       ) : (
         <button
@@ -275,7 +278,14 @@ export function TimelineDay({
       ? groups.some((g) => g.items.some((i) => i.id === inline.id))
       : rows.some((i) => i.id === inline.id));
   return (
-    <>
+    <RowMotion
+      key={category}
+      className="tl-rows"
+      selector=".tl-chain > li, .st-day, .st-inline"
+      watch={[p.items, inline?.id, p.filter, showPast]}
+      disabled={p.preview}
+      resize={foldPast}
+    >
       {category ? (
         <div className="st-week-title">
           <i data-cat={category} />
@@ -410,7 +420,7 @@ export function TimelineDay({
           </li>
         )}
       </ol>
-    </>
+    </RowMotion>
   );
 }
 export default function Timeline({
@@ -439,8 +449,10 @@ export default function Timeline({
         )}
         <h1>
           <button aria-label="Jump to date" onClick={() => p.open("jump")}>
-            {label(p.date, { weekday: "long" })},{" "}
-            <em>{label(p.date, { month: "long", day: "numeric" })}</em>
+            <span key={p.date}>
+              {label(p.date, { weekday: "long" })},{" "}
+              <em>{label(p.date, { month: "long", day: "numeric" })}</em>
+            </span>
           </button>
         </h1>
         {weekControl ?? (
