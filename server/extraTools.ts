@@ -72,7 +72,8 @@ function metadata(tool: string) {
       destructiveHint:
         tool === "update_learning_item" || tool === "manage_shelf_collection",
       idempotentHint: true,
-      openWorldHint: false,
+      openWorldHint:
+        tool === "save_learning_item" || tool === "update_learning_item",
     },
     _meta: {
       securitySchemes: [
@@ -198,7 +199,7 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
       ...metadata("save_learning_item"),
       title: "Save a Shelf item",
       description:
-        "Save a title to the Shelf when asked. Defaults to Saved. Put URLs and episode details in description, personal reflections in notes. Missing tags are created. Dates use YYYY-MM-DD. Leaves the planner unchanged.",
+        "Save a title to the Shelf when asked. Defaults to Saved. For books use category Books. The bookshelf looks up the title in public book catalogs for a cover. Put URLs and episode details in description, personal reflections in notes. Missing tags are created. Dates use YYYY-MM-DD. Leaves the planner unchanged.",
       inputSchema: createSchema.extend({ requestId }),
     },
     ({ requestId, ...input }) =>
@@ -221,7 +222,7 @@ export function registerExtraTools(server: McpServer, grant: Grant) {
       ...metadata("update_learning_item"),
       title: "Update a Shelf item",
       description:
-        "Edit one item when asked. Pass its latest id and version. Omit unchanged fields. Use addTags/removeTags or appendNotes for incremental edits, tags or notes to replace, null to clear optional details. Move within Up next with queuePosition (1 is first). Set status Archived to archive or any other status to restore. Only send action delete alone with the identifiers for explicit permanent deletion.",
+        "Edit one item when asked. Pass its latest id and version. Omit unchanged fields. Changing a book title or moving an item to Books triggers a public catalog lookup by title for a cover. Use addTags/removeTags or appendNotes for incremental edits, tags or notes to replace, null to clear optional details. Move within Up next with queuePosition (1 is first). Set status Archived to archive or any other status to restore. Only send action delete alone with the identifiers for explicit permanent deletion.",
       inputSchema: patchSchema.extend({
         requestId,
         id: shelfId,

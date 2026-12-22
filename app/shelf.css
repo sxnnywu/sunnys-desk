@@ -531,3 +531,26 @@ td.sh-date,
     width: 28px;
   }
 }
+
+.sh.sh-books .ex-feedback {
+  position: fixed;
+  z-index: 12;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(18px, env(safe-area-inset-bottom));
+  max-width: 94vw;
+  background: #332d27;
+  color: #fffaf3;
+  padding: 9px 15px;
+  box-shadow: 0 3px 8px #39322f25;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+.sh.sh-books .ex-feedback button {
+  color: #e7d4ff;
+}
+@container desk (max-width:420px) {
+  .sh-tabs button svg {
+    display: none;
+  }
+}

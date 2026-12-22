@@ -348,7 +348,9 @@ test("two independently approved clients read the same planner and can be revoke
             tool.name === "update_learning_item" ||
             tool.name === "manage_shelf_collection",
           idempotentHint: true,
-          openWorldHint: false,
+          openWorldHint:
+            tool.name === "save_learning_item" ||
+            tool.name === "update_learning_item",
         });
         expect(tool._meta?.securitySchemes).toEqual([
           {

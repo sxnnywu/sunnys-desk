@@ -23,6 +23,12 @@ flowchart TD
     Items -->|Tags| Collections[Collections and pins]
 ```
 
+## Book covers
+
+Saving or renaming a book from the dashboard or MCP starts a background title search on Open Library. When needed, the server checks public edition ISBNs with Google Books. An optional server-side `GOOGLE_BOOKS_API_KEY` also enables direct title searches there. Author hints stay local to the desk.
+
+Cover IDs and manual choices live in a separate private `workspace/book-covers.json` file. Cover updates leave the planner version and undo history intact. Unmatched books use illustrated covers. Open a book and choose **Change cover** to pick another edition.
+
 ## Scheduling engine
 
 Fixed events stay put during automatic planning. Manual edits can override a single occurrence. Nested routines share their parent’s time.

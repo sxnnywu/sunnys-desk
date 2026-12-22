@@ -15,8 +15,10 @@ import { localFolder } from "./access";
 import type { ChangeHistory } from "./scheduleChanges";
 import type { ExtraReceipt } from "./extraStorage";
 import type { Item } from "../lib/planner";
+import type { CoverEntry } from "../lib/bookCovers";
+import { scheduleCoverUpdates } from "./coverUpdates";
 
-type Store = "desk" | "connections";
+type Store = "desk" | "connections" | "book-covers";
 export type Stored = {
   document: unknown;
   version: string;
@@ -25,7 +27,7 @@ export type Stored = {
 };
 function localRead(dir: string, name: Store): Stored {
   const path = join(dir, name + ".json");
-  if (name === "connections" && !existsSync(path))
+  if (name !== "desk" && !existsSync(path))
     return { document: null, version: "empty" };
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -38,7 +40,7 @@ function localRevision(path: string) {
 async function readIfChanged(name: Store, revision?: string) {
   const folder = localFolder();
   if (folder) {
-    if (name === "connections")
+    if (name !== "desk")
       return { record: localRead(folder, name), etag: undefined };
     // Local saves replace the file atomically. Check before reading so a
     // concurrent rename can at worst cause one extra read on the next poll.
@@ -76,10 +78,7 @@ type Mutation = (record: Stored) => Stored | null;
 async function mutate(name: Store, change: Mutation) {
   const folder = localFolder();
   if (folder) {
-    const lock = join(
-      folder,
-      name === "desk" ? "saving.lock" : "connections.lock",
-    );
+    const lock = join(folder, name === "desk" ? "saving.lock" : name + ".lock");
     let fd;
     try {
       fd = openSync(lock, "wx", 0o600);
@@ -142,6 +141,48 @@ async function mutate(name: Store, change: Mutation) {
 export const readDesk = () => readStore("desk");
 export const readDeskSince = (revision: string) =>
   readIfChanged("desk", revision);
+
+// Cover metadata has an independent ETag. A late catalog response must never
+// change the planner version, invalidate an undo, or replace a manual choice.
+export async function readCoverEntries() {
+  const { record } = await readStore("book-covers");
+  return (record.document ?? []) as CoverEntry[];
+}
+export async function mergeCoverEntries(
+  changes: CoverEntry[],
+  removed: { id: string; title: string }[] = [],
+) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await mutate("book-covers", (current) => {
+      const entries = new Map(
+        ((current.document ?? []) as CoverEntry[]).map((e) => [e.id, e]),
+      );
+      let changed = false;
+      for (const old of removed) {
+        if (entries.get(old.id)?.title === old.title) {
+          entries.delete(old.id);
+          changed = true;
+        }
+      }
+      for (const entry of changes) {
+        const prev = entries.get(entry.id);
+        if (
+          !entry.manual &&
+          prev?.title === entry.title &&
+          (prev.manual || prev.cover)
+        )
+          continue;
+        entries.set(entry.id, entry);
+        changed = true;
+      }
+      return changed
+        ? { version: randomUUID(), document: [...entries.values()] }
+        : current;
+    });
+    if (result) return (result.record.document ?? []) as CoverEntry[];
+  }
+  throw Error("Concurrent cover update");
+}
 
 // Outgoing links can be assigned or removed after the planner save. Keep
 // Google's incoming events (including their source identity) in the comparison.
@@ -225,10 +266,20 @@ async function commitDesk(change: (record: Stored) => Stored) {
   // Re-run the *checks* against the winner if two writes raced. Caller must
   // still match the version it read, even if only the queue changed.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await mutate("desk", (record) =>
-      carryForward(record, change(record)),
-    );
-    if (next) return next;
+    let previous: Stored | undefined;
+    const next = await mutate("desk", (record) => {
+      previous = record;
+      return carryForward(record, change(record));
+    });
+    if (next) {
+      if (
+        previous &&
+        previous.version !== next.record.version &&
+        !localFolder()
+      )
+        scheduleCoverUpdates(previous.document, next.record.document);
+      return next;
+    }
   }
   throw Error("Concurrent save");
 }

@@ -1,0 +1,101 @@
+.bj-jacket,
+.bj-jacket img,
+.bj-jacket:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+}
+.bj-jacket {
+  overflow: hidden;
+  isolation: isolate;
+  background: #f4ead6;
+}
+.bj-jacket img {
+  object-fit: fill;
+}
+.bj-jacket:after {
+  content: "";
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px #fff4,
+    inset 0 -2px #40271420,
+    inset -1px 0 #40271427;
+  background: linear-gradient(
+    90deg,
+    #15110857 0%,
+    #ffffff1c 2.2%,
+    #fff2 3.3%,
+    #0001 5.4%,
+    #0003 6.2%,
+    #fff3 7.1%,
+    transparent 10%,
+    transparent 90%,
+    #fff1
+  );
+}
+.bj-picker {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.bj-about,
+.bj-query {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bj-about a {
+  display: block;
+  text-decoration: underline;
+}
+.bj-about span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bj-query {
+  margin: 8px 0;
+}
+.bj-query input {
+  flex: 1;
+  min-width: 0;
+}
+.bj-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.bj-choices button:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 4px;
+  font-size: 13px;
+  color: var(--ink);
+  border-radius: 4px;
+}
+.bj-choices button:is(:hover, [aria-pressed="true"]) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.bj-choices img {
+  width: 100%;
+  aspect-ratio: 5/7;
+  object-fit: contain;
+}
+.bj-choices :is(span, small) {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

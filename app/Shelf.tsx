@@ -49,6 +49,8 @@ import { useShelf, type ExtraStore } from "./useShelf";
 import { PasteShelf, PlanShelf } from "./ShelfDialogs";
 import { Description, FlagIcon, flagLabels, ShelfEditor } from "./ShelfEditor";
 import { LibraryTools, ManageCollections } from "./ShelfControls";
+import { Bookshelf } from "./Bookshelf";
+import { BookCovers } from "./BookJacket";
 import "./shelf.css";
 
 type Props = ExtraStore & {
@@ -78,6 +80,11 @@ const size = (value: unknown) =>
 
 export function Shelf(store: Props) {
   const [shelf, save, shelfTags, storageError] = useShelf(store);
+  const books = useMemo(
+    () => shelf.filter((b) => b.category === "Books"),
+    [shelf],
+  );
+  const [booksOpen, showBooks] = useState(() => books.length > 0);
   const [view, setView] = useState<View>("Library");
   const [query, setQuery] = useState<Search>({});
   const [limit, setLimit] = useState(30);
@@ -92,6 +99,11 @@ export function Shelf(store: Props) {
     after: ShelfState;
     message: string;
   }>();
+  useEffect(() => {
+    if (!booksOpen || !undo) return;
+    const timer = window.setTimeout(() => remember(undefined), 6500);
+    return () => window.clearTimeout(timer);
+  }, [undo, booksOpen]);
   const state = useMemo(() => ({ shelf, shelfTags }), [shelf, shelfTags]);
   const groups = useMemo(() => collections(state), [state]);
   // A tag can disappear in a merge or rename on another device.
@@ -169,6 +181,15 @@ export function Shelf(store: Props) {
   function update(item: Reading, patch: Patch) {
     attempt(() => commit((next) => updateReading(next, item.id, patch, TODAY)));
   }
+  function saveBook(change: (draft: ShelfState) => void, message: string) {
+    try {
+      commit(change, message);
+      return true;
+    } catch (e) {
+      fail((e as Error).message);
+      return false;
+    }
+  }
   function add(inputs: CreateInput[], batch = false) {
     commit(
       (next) => {
@@ -209,6 +230,93 @@ export function Shelf(store: Props) {
       />
     );
   }
+  const feedback = undo?.after.shelf === shelf && (
+    <div className="ex-feedback" role="status">
+      <span>{undo.message}</span>
+      <button
+        onClick={() =>
+          attempt(() => {
+            save(undo.before);
+            remember(undefined);
+            filter({});
+          })
+        }
+      >
+        <Undo2 size={14} />
+        Undo
+      </button>
+      <button aria-label="Dismiss" onClick={() => remember(undefined)}>
+        <X size={14} />
+      </button>
+    </div>
+  );
+  const editorModal = editor && (
+    <ShelfEditor
+      {...editor}
+      tagNames={groups.map((g) => g.name)}
+      close={() => edit(undefined)}
+      save={(patch) => {
+        if (editor.entry) {
+          const id = editor.entry.id;
+          commit((next) => updateReading(next, id, patch, TODAY));
+          edit(undefined);
+        } else {
+          const input = createSchema.safeParse(patch);
+          if (!input.success)
+            throw new RangeError(input.error.issues[0].message);
+          add([input.data]);
+        }
+      }}
+      remove={
+        editor.entry
+          ? () => {
+              commit(
+                (next) => deleteReading(next, editor.entry!.id),
+                "Item deleted",
+              );
+              edit(undefined);
+            }
+          : undefined
+      }
+    />
+  );
+  if (booksOpen)
+    return (
+      <div className="sh sh-books">
+        {(storageError || error) && <p role="alert">{storageError || error}</p>}
+        <BookCovers live={store.live} books={books}>
+          <Bookshelf
+            books={books}
+            add={(title) =>
+              saveBook(
+                (next) =>
+                  createReading(
+                    next,
+                    { title, category: "Books" },
+                    crypto.randomUUID(),
+                    TODAY,
+                  ),
+                "Added to TBR",
+              )
+            }
+            update={(item, patch) =>
+              saveBook(
+                (next) => updateReading(next, item.id, patch, TODAY),
+                patch.status === "Finished"
+                  ? "Book finished"
+                  : patch.status
+                    ? "Book moved"
+                    : "Saved",
+              )
+            }
+            edit={editItem}
+            exit={() => showBooks(false)}
+          />
+        </BookCovers>
+        {feedback}
+        {editorModal}
+      </div>
+    );
   const filtered = !!(
     query.category ||
     query.status ||
@@ -275,6 +383,10 @@ export function Shelf(store: Props) {
       </div>
       {(storageError || error) && <p role="alert">{storageError || error}</p>}
       <div className="sh-tabs" role="group" aria-label="Shelf view">
+        <button onClick={() => showBooks(true)}>
+          <BookOpen size={17} />
+          Books
+        </button>
         {views.map((v) => {
           const Icon = symbols[v];
           return (
@@ -326,26 +438,7 @@ export function Shelf(store: Props) {
           </button>
         )}
       </div>
-      {undo?.after.shelf === shelf && (
-        <div className="ex-feedback" role="status">
-          <span>{undo.message}</span>
-          <button
-            onClick={() =>
-              attempt(() => {
-                save(undo.before);
-                remember(undefined);
-                filter({});
-              })
-            }
-          >
-            <Undo2 size={14} />
-            Undo
-          </button>
-          <button aria-label="Dismiss" onClick={() => remember(undefined)}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {feedback}
       <section className="ex-paper sh-paper" aria-label={view}>
         {view === "Library" && (
           <LibraryTools query={query} change={filter} groups={groups} />
@@ -409,36 +502,7 @@ export function Shelf(store: Props) {
           </details>
         )}
       </section>
-      {editor && (
-        <ShelfEditor
-          {...editor}
-          tagNames={groups.map((g) => g.name)}
-          close={() => edit(undefined)}
-          save={(patch) => {
-            if (editor.entry) {
-              const id = editor.entry.id;
-              commit((next) => updateReading(next, id, patch, TODAY));
-              edit(undefined);
-            } else {
-              const input = createSchema.safeParse(patch);
-              if (!input.success)
-                throw new RangeError(input.error.issues[0].message);
-              add([input.data]);
-            }
-          }}
-          remove={
-            editor.entry
-              ? () => {
-                  commit(
-                    (next) => deleteReading(next, editor.entry!.id),
-                    "Item deleted",
-                  );
-                  edit(undefined);
-                }
-              : undefined
-          }
-        />
-      )}
+      {editorModal}
       {dialog === "tags" && (
         <ManageCollections
           groups={groups}
