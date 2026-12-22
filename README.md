@@ -23,7 +23,15 @@ flowchart TD
     Items -->|Tags| Collections[Collections and pins]
 ```
 
-## Book covers
+## Shelf
+
+Browse **Books**, **Podcasts**, **Journal prompts**, **Rabbit holes** and **Resources** by format or shared topic. **All media** keeps the full library, imports and planner links. Topic names are the same tags used by the [five MCP tools](docs/mcp.md#saving-and-finding-shelf-items).
+
+Podcasts in rotation track shows without recording playback. Mark a paper journal prompt used today or choose an earlier date. Rabbit holes stay together on a topic board with built-in drawings. Resources groups articles, websites, courses and YouTube.
+
+Podcast and resource previews load near the viewport. The desk looks up show titles or IDs with Apple Podcasts and uses identifiers from supported YouTube, English Wikipedia, GitHub and Coursera links. Other links use local illustrations. The browser reuses up to 64 previews in memory for up to three hours.
+
+### Book covers
 
 Saving or renaming a book from the dashboard or MCP starts a background title search on Open Library. When needed, the server checks public edition ISBNs with Google Books. An optional server-side `GOOGLE_BOOKS_API_KEY` also enables direct title searches there. Author hints stay local to the desk.
 

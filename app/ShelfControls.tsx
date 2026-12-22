@@ -253,7 +253,9 @@ export function ManageCollections({
   save,
   close,
   open,
+  topics = false,
 }: {
+  topics?: boolean;
   groups: Collections;
   save: (input: TagInput) => void;
   close: () => void;
@@ -276,12 +278,14 @@ export function ManageCollections({
   }
   return (
     <ShelfDialog
-      name="Manage collections"
+      name={topics ? "Manage topics" : "Manage collections"}
       close={close}
       editing={!!name || !!action}
     >
       <p>
-        Each tag is a collection. Changes apply to every item with that tag.
+        {topics
+          ? "Topics use your Shelf tags. A change applies across all five sections."
+          : "Each tag is a collection. Changes apply to every item with that tag."}
       </p>
       {action ? (
         <form
@@ -360,8 +364,8 @@ export function ManageCollections({
             }}
           >
             <input
-              placeholder="New tag"
-              aria-label="New tag"
+              placeholder={topics ? "New topic" : "New tag"}
+              aria-label={topics ? "New topic" : "New tag"}
               maxLength={80}
               value={name}
               required

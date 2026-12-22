@@ -19,6 +19,37 @@ export function safeShelfUrl(value?: string): string | undefined {
   }
 }
 
+// Only the video ID may be used to build a thumbnail URL. Never use the
+// supplied host, query or path as a fetch target.
+export function youtubeId(url: URL): string | undefined {
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.port
+  )
+    return;
+  const host = url.hostname;
+  const path = url.pathname.replace(/\/$/, "");
+  let id: string | null | undefined;
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    id = path.slice(1);
+  } else if (/^(?:(?:www|m|music)\.)?youtube\.com$/.test(host)) {
+    id =
+      path === "/watch"
+        ? url.searchParams.get("v")
+        : path.match(/^\/(?:shorts|live|embed)\/([^/]+)$/)?.[1];
+  } else if (/^(?:www\.)?youtube-nocookie\.com$/.test(host)) {
+    id = path.match(/^\/embed\/([^/]+)$/)?.[1];
+  }
+  if (id && /^[\w-]{11}$/.test(id)) return id;
+}
+
+export function videoCategory(link?: string): "Videos" | undefined {
+  const href = safeShelfUrl(link);
+  return href && youtubeId(new URL(href)) ? "Videos" : undefined;
+}
+
 export function shelfTitle(title?: string, url?: string) {
   if (title?.trim()) return title.trim();
   const href = safeShelfUrl(url);
@@ -41,6 +72,33 @@ export const categories = [
   "Courses",
   "Resources",
   "Ideas",
+  "Journal prompts",
+  "Rabbit holes",
+] as const;
+export const shelfSections = [
+  "Books",
+  "Podcasts",
+  "Journal prompts",
+  "Rabbit holes",
+  "Resources",
+] as const;
+export const illustrations = [
+  "Café",
+  "Moon",
+  "Music",
+  "Street",
+  "Letters",
+  "Seedling",
+  "Lamp",
+  "Books",
+  "Type",
+  "Magnifier",
+  "Globe",
+  "Lightbulb",
+  "Scales",
+  "Atom",
+  "Chart",
+  "Brain",
 ] as const;
 export const statuses = [
   "Saved",
@@ -66,6 +124,53 @@ export const cleanTag = (name: string) =>
   name.normalize("NFKC").trim().replace(/\s+/gu, " ");
 export const tagKey = (name: string) => cleanTag(name).toLowerCase();
 
+const promptLabel = /^journal[ _-]?prompts?$/;
+const rabbitLabel = /^rabbit[ _-]?holes?$/;
+// Keep imported workflow labels searchable in All media without letting
+// a reading list or priority outweigh the subjects in the topic browser.
+export function isShelfTopic(name: string) {
+  const key = tagKey(name);
+  return (
+    !promptLabel.test(key) &&
+    !rabbitLabel.test(key) &&
+    !/^(?:tbr|to be read|(?:low|medium|high) priority)$/.test(key)
+  );
+}
+
+// Some early imports have only a format tag. Give those questions an
+// editable subject on conversion, never overriding or restoring a user's
+// choice. No saved links, descriptions or journal text leave the desk.
+const legacySubjects: [string, RegExp][] = [
+  [
+    "History & Society",
+    /\b(histor\w+|ancient|civilization\w*|empires?|dynast\w+|century|ages?|silk|printing|religion\w*|politic\w*|geopolitic\w*|cultur\w*|govern\w*|power|societ\w*|social|democra\w*)\b/i,
+  ],
+  [
+    "Business & Strategy",
+    /\b(econom\w+|incentives?|monetary|markets?|capital\w*|costs?|trade|financ\w+|monopol\w*|margin\w*|regulat\w+|supply|demand|invest\w*|wealth|business|strategy|principal|commons|resource\w*|pareto|gresham|goodhart)\b/i,
+  ],
+  [
+    "Science & Technology",
+    /\b(scien\w*|technolog\w*|systems?|feedback|physics|quantum|energy|time|tectonic\w*|entropy|evolution\w*|biolog\w*|\w*genetic\w*|genes?|crispr|cryptograph\w*|immun\w*|earth|space|particles?|string|waves?|frequency|cymatics|data|comput\w*|ai|llms?|language|blockchain|semiconductors?|networks?|trilateration|bayes\w*|regression|theorem\w*|probabilit\w*|statistics)\b/i,
+  ],
+  [
+    "Psychology & Self-Development",
+    /\b(psycholog\w*|cogniti\w*|bias\w*|communicat\w*|neuro\w*|ego|mind\w*|motivat\w*|decision\w*|emotion\w*|self|desire|habit\w*|memory|status|behaviou?r\w*|perception|attent\w*|effects?|fear|confidence|anxiety|attachment|stress|fatigue|fallac\w*)\b/i,
+  ],
+  [
+    "Philosophy",
+    /\b(ethic\w*|logic\w*|reasoning|philosoph\w*|moral\w*|meaning|virtue|truth|beliefs?|exist\w*|paradox\w*|razor|knowledge|stoic\w*)\b/i,
+  ],
+  [
+    "Creativity",
+    /\b(creativ\w*|art|artist\w*|music\w*|design\w*|writ\w*|story\w*|photograph\w*|color|architect\w*)\b/i,
+  ],
+  [
+    "Mental models",
+    /\b(laws?|principle\w*|thinking|models?|inversion|circle|context|patterns?|order|problem\w*|theor\w+|rules?|territory|fence|safety|curse|heuristic\w*)\b/i,
+  ],
+];
+
 const line = (max: number) =>
   z
     .string()
@@ -82,15 +187,31 @@ const tag = z
     (s) => !/\p{Cc}/u.test(cleanTag(s)),
     "Use a tag without control characters.",
   );
-const tags = z.array(tag).max(100);
+const tags = z
+  .array(tag)
+  .max(100)
+  .describe(
+    "Shared Shelf topics. Reuse matching tag names and include all relevant topics.",
+  );
 const date = z.iso.date().describe("Local date (YYYY-MM-DD).");
 const rating = z.int().min(1).max(5);
 const position = z
   .int()
   .min(1)
   .describe("One-based position in Up next. Move to 1 for first.");
-const category = z.enum(categories);
-const status = z.enum(statuses);
+const category = z
+  .enum(categories)
+  .describe(
+    "Use Videos for YouTube and Resources for websites. Articles and Courses have their own categories in the Resources section.",
+  );
+const status = z
+  .enum(statuses)
+  .describe(
+    "In progress means a podcast is in rotation. Journal prompts and Videos skip In progress and Paused. Rabbit holes allow Saved, Finished or Archived.",
+  );
+const illustration = z
+  .enum(illustrations)
+  .describe("Optional Rabbit holes illustration. Omit for automatic matching.");
 const notes = z.string().max(50_000);
 const description = z
   .string()
@@ -100,6 +221,7 @@ const description = z
 export const createSchema = z.strictObject({
   title: line(240),
   category: category.optional(),
+  illustration: illustration.optional(),
   status: status.optional(),
   description: description.optional(),
   tags: tags.optional(),
@@ -116,6 +238,7 @@ export const createSchema = z.strictObject({
 
 export const patchSchema = createSchema.partial().extend({
   category: category.nullable().optional(),
+  illustration: illustration.nullable().optional(),
   description: description.nullable().optional(),
   notes: notes.nullable().optional(),
   rating: rating.nullable().optional(),
@@ -147,6 +270,12 @@ export const searchSchema = z.strictObject({
   view: z.enum(["Continue", "Up next", "Library"]).optional(),
   query: z.string().max(240).optional(),
   status: z.enum([...statuses, "All"]).optional(),
+  section: z
+    .enum(shelfSections)
+    .describe(
+      "Browse by dashboard section. Resources includes articles, websites, courses, videos and other media.",
+    )
+    .optional(),
   category: category.optional(),
   tags: z
     .array(tag)
@@ -194,6 +323,29 @@ export type ShelfState = {
   shelfTags?: z.infer<typeof catalogSchema>;
 };
 
+export function shelfSection(
+  category?: Reading["category"],
+): (typeof shelfSections)[number] {
+  switch (category) {
+    case "Books":
+    case "Podcasts":
+    case "Journal prompts":
+    case "Rabbit holes":
+      return category;
+    default:
+      return "Resources";
+  }
+}
+
+export function shelfStatuses(
+  category?: Reading["category"],
+): readonly Reading["status"][] {
+  if (category === "Rabbit holes") return ["Saved", "Finished", "Archived"];
+  if (category === "Journal prompts" || category === "Videos")
+    return ["Saved", "Up next", "Finished", "Archived"];
+  return statuses;
+}
+
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (result.success) return result.data;
@@ -209,7 +361,50 @@ function reading(fields: Record<string, unknown>) {
   const present = Object.entries(fields).filter(
     ([, value]) => value !== undefined,
   );
-  return parse(itemSchema, Object.fromEntries(present));
+  const item = parse(itemSchema, Object.fromEntries(present));
+  // Old clients used Ideas with a format tag. Preserve all tags, and leave
+  // generic questions and ambiguous combinations alone.
+  if (item.category === "Ideas") {
+    const labels = item.tags.map(tagKey);
+    const prompt = labels.some((t) => promptLabel.test(t));
+    const rabbit = labels.some((t) => rabbitLabel.test(t));
+    if (prompt !== rabbit) {
+      item.category = prompt ? "Journal prompts" : "Rabbit holes";
+      if (rabbit && labels.length === 1) {
+        const subject = legacySubjects.find(([, rule]) =>
+          rule.test(item.title),
+        );
+        if (subject) item.tags.push(subject[0]);
+      }
+    }
+  }
+  return item;
+}
+
+// Apply the new format rules on writes. Existing items (e.g. a paused
+// video) can still be loaded, searched and retagged without losing history.
+function validateChange(item: Reading, today: string, previous?: Reading) {
+  const { category, status, finishedOn } = item;
+  const sameState =
+    previous?.category === category && previous?.status === status;
+  if (!sameState && !shelfStatuses(category).includes(status))
+    throw new RangeError(
+      `Choose a status for ${category} from ${shelfStatuses(category).join(", ")}.`,
+    );
+  if (item.illustration && category !== "Rabbit holes")
+    throw new RangeError("Choose an illustration only for Rabbit holes.");
+  if (category !== "Journal prompts") return;
+  if (hasNotes(item) && item.notes !== previous?.notes)
+    throw new RangeError(
+      "Keep journal responses on paper. Mark the prompt Finished to record its use.",
+    );
+  if (sameState && finishedOn === previous?.finishedOn) return;
+  if (status === "Finished" && !finishedOn)
+    throw new RangeError("Supply the date this prompt was used.");
+  if (finishedOn && finishedOn > today)
+    throw new RangeError("A prompt's use date must be today or earlier.");
+  if (finishedOn && status !== "Finished" && status !== "Archived")
+    throw new RangeError("Mark the prompt Finished to record a use date.");
 }
 
 function canonicalTags(names: Map<string, string>, values: string[]) {
@@ -339,6 +534,10 @@ export function createReading(
   const automatic = transitionDates(undefined, status, today);
   const item = reading({
     ...values,
+    category:
+      values.category ??
+      videoCategory(values.description) ??
+      videoCategory(values.title),
     savedOn: values.savedOn ?? automatic.savedOn,
     startedOn: values.startedOn ?? automatic.startedOn,
     finishedOn: values.finishedOn ?? automatic.finishedOn,
@@ -348,6 +547,7 @@ export function createReading(
       ? canonicalTags(tagNames(state), values.tags)
       : [],
   });
+  validateChange(item, today);
   state.shelf.unshift(item);
   if (status === "Up next") reindex(state);
   return item;
@@ -410,7 +610,10 @@ export function updateReading(
     );
   }
   if (status !== "Up next") delete draft.queuePosition;
+  if (draft.category !== "Rabbit holes" && fields.illustration === undefined)
+    delete draft.illustration;
   const next = reading(draft);
+  validateChange(next, today, current);
   state.shelf[index] = next;
   if (queuePosition) reindex(state, { item: next, to: queuePosition });
   else if (
@@ -557,6 +760,7 @@ export function searchShelf(entries: Reading[], input: Search = {}) {
     if (q.status && q.status !== "All" && q.status !== item.status)
       return false;
     if (q.category && item.category !== q.category) return false;
+    if (q.section && shelfSection(item.category) !== q.section) return false;
     if (q.rating && item.rating !== q.rating) return false;
     if (q.minRating && (!item.rating || item.rating < q.minRating))
       return false;

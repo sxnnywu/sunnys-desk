@@ -1,7 +1,9 @@
 import {
   safeShelfUrl,
   shelfCaptureError,
+  shelfStatuses,
   shelfTitle,
+  videoCategory,
   tagKey,
   createSchema,
   type CreateInput,
@@ -13,9 +15,13 @@ export function capture(text: string): CreateInput {
   const issue = shelfCaptureError(value);
   if (issue) throw new RangeError(issue);
   const link = safeShelfUrl(value);
-  return link
-    ? { title: shelfTitle(undefined, link), description: link }
-    : { title: value };
+  if (!link) return { title: value };
+  const category = videoCategory(link);
+  return {
+    title: shelfTitle(undefined, link),
+    description: link,
+    ...(category && { category }),
+  };
 }
 
 type Row = { line: number; name: string; issue?: string; item?: CreateInput };
@@ -66,7 +72,7 @@ export function previewShelfImport(
         throw new RangeError("Check the link.");
       const item = {
         ...draft,
-        category,
+        category: category ?? draft.category ?? videoCategory(link),
         status,
         description: [detail, link].filter(Boolean).join("\n") || undefined,
       };
@@ -74,6 +80,8 @@ export function previewShelfImport(
         .filter(Boolean)
         .join(" · ");
       if (!item.title) throw new RangeError("Enter a title or link.");
+      if (!shelfStatuses(item.category).includes(status))
+        throw new RangeError(`Choose a different status for ${item.category}.`);
       if (!createSchema.safeParse(item).success)
         throw new RangeError("Check the title and description.");
       const id = key(item);

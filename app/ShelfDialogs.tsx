@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarPlus, Check, Link2, Unlink, X } from "lucide-react";
 import type { Reading } from "../lib/extrasData";
 import { label, time, TODAY, type Item } from "../lib/planner";
-import { categories, statuses, type CreateInput } from "../lib/shelf";
+import { categories, shelfStatuses, type CreateInput } from "../lib/shelf";
 import { previewShelfImport } from "../lib/shelfImport";
 
 export function ShelfDialog({
@@ -92,9 +92,11 @@ export function PasteShelf({
           Category
           <select
             value={category ?? ""}
-            onChange={(e) =>
-              setCategory((e.target.value || undefined) as Reading["category"])
-            }
+            onChange={(e) => {
+              const next = (e.target.value || undefined) as Reading["category"];
+              setCategory(next);
+              if (!shelfStatuses(next).includes(status)) setStatus("Saved");
+            }}
           >
             <option value="">No category</option>
             {categories.map((k) => (
@@ -108,7 +110,7 @@ export function PasteShelf({
             value={status}
             onChange={(e) => setStatus(e.target.value as typeof status)}
           >
-            {statuses.map((s) => (
+            {shelfStatuses(category).map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>

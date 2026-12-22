@@ -89,6 +89,55 @@ const shelf = async (page: Page) => {
 const wake = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
+test("AI saves and edits reach the open Shelf and its topic without reloading", async ({
+  page,
+}) => {
+  await openDesk(page, async () => {
+    await shelf(page);
+    await button(page, "Rabbit holes").click();
+    const question = "How do plants share nutrients?";
+    const prompt = "Where do I feel rooted?";
+    await call("save_learning_item", {
+      requestId: "garden",
+      title: question,
+      category: "Rabbit holes",
+      tags: ["Nature"],
+      illustration: "Seedling",
+    });
+    await expect(button(page, question)).toBeVisible(withinPoll);
+    await button(page, "By topic").click();
+    await expect(
+      page.getByRole("heading", { name: "Nature", exact: true }),
+    ).toBeVisible();
+    await call("save_learning_item", {
+      requestId: "roots",
+      title: prompt,
+      category: "Journal prompts",
+      tags: ["Nature"],
+      status: "Up next",
+    });
+    await expect(button(page, prompt)).toContainText("Up next", withinPoll);
+    const {
+      items: [item],
+    } = await call("find_learning_items", {
+      section: "Journal prompts",
+      tags: ["Nature"],
+    });
+    await call("update_learning_item", {
+      requestId: "used",
+      id: item.id,
+      version: item.version,
+      status: "Finished",
+      finishedOn: "2025-02-28",
+    });
+    await expect(button(page, prompt)).toContainText("Used", withinPoll);
+    await expect(button(page, question)).toBeVisible();
+    await button(page, "By format").click();
+    await button(page, "Journal prompts").click();
+    await expect(page.getByText("Used on Feb 28, 2025").first()).toBeVisible();
+  });
+});
+
 test("a collection merge updates the open manager, drops the retired filter and reflects an archive", async ({
   page,
 }) => {

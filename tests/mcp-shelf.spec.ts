@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Reading } from "../lib/extrasData";
 import { readDesk } from "../server/storage";
-import { call, grant, syntheticDesk } from "./mcpFixture";
+import { call, grant, rpc, syntheticDesk } from "./mcpFixture";
 
 const document = {
   schema: 1,
@@ -49,6 +49,137 @@ const edit = async ({ id, version }: Item, changes: Args) =>
       ...changes,
     })
   ).item as Item;
+
+test("MCP advertises and saves topic-tagged prompts, rabbit holes and resources using the dashboard's statuses", async () => {
+  await syntheticDesk(document, access, async () => {
+    const { result } = await (await rpc("tools/list", {})).json();
+    const schema = (name: string) =>
+      result.tools.find((t: { name: string }) => t.name === name).inputSchema;
+    expect(schema("save_learning_item").required.sort()).toEqual([
+      "requestId",
+      "title",
+    ]);
+    expect(schema("save_learning_item").properties.category.enum).toEqual(
+      expect.arrayContaining(["Rabbit holes", "Journal prompts"]),
+    );
+    expect(schema("save_learning_item").properties.illustration.enum).toContain(
+      "Café",
+    );
+    expect(
+      schema("update_learning_item").properties.illustration,
+    ).toBeDefined();
+    expect(schema("find_learning_items").properties.section.enum).toContain(
+      "Resources",
+    );
+    const prompt = await save({
+      title: "What felt different?",
+      category: "Journal prompts",
+      status: "Up next",
+      tags: ["Growth", "Creativity"],
+    });
+    const used = await edit(prompt, { status: "Finished" });
+    expect(used.finishedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const corrected = await edit(used, { finishedOn: "2024-02-29" });
+    expect(
+      (
+        await find({
+          section: "Journal prompts",
+          finishedFrom: "2024-02-29",
+          finishedTo: "2024-02-29",
+        })
+      ).items,
+    ).toEqual([corrected]);
+    await call(
+      "update_learning_item",
+      {
+        id: corrected.id,
+        version: corrected.version,
+        requestId: randomUUID(),
+        appendNotes: "No writing here",
+      },
+      true,
+    );
+    const unused = await edit(corrected, { status: "Saved" });
+    expect(unused.finishedOn).toBeUndefined();
+    const question = await save({
+      category: "Rabbit holes",
+      title: "How do trees communicate?",
+      illustration: "Seedling",
+      tags: ["Nature", "growth"],
+    });
+    expect(question).toMatchObject({
+      illustration: "Seedling",
+      tags: ["Nature", "Growth"],
+      section: "Rabbit holes",
+    });
+    await call(
+      "update_learning_item",
+      {
+        id: question.id,
+        version: question.version,
+        requestId: randomUUID(),
+        status: "Up next",
+      },
+      true,
+    );
+    expect((await find({ tags: ["Growth"] })).total).toBe(2);
+    const explored = await edit(question, {
+      status: "Finished",
+      illustration: null,
+    });
+    expect(explored.illustration).toBeUndefined();
+    expect((await find({ section: "Rabbit holes" })).items).toEqual([explored]);
+    const video = await save({
+      title: "Lecture",
+      description: "https://youtu.be/B9c_A3-ty98",
+    });
+    expect(video).toMatchObject({ section: "Resources", category: "Videos" });
+    await call(
+      "update_learning_item",
+      {
+        id: video.id,
+        version: video.version,
+        requestId: randomUUID(),
+        status: "In progress",
+      },
+      true,
+    );
+    const course = await save({
+      title: "Studio",
+      category: "Courses",
+      status: "In progress",
+    });
+    expect((await find({ section: "Resources" })).items).toEqual(
+      expect.arrayContaining([video, course]),
+    );
+    expect(
+      (await find({ section: "Podcasts", status: "In progress" })).items[0]
+        .title,
+    ).toBe("Listening notes");
+  });
+});
+
+test("an older client can save a tagged Idea and find its subject in Rabbit holes", async () => {
+  await syntheticDesk(document, access, async () => {
+    const question = await save({
+      title: "What is the history of the printing press?",
+      category: "Ideas",
+      tags: ["Rabbitholes"],
+    });
+    expect(question).toMatchObject({
+      section: "Rabbit holes",
+      category: "Rabbit holes",
+      tags: ["Rabbitholes", "History & Society"],
+    });
+    const results = await find({
+      section: "Rabbit holes",
+      tags: ["History & Society"],
+    });
+    expect(results.items).toEqual([question]);
+    const changed = await edit(question, { tags: ["Printmaking"] });
+    expect((await find({ tags: ["Printmaking"] })).items).toEqual([changed]);
+  });
+});
 
 test("MCP reads legacy items without modifying storage, persists a migration on edit and appends notes once", async () => {
   await syntheticDesk(document, access, async () => {

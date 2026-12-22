@@ -62,3 +62,43 @@ test("different episode links on one show are kept, repeated URLs are skipped", 
     [undefined, undefined, "Duplicate", "Duplicate", undefined, "Duplicate"],
   );
 });
+
+test("uncategorized YouTube captures and imports become Videos, while explicit formats win", () => {
+  const url = "https://youtu.be/B9c_A3-ty98";
+  assert.deepEqual(capture(url), {
+    title: "youtu.be",
+    description: url,
+    category: "Videos",
+  });
+  const text = "A talk\tSomeone\t" + url;
+  assert.equal(
+    previewShelfImport(text, [], undefined, "Saved")[0].item?.category,
+    "Videos",
+  );
+  assert.equal(
+    previewShelfImport(text, [], "Courses", "Saved")[0].item?.category,
+    "Courses",
+  );
+  assert.match(
+    previewShelfImport(text, [], undefined, "In progress")[0].issue!,
+    /Videos/,
+  );
+  assert.match(
+    previewShelfImport("Why?", [], "Rabbit holes", "Up next")[0].issue!,
+    /Rabbit holes/,
+  );
+  assert.deepEqual(
+    previewShelfImport(
+      "What gave me energy?",
+      [],
+      "Journal prompts",
+      "Up next",
+    )[0].item,
+    {
+      title: "What gave me energy?",
+      description: undefined,
+      category: "Journal prompts",
+      status: "Up next",
+    },
+  );
+});

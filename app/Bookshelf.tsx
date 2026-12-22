@@ -16,7 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CornerDownLeft,
-  Library,
+  History,
   NotebookPen,
   PencilLine,
   Plus,
@@ -33,7 +33,6 @@ type Props = {
   add: (title: string) => boolean;
   update: (item: Reading, patch: Patch) => boolean;
   edit: (item: Reading, focusNotes?: boolean) => void;
-  exit: () => void;
 };
 
 const headings = {
@@ -42,7 +41,7 @@ const headings = {
   tbr: "To be read",
 };
 type Rail = keyof typeof headings;
-type Browser = "search" | "queue" | "tbr";
+type Browser = "search" | "queue" | "tbr" | "finished";
 type Selection = { id: string; notes: boolean };
 
 function BookStack() {
@@ -76,7 +75,7 @@ function BookStack() {
 
 // Share one observer across a dialog, including later pages and search results.
 // Native image lazy loading alone can fetch several screens past the viewport.
-function createGridObserver() {
+export function createGridObserver() {
   let observer: IntersectionObserver;
   const pending = new Map<Element, () => void>();
   return (button: Element, load: () => void) => {
@@ -409,7 +408,13 @@ function BrowseBooks({
   );
   return (
     <BookDialog
-      title={view === "search" ? "Find a book" : headings[view]}
+      title={
+        view === "search"
+          ? "Find a book"
+          : view === "finished"
+            ? "Finished books"
+            : headings[view]
+      }
       close={close}
       wide
     >
@@ -596,7 +601,7 @@ function BookDetails({
   );
 }
 
-export function Bookshelf({ books, add, update, edit, exit }: Props) {
+export function Bookshelf({ books, add, update, edit }: Props) {
   const [adding, setAdding] = useState(false);
   const [browser, browse] = useState<Browser>();
   const [selection, setSelection] = useState<Selection>();
@@ -606,6 +611,7 @@ export function Bookshelf({ books, add, update, edit, exit }: Props) {
       current: searchShelf(books, { view: "Continue", status: "In progress" }),
       queue: searchShelf(books, { view: "Up next" }),
       tbr: searchShelf(books, { status: "Saved" }),
+      finished: searchShelf(books, { status: "Finished", sort: "finishedOn" }),
     }),
     [books],
   );
@@ -632,16 +638,16 @@ export function Bookshelf({ books, add, update, edit, exit }: Props) {
       <div className="bs-bar">
         <h1>Books</h1>
         <BookStack />
+        <span className="bs-spacer" />
         <button
           className="bs-exit bs-quiet"
-          aria-label="All media"
-          title="All media"
-          onClick={exit}
+          aria-label="Finished books"
+          title="Finished books"
+          onClick={() => browse("finished")}
         >
-          <Library size={17} />
-          <span>All media</span>
+          <History size={17} />
+          <span>Finished</span>
         </button>
-        <span className="bs-spacer" />
         <button
           className="bs-search"
           aria-label="Search books"

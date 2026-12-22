@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   categories,
+  illustrations,
+  isShelfTopic,
+  shelfSection,
+  shelfSections,
+  shelfStatuses,
   statuses,
   flags,
   createSchema,
@@ -16,6 +21,7 @@ import {
   safeShelfUrl,
   searchShelf,
   shelfTitle,
+  youtubeId,
   type Reading,
   type ShelfState,
 } from "./shelf.ts";
@@ -93,19 +99,260 @@ test("title alone creates an untagged Saved item, and only supported properties 
   );
 });
 
-test("all fixed categories and statuses can be selected without a workflow", () => {
+test("each category permits its own statuses and stays searchable by section", () => {
   const state: ShelfState = { shelf: [] };
-  assert.equal(categories.length, 8);
+  assert.equal(categories.length, 10);
   assert.equal(statuses.length, 7);
+  assert.deepEqual(shelfSections, [
+    "Books",
+    "Podcasts",
+    "Journal prompts",
+    "Rabbit holes",
+    "Resources",
+  ]);
   for (const category of categories) {
     createReading(state, { title: category, category }, category, today);
     for (const status of statuses) {
+      if (!shelfStatuses(category).includes(status)) {
+        const before = structuredClone(state);
+        assert.throws(
+          () => updateReading(state, category, { status }, today),
+          RangeError,
+        );
+        assert.throws(
+          () =>
+            createReading(
+              state,
+              { title: "Another", category, status },
+              "another",
+              today,
+            ),
+          RangeError,
+        );
+        assert.deepEqual(state, before);
+        continue;
+      }
       updateReading(state, category, { status }, today);
-      assert.deepEqual(ids(searchShelf(state.shelf, { category, status })), [
-        category,
-      ]);
+      assert.deepEqual(
+        ids(
+          searchShelf(state.shelf, {
+            category,
+            section: shelfSection(category),
+            status,
+          }),
+        ),
+        [category],
+      );
     }
   }
+  assert.deepEqual(shelfStatuses("Journal prompts"), [
+    "Saved",
+    "Up next",
+    "Finished",
+    "Archived",
+  ]);
+  assert.deepEqual(shelfStatuses("Videos"), shelfStatuses("Journal prompts"));
+  assert.deepEqual(shelfStatuses("Rabbit holes"), [
+    "Saved",
+    "Finished",
+    "Archived",
+  ]);
+  createReading(state, { title: "Undecided" }, "misc", today);
+  assert.deepEqual(
+    ids(
+      searchShelf(state.shelf, { section: "Resources", status: "All" }),
+    ).sort(),
+    [
+      "Articles",
+      "Courses",
+      "Film & TV",
+      "Ideas",
+      "Resources",
+      "Videos",
+      "misc",
+    ],
+  );
+});
+
+test("paper journal use takes the local date, supports correction and undo, and keeps writing off the Shelf", () => {
+  const state: ShelfState = { shelf: [] };
+  const category = "Journal prompts";
+  const prompt = { title: "What did I notice?", category } as const;
+  createReading(state, { ...prompt, status: "Up next" }, "p", today);
+  createReading(state, { title: "Next", status: "Up next" }, "n", today);
+  assert.equal(
+    updateReading(state, "p", { status: "Finished" }, tomorrow).finishedOn,
+    tomorrow,
+  );
+  assert.equal(state.shelf[0].queuePosition, 1);
+  assert.equal(
+    updateReading(state, "p", { finishedOn: today }, later).finishedOn,
+    today,
+  );
+  const before = structuredClone(state);
+  for (const patch of [
+    { finishedOn: null },
+    { finishedOn: later },
+    { notes: "Response" },
+    { appendNotes: "Response" },
+  ])
+    assert.throws(() => updateReading(state, "p", patch, tomorrow), RangeError);
+  assert.throws(
+    () => createReading(state, { ...prompt, notes: "Response" }, "bad", today),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      createReading(
+        state,
+        { ...prompt, status: "Finished", finishedOn: tomorrow },
+        "bad",
+        today,
+      ),
+    RangeError,
+  );
+  assert.deepEqual(state, before);
+  assert.equal(
+    updateReading(state, "p", { status: "Up next", queuePosition: 1 }, later)
+      .finishedOn,
+    undefined,
+  );
+  assert.deepEqual(ids(searchShelf(state.shelf, { view: "Up next" })), [
+    "p",
+    "n",
+  ]);
+  assert.throws(
+    () => updateReading(state, "p", { finishedOn: today }, later),
+    RangeError,
+  );
+});
+
+test("only rabbit holes have an optional illustration, including automatic mode", () => {
+  const state: ShelfState = { shelf: [] };
+  const title = "Why do cities grow?";
+  const category = "Rabbit holes";
+  assert.equal(new Set(illustrations).size, illustrations.length);
+  const first = createReading(
+    state,
+    { title, category, illustration: "Street" },
+    "r",
+    today,
+  );
+  assert.equal(first.illustration, "Street");
+  assert.equal(migrateShelf(state).shelf[0].illustration, "Street");
+  assert.equal(
+    updateReading(state, "r", { illustration: null }, today).illustration,
+    undefined,
+  );
+  updateReading(state, "r", { illustration: "Café" }, today);
+  assert.equal(
+    updateReading(state, "r", { category: "Articles" }, today).illustration,
+    undefined,
+  );
+  assert.throws(
+    () => updateReading(state, "r", { illustration: "Type" }, today),
+    RangeError,
+  );
+  assert.equal(
+    createSchema.safeParse({ title, category, illustration: "unknown" })
+      .success,
+    false,
+  );
+});
+
+test("explicit old format tags classify Ideas without guessing from titles, inventing history or discarding notes", () => {
+  const idea = { title: "Why?", category: "Ideas", status: "Saved" };
+  const old = {
+    shelf: [
+      {
+        ...idea,
+        id: "p",
+        tags: ["Journal   Prompt", "Creativity"],
+        notes: "Old context",
+        status: "Finished",
+      },
+      { ...idea, id: "r", tags: ["rabbit-holes"] },
+      { ...idea, id: "i", tags: ["Journal prompts", "Rabbit hole"] },
+      { ...idea, id: "q", tags: ["Journaling"] },
+      {
+        ...idea,
+        id: "v",
+        category: "Videos",
+        status: "Paused",
+        tags: ["Journal prompts"],
+      },
+    ],
+  };
+  const state = migrateShelf(old);
+  assert.deepEqual(
+    state.shelf.map((i) => i.category),
+    ["Journal prompts", "Rabbit holes", "Ideas", "Ideas", "Videos"],
+  );
+  assert.deepEqual(migrateShelf(state), state);
+  assert.equal(old.shelf[0].category, "Ideas");
+  const prompt = updateReading(state, "p", { addTags: ["Culture"] }, today);
+  assert.equal(prompt.notes, "Old context");
+  assert.equal(prompt.finishedOn, undefined);
+  assert.equal(
+    updateReading(state, "v", { title: "New title" }, today).status,
+    "Paused",
+  );
+});
+
+test("legacy Rabbitholes get editable subjects once and workflow tags stay searchable", () => {
+  const idea = {
+    title: "Why does memory fade?",
+    category: "Ideas",
+    status: "Saved",
+    tags: ["Rabbitholes"],
+  };
+  const state = migrateShelf({
+    shelf: [
+      { ...idea, id: "r" },
+      { ...idea, id: "s", tags: ["Rabbitholes", "Neuroscience"] },
+      { ...idea, id: "t", tags: ["Rabbitholes", "JournalPrompts"] },
+    ],
+  });
+  const [r, s, t] = state.shelf;
+  assert.equal(r.category, "Rabbit holes");
+  assert.deepEqual(r.tags, ["Rabbitholes", "Psychology & Self-Development"]);
+  assert.deepEqual(s.tags.filter(isShelfTopic), ["Neuroscience"]);
+  assert.equal(t.category, "Ideas");
+  assert.equal(searchShelf(state.shelf, { tags: ["Rabbitholes"] }).length, 3);
+  assert.deepEqual(
+    ["TBR", "High priority", "Low priority", "Art"].filter(isShelfTopic),
+    ["Art"],
+  );
+  updateReading(
+    state,
+    r.id,
+    { removeTags: ["Psychology & Self-Development"] },
+    today,
+  );
+  assert.deepEqual(migrateShelf(state).shelf[0].tags, ["Rabbitholes"]);
+  assert.deepEqual(idea.tags, ["Rabbitholes"]);
+});
+
+test("video identifiers only come from supported YouTube URLs", () => {
+  const id = "B9c_A3-ty98";
+  for (const url of [
+    "https://www.youtube.com/watch?v=" + id + "&t=30",
+    "https://youtu.be/" + id,
+    "https://youtube.com/shorts/" + id + "/",
+    "https://m.youtube.com/live/" + id,
+    "https://www.youtube-nocookie.com/embed/" + id,
+  ])
+    assert.equal(youtubeId(new URL(url)), id);
+  for (const url of [
+    "https://youtube.com.example.com/watch?v=" + id,
+    "https://youtube.com:123/watch?v=" + id,
+    "https://name@youtu.be/" + id,
+    "ftp://youtu.be/" + id,
+    "https://youtu.be/" + id + "/foo",
+    "https://youtu.be/" + id + "ab",
+    "https://youtube.com/playlist?list=" + id,
+  ])
+    assert.equal(youtubeId(new URL(url)), undefined);
 });
 
 test("start survives pause and reopen, finish survives archive and resets on re-completion", () => {

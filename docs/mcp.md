@@ -118,7 +118,7 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 | `get_schedule_change` | `{"requestId":"plan-001"}` | Status of a request from this connection |
 | `get_time_summary` | `{"date":"2027-03-01"}` | Planned minutes by day and category, automatic ends, overlaps and the previous week's total |
 | `find_learning_items` | `{"category":"Books","flags":["favourite"],"minRating":4}` | Matches and total. Pass `nextOffset` as `offset` for another page, or use `id` for one item |
-| `save_learning_item` | `{"requestId":"shelf-001","title":"Evening Walks"}` | A saved item with a stable ID and version. Use `description` for links and `notes` for reflections |
+| `save_learning_item` | `{"requestId":"shelf-001","title":"Evening Walks","category":"Podcasts","tags":["Nature","Culture"]}` | A saved item with a stable ID and version. Put links in `description` |
 | `update_learning_item` | `{"requestId":"shelf-002","id":"<item id>","version":"<item version>","status":"Up next","queuePosition":1}` | Updated item. Use `appendNotes`, `addTags` or `removeTags` for incremental changes |
 | `list_shelf_collections` | `{}` | Tag names, counts, pins and a collection version. Use `tags` in `find_learning_items` to get members |
 | `manage_shelf_collection` | `{"requestId":"shelf-003","version":"<collection version>","action":"rename","name":"Audio","target":"Listening"}` | Updated collection version. Also supports create, merge, remove, pin and unpin |
@@ -126,6 +126,22 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 | `log_meal` | `{"requestId":"meal-001","title":"Soup","meal":"Lunch"}` | Confirmation of a single meal. Only include calories or macro grams when supplied |
 
 For shelf and log writes, use a unique request ID per action. Retry the same action with identical arguments and ID. The desk keeps up to 100 recent receipts privately until the corresponding grants expire. Shelf actions leave the planner unchanged.
+
+### Saving and finding Shelf items
+
+Search for an existing item first. For a new item, supply a `category` and use `tags` for the shared topics that fit, such as Psychology and Creativity. Reuse names from `list_shelf_collections` where possible. A title alone still works. To browse one topic across formats, pass `{"tags":["Psychology"]}` to `find_learning_items`. Add `section` to narrow the search to one of the five dashboard sections. Use `category` to select an exact format.
+
+| Section | How to save and update |
+| --- | --- |
+| Books | Use `Books` and the book title. The desk looks up covers by title in public catalogs. |
+| Podcasts | Use `Podcasts` and the show title. `In progress` means in rotation. Queue another show with `Up next`. Playback is not tracked. For artwork the dashboard can look up a show by its title or Apple Podcasts ID. |
+| Journal prompts | Use `Journal prompts` and save only the question. `Saved` and `Up next` are unused prompts. Set `status` to `Finished` when used. The desk records the local date in `finishedOn`. Supply an earlier date if needed. Set `Saved` or `Up next` to undo. Keep journal entries on paper. |
+| Rabbit holes | Use `Rabbit holes` and relevant topics. `Saved` means unexplored and `Finished` means explored. Both stay on the board. Omit `illustration` for an automatic local drawing, select one of the listed names, or clear a manual choice with `null` on update. |
+| Resources | Use `Articles`, `Resources` for websites, `Courses` or `Videos` for YouTube. Include the URL in `description`. Videos skip the in-progress stage. Other media and uncategorized items remain searchable here. |
+
+Use `Archived` to hide an item. The `queuePosition` field is one-based across the shared Up next queue. Use `{"view":"Up next"}` to check the overall order before moving an item. Artwork lookups can send book and podcast titles, show IDs or identifiers from supported YouTube, English Wikipedia, GitHub and Coursera links to those providers. Keep sensitive context out of titles and external links.
+
+Older clients can use `Ideas` with the tag `Rabbitholes` or `Journal prompts`. The desk recognizes these as formats and keeps the original tags. When a legacy rabbit hole has only a format tag, a local title match can add an editable subject. The topic browser omits these format tags, TBR and priority labels. All media retains every tag.
 
 Omit unchanged fields on updates. Use `null` to clear notes, description or rating. Archive with `"status":"Archived"`, find with `"status":"All"` and restore by choosing another status. For permanent deletion, send `"action":"delete"` with the item ID, version and request ID. Refresh stale item or collection versions before retrying an edit.
 

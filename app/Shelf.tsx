@@ -17,6 +17,8 @@ import {
   Newspaper,
   Play,
   Plus,
+  NotebookPen,
+  Rabbit,
   Search as SearchIcon,
   SlidersHorizontal,
   Star,
@@ -27,16 +29,19 @@ import {
 } from "lucide-react";
 import { TODAY, label, type Item } from "../lib/planner";
 import {
+  cleanTag,
   collections,
   createReading,
   createSchema,
   deleteReading,
   flags,
   hasNotes,
+  isShelfTopic,
   manageTag,
   safeShelfUrl,
   searchShelf,
-  statuses,
+  shelfSection,
+  shelfStatuses,
   updateReading,
   type CreateInput,
   type Patch,
@@ -47,10 +52,17 @@ import {
 import { capture } from "../lib/shelfImport";
 import { useShelf, type ExtraStore } from "./useShelf";
 import { PasteShelf, PlanShelf } from "./ShelfDialogs";
-import { Description, FlagIcon, flagLabels, ShelfEditor } from "./ShelfEditor";
+import {
+  Description,
+  FlagIcon,
+  flagLabels,
+  ShelfEditor,
+  shelfStatusLabel,
+} from "./ShelfEditor";
 import { LibraryTools, ManageCollections } from "./ShelfControls";
 import { Bookshelf } from "./Bookshelf";
 import { BookCovers } from "./BookJacket";
+import { ShelfBrowse, ShelfNavigation, type ShelfSection } from "./ShelfBrowse";
 import "./shelf.css";
 
 type Props = ExtraStore & {
@@ -73,6 +85,8 @@ const media = {
   Courses: GraduationCap,
   Resources: Library,
   Ideas: Lightbulb,
+  "Journal prompts": NotebookPen,
+  "Rabbit holes": Rabbit,
 };
 type Editor = { entry?: Reading; initial: CreateInput; focusNotes?: boolean };
 const size = (value: unknown) =>
@@ -84,7 +98,16 @@ export function Shelf(store: Props) {
     () => shelf.filter((b) => b.category === "Books"),
     [shelf],
   );
-  const [booksOpen, showBooks] = useState(() => books.length > 0);
+  const [section, setSection] = useState<ShelfSection | "All media">(() => {
+    if (books.length) return "Books";
+    const first = shelf.find(
+      (item) => item.category && item.status !== "Archived",
+    );
+    return first ? shelfSection(first.category) : "All media";
+  });
+  // Undefined is format browsing. The empty string is the untagged group.
+  const [topic, setTopic] = useState<string>();
+  const library = section === "All media" && topic === undefined;
   const [view, setView] = useState<View>("Library");
   const [query, setQuery] = useState<Search>({});
   const [limit, setLimit] = useState(30);
@@ -100,12 +123,20 @@ export function Shelf(store: Props) {
     message: string;
   }>();
   useEffect(() => {
-    if (!booksOpen || !undo) return;
+    if (library || !undo) return;
     const timer = window.setTimeout(() => remember(undefined), 6500);
     return () => window.clearTimeout(timer);
-  }, [undo, booksOpen]);
+  }, [undo, library]);
   const state = useMemo(() => ({ shelf, shelfTags }), [shelf, shelfTags]);
   const groups = useMemo(() => collections(state), [state]);
+  const topics = useMemo(
+    () => groups.filter((g) => isShelfTopic(g.name)),
+    [groups],
+  );
+  const activeTopic =
+    topic && !topics.some((g) => g.name === topic)
+      ? (topics[0]?.name ?? "")
+      : topic;
   // A tag can disappear in a merge or rename on another device.
   useEffect(() => {
     if (!query.tags?.length) return;
@@ -181,7 +212,7 @@ export function Shelf(store: Props) {
   function update(item: Reading, patch: Patch) {
     attempt(() => commit((next) => updateReading(next, item.id, patch, TODAY)));
   }
-  function saveBook(change: (draft: ShelfState) => void, message: string) {
+  function tryCommit(change: (draft: ShelfState) => void, message?: string) {
     try {
       commit(change, message);
       return true;
@@ -204,6 +235,8 @@ export function Shelf(store: Props) {
     edit(undefined);
     setText("");
     const status = inputs[0].status;
+    if (!library && activeTopic === undefined && inputs[0].category)
+      setSection(shelfSection(inputs[0].category));
     if (
       !(view === "Up next" && status === "Up next") &&
       !(view === "Continue" && status === "In progress")
@@ -216,6 +249,48 @@ export function Shelf(store: Props) {
   function editItem(item: Reading, focusNotes = false) {
     edit({ entry: item, initial: item, focusNotes });
   }
+  function openTopic(name: string) {
+    edit(undefined);
+    setDialog(undefined);
+    setTopic(name);
+  }
+  const navigation = (
+    <ShelfNavigation
+      section={section}
+      groups={topics}
+      untagged={shelf.some(
+        (x) => !x.tags.some(isShelfTopic) && x.status !== "Archived",
+      )}
+      topic={activeTopic}
+      select={(next) => {
+        setSection(next);
+        setTopic(undefined);
+      }}
+      browseTopic={openTopic}
+      manage={() => setDialog("tags")}
+    />
+  );
+  const manager = dialog === "tags" && (
+    <ManageCollections
+      groups={library ? groups : topics}
+      topics={!library}
+      open={library ? collection : openTopic}
+      close={() => setDialog(undefined)}
+      save={(action) => {
+        commit((next) => manageTag(next, action));
+        if (!library) {
+          if (action.action === "create") setTopic(cleanTag(action.name));
+          else if (activeTopic === action.name && action.target)
+            setTopic(cleanTag(action.target));
+        }
+        if (
+          query.tags?.includes(action.name) &&
+          !["pin", "unpin"].includes(action.action)
+        )
+          filter({});
+      }}
+    />
+  );
   function table(items: Reading[]) {
     return (
       <ShelfTable
@@ -252,6 +327,11 @@ export function Shelf(store: Props) {
   );
   const editorModal = editor && (
     <ShelfEditor
+      key={editor.entry?.id}
+      live={store.live}
+      related={shelf}
+      openRelated={editItem}
+      openTopic={openTopic}
       {...editor}
       tagNames={groups.map((g) => g.name)}
       close={() => edit(undefined)}
@@ -280,41 +360,61 @@ export function Shelf(store: Props) {
       }
     />
   );
-  if (booksOpen)
+  if (!library)
     return (
-      <div className="sh sh-books">
+      <div className="sh sh-books sh-visual" data-unsaved={!!text}>
+        {navigation}
         {(storageError || error) && <p role="alert">{storageError || error}</p>}
-        <BookCovers live={store.live} books={books}>
-          <Bookshelf
-            books={books}
-            add={(title) =>
-              saveBook(
-                (next) =>
-                  createReading(
-                    next,
-                    { title, category: "Books" },
-                    crypto.randomUUID(),
-                    TODAY,
-                  ),
-                "Added to TBR",
-              )
-            }
-            update={(item, patch) =>
-              saveBook(
-                (next) => updateReading(next, item.id, patch, TODAY),
-                patch.status === "Finished"
-                  ? "Book finished"
-                  : patch.status
-                    ? "Book moved"
-                    : "Saved",
-              )
-            }
+        {section === "Books" && activeTopic === undefined ? (
+          <BookCovers live={store.live} books={books}>
+            <Bookshelf
+              books={books}
+              add={(title) =>
+                tryCommit(
+                  (next) =>
+                    createReading(
+                      next,
+                      { title, category: "Books" },
+                      crypto.randomUUID(),
+                      TODAY,
+                    ),
+                  "Added to TBR",
+                )
+              }
+              update={(item, patch) =>
+                tryCommit(
+                  (next) => updateReading(next, item.id, patch, TODAY),
+                  patch.status === "Finished"
+                    ? "Book finished"
+                    : patch.status
+                      ? "Book moved"
+                      : "Saved",
+                )
+              }
+              edit={editItem}
+            />
+          </BookCovers>
+        ) : (
+          <ShelfBrowse
+            key={activeTopic === undefined ? section : "topic:" + activeTopic}
+            shelf={shelf}
+            topic={activeTopic}
+            section={section === "All media" ? "Books" : section}
+            live={store.live}
+            openTopic={openTopic}
             edit={editItem}
-            exit={() => showBooks(false)}
+            add={(initial) => edit({ initial })}
+            update={(item, patch, message) =>
+              tryCommit(
+                (next) => updateReading(next, item.id, patch, TODAY),
+                message,
+              )
+            }
           />
-        </BookCovers>
+        )}
         {feedback}
         {editorModal}
+        {manager}
       </div>
     );
   const filtered = !!(
@@ -327,6 +427,7 @@ export function Shelf(store: Props) {
   );
   return (
     <div className="sh">
+      {navigation}
       <div className="ex-heading">
         <h1>Shelf</h1>
         <form
@@ -383,10 +484,6 @@ export function Shelf(store: Props) {
       </div>
       {(storageError || error) && <p role="alert">{storageError || error}</p>}
       <div className="sh-tabs" role="group" aria-label="Shelf view">
-        <button onClick={() => showBooks(true)}>
-          <BookOpen size={17} />
-          Books
-        </button>
         {views.map((v) => {
           const Icon = symbols[v];
           return (
@@ -503,21 +600,7 @@ export function Shelf(store: Props) {
         )}
       </section>
       {editorModal}
-      {dialog === "tags" && (
-        <ManageCollections
-          groups={groups}
-          open={collection}
-          close={() => setDialog(undefined)}
-          save={(action) => {
-            commit((next) => manageTag(next, action));
-            if (
-              query.tags?.includes(action.name) &&
-              !["pin", "unpin"].includes(action.action)
-            )
-              filter({});
-          }}
-        />
-      )}
+      {manager}
       {dialog === "paste" && (
         <PasteShelf
           entries={shelf}
@@ -593,6 +676,7 @@ function ShelfTable({
       <tbody>
         {items.map((item, index) => {
           const Icon = item.category && media[item.category];
+          const choices = shelfStatuses(item.category);
           const note = hasNotes(item);
           const date = item[dateKey];
           const href =
@@ -716,7 +800,7 @@ function ShelfTable({
               </td>
               <td className="sh-status-cell">
                 <div className="sh-status" data-status={item.status}>
-                  <span>{item.status}</span>
+                  <span>{shelfStatusLabel(item.category, item.status)}</span>
                   <ChevronDown size={12} />
                   <select
                     aria-label={"Status for " + item.title}
@@ -727,12 +811,17 @@ function ShelfTable({
                       })
                     }
                   >
-                    {statuses.map((s) => (
-                      <option key={s}>{s}</option>
+                    {!choices.includes(item.status) && (
+                      <option disabled>{item.status}</option>
+                    )}
+                    {choices.map((s) => (
+                      <option key={s} value={s}>
+                        {shelfStatusLabel(item.category, s)}
+                      </option>
                     ))}
                   </select>
                 </div>
-                {queue && (
+                {queue && choices.includes("In progress") && (
                   <button
                     className="ex-text"
                     onClick={() => update(item, { status: "In progress" })}
@@ -769,16 +858,19 @@ function ShelfTable({
                       <FlagIcon flag={flag} size={16} />
                     </button>
                   ))}
-                  <button
-                    aria-label={
-                      (note ? "Edit notes for " : "Add notes for ") + item.title
-                    }
-                    title={note ? "Has notes · Edit notes" : "Add notes"}
-                    data-active={note}
-                    onClick={() => edit(item, true)}
-                  >
-                    <FlagIcon flag="hasNotes" size={16} />
-                  </button>
+                  {item.category !== "Journal prompts" && (
+                    <button
+                      aria-label={
+                        (note ? "Edit notes for " : "Add notes for ") +
+                        item.title
+                      }
+                      title={note ? "Has notes · Edit notes" : "Add notes"}
+                      data-active={note}
+                      onClick={() => edit(item, true)}
+                    >
+                      <FlagIcon flag="hasNotes" size={16} />
+                    </button>
+                  )}
                   <button
                     aria-label={"Plan " + item.title}
                     title={
