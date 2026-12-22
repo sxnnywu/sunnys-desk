@@ -1,0 +1,57 @@
+tests/book-images.spec.ts
+  s_2b57499bb4dc1a::t_4bf7143ce9ac11 25-28,83-84,101-103,106-113,120-129,139-142,148,151-153,217-223,226-229
+  s_2b57499bb4dc1a::t_8946fbaff693d1 157-162,167,171
+  s_2b57499bb4dc1a::t_2229036acda788 5,7-10,132-136,175-182,186-187,208-211,214-215
+  s_2b57499bb4dc1a::t_d9c5432da1e13d 183-185,188-207,212-213
+  s_2b57499bb4dc1a::t_9d32f5f1735d5f 1-4,6,11-24,29-82,85-100,104-105,114-119,130-131,137-138,143-147,149-150,154-156,163-166,168-170,172-174,216,224-225,230-234
+app/BookJacket.tsx
+  s_2b57499bb4dc1a::t_ed4ea4bcd8435e 191,194,201-207,217-218,220-241,243-249,251,256,258-259,262,265
+  s_2b57499bb4dc1a::t_5da4b964bad195 67,77-78,95-105,107
+  s_2b57499bb4dc1a::t_e10ee8f4b3eca3 16,92,219,242,260
+  s_2b57499bb4dc1a::t_ea117a8dd90de0 20-25,28,31,59-66,79-81,86-91,93-94,106,108-112,163,177
+  s_2b57499bb4dc1a::t_b7a7b4a03ab9df 52-53,82-85,195-200,208-216
+tests/cover-storage.spec.ts
+  s_2b57499bb4dc1a::t_70f6be6a50b0b1 99-103,117-127,176-181,189-191,198-203,205-213
+  s_2b57499bb4dc1a::t_b85f95d2c003cc 15,98,114,128,139,144-175,182-188,192-197,204,214-217
+  s_2b57499bb4dc1a::t_90449b9d09a069 116,218
+app/Bookshelf.tsx
+  s_2b57499bb4dc1a::t_b0109e74cf20ca 28,77-102,106,111,114-118,121,127-133,404,433-438
+  s_2b57499bb4dc1a::t_2229036acda788 159-161
+tests/bookshelf.spec.ts
+  s_2b57499bb4dc1a::t_cd853d9f6ca62d 139-143,207-208,214-217,220-221,225-226,240-241,248-249,332-333
+  s_2b57499bb4dc1a::t_8fbdaccd1ecc39 311-314
+  s_2b57499bb4dc1a::t_e361f81b688b53 38-55,63-65,82,97,136-138,144-145,153,169,199-206,209-213,218-219,222-224,227-239,242-247,250-252,316,329-331,334
+  s_2b57499bb4dc1a::t_e2528ceb9b165e 58,146-152,296-310,315
+  s_2b57499bb4dc1a::t_f7cadf0d67bbe5 103
+  s_2b57499bb4dc1a::t_fd178580bd76e7 253,317,335
+server/storage.ts
+  s_2b57499bb4dc1a::t_19fbdd76571bde 43-44,48,152-160
+  s_2b57499bb4dc1a::t_47766102ae079f 161
+app/api/book-covers/route.ts
+  s_2b57499bb4dc1a::t_19fbdd76571bde 6,23-40
+README.md
+  s_2b57499bb4dc1a::t_eb8d6ac112125b 32-33
+app/thumbnailCache.ts
+  s_2b57499bb4dc1a::t_120d55fa8b4897 1-6,8-11,14,22-39,42-54,56-86
+  s_2b57499bb4dc1a::t_e10ee8f4b3eca3 7,15-21
+  s_2b57499bb4dc1a::t_ed4ea4bcd8435e 12-13,40-41,55
+app/DeskConnection.tsx
+  s_2b57499bb4dc1a::t_e10ee8f4b3eca3 15,572-574
+  s_2b57499bb4dc1a::t_b7a7b4a03ab9df 575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4810a64c97fd5f9aae4aa53afa45885f7ba7e999",
+  "prompts": {},
+  "sessions": {
+    "s_2b57499bb4dc1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b0d-d506-7da1-8526-4dafef4c086a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Sunny Wu <163035570+sxnnywu@users.noreply.github.com>"
+    }
+  }
+}
