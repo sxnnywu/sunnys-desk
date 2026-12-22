@@ -1,0 +1,27 @@
+app/DeskConnection.tsx
+  s_2b57499bb4dc1a::t_f19c1e40261aeb 105,108,115-121
+  s_2b57499bb4dc1a::t_fb632768fa377e 106-107,109-110
+  s_2b57499bb4dc1a::t_f9cdac85dc46a0 111-114
+app/page.tsx
+  s_2b57499bb4dc1a::t_f19c1e40261aeb 536,690-692,698-704,787-794,2157
+  s_2b57499bb4dc1a::t_f9cdac85dc46a0 693-697
+tests/dashboard-tabs.spec.ts
+  s_2b57499bb4dc1a::t_f9cdac85dc46a0 17-18,41-42,54-56,65-67,73-76,82,91-93,96-98,102-106,110-112
+  s_2b57499bb4dc1a::t_fb632768fa377e 1-16,19-40,43-53,57-64,68-72,77-81,83-90,94-95,99-101,107-109,113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c50ac8a56371ae87e1ebf304217e0adbdb2184cb",
+  "prompts": {},
+  "sessions": {
+    "s_2b57499bb4dc1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b0d-d506-7da1-8526-4dafef4c086a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Sunny Wu <163035570+sxnnywu@users.noreply.github.com>"
+    }
+  }
+}
