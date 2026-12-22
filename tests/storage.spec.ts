@@ -148,7 +148,7 @@ test("a saved version survives a fresh read, preserves the prior copy and suppor
     data: { version: initial.version, document },
   });
   expect(saved.status()).toBe(200);
-  const { version } = await saved.json();
+  const { version, revision: writtenRevision } = await saved.json();
   expect(version).toEqual(expect.any(String));
   expect(version).not.toBe(initial.version);
   expect(read()).toEqual({ version, document });
@@ -164,6 +164,66 @@ test("a saved version survives a fresh read, preserves the prior copy and suppor
     headers: { ...headers, "x-current-version": version },
   });
   expect(await poll.json()).toEqual({ unchanged: true });
+  const watch = {
+    ...headers,
+    "x-include-pending": "1",
+    "x-current-version": version,
+  };
+  const first = await request.get(api, { headers: watch });
+  const { revision } = await first.json();
+  expect(revision).toBeTruthy();
+  expect(revision).toBe(writtenRevision);
+  const idle = await request.get(api, {
+    headers: { ...watch, "x-desk-revision": revision },
+  });
+  expect(idle.status()).toBe(204);
+  expect(await idle.body()).toHaveLength(0);
+  expect(idle.headers()["cache-control"]).toMatch(/private, no-store/);
+  expect(read()).toEqual({ version, document });
+});
+
+test("an open tab receives saves via broadcast before the next poll, keeping its quick-add draft", async ({
+  page,
+  context,
+  store,
+  request,
+}) => {
+  const other = await context.newPage();
+  const initial = store.initial;
+  try {
+    for (const tab of [page, other]) {
+      await tab.goto("/?live=1");
+      await tab.getByRole("button", { name: "Shelf", exact: true }).click();
+      await expect(tab.getByLabel("Title, link or idea")).toBeVisible();
+    }
+    const input = page.getByLabel("Title, link or idea");
+    await input.fill("Still typing");
+    const title = "Broadcast " + randomUUID();
+    const add = other.getByLabel("Title, link or idea");
+    await add.fill(title);
+    const seen = page.waitForResponse(
+      (r) =>
+        r.url().endsWith(api) &&
+        r.request().method() === "GET" &&
+        r.status() === 200,
+      { timeout: 3000 },
+    );
+    await add.press("Enter");
+    expect((await seen).request().headers()["x-desk-revision"]).toBeTruthy();
+    await expect(
+      page.getByRole("button", { name: title, exact: true }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("Still typing");
+    await expect(page.locator(".desk-problem")).toHaveCount(0);
+  } finally {
+    await other.close();
+    await page.close();
+    const result = await request.put(api, {
+      headers: store.headers,
+      data: { version: store.read().version, document: initial.document },
+    });
+    expect(result.status()).toBe(200);
+  }
 });
 
 test("two overlapping writes from the same version keep exactly one update", async ({

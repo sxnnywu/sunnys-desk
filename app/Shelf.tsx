@@ -94,6 +94,15 @@ export function Shelf(store: Props) {
   }>();
   const state = useMemo(() => ({ shelf, shelfTags }), [shelf, shelfTags]);
   const groups = useMemo(() => collections(state), [state]);
+  // A tag can disappear in a merge or rename on another device.
+  useEffect(() => {
+    if (!query.tags?.length) return;
+    const tags = query.tags.filter((name) =>
+      groups.some((g) => g.name === name),
+    );
+    if (tags.length !== query.tags.length)
+      setQuery((prev) => ({ ...prev, tags }));
+  }, [groups, query.tags]);
   const linked = useMemo(
     () => new Set(store.items.map((i) => i.shelfId)),
     [store.items],

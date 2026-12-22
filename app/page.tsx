@@ -507,7 +507,8 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const zone = connection?.document.timeZone ?? DEFAULT_TIME_ZONE;
   const [data, setData] = useState<Data>(initial);
   const [zonePreview, setZonePreview] = useState("");
-  const schedule = data.schedule ?? connection?.document.data.schedule;
+  const [ready, setReady] = useState(false);
+  const schedule = ready ? data.schedule : connection?.document.data.schedule;
   const displaySchedule = useMemo(
     () =>
       zonePreview
@@ -529,7 +530,6 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const [imported, setImported] = useState(connection?.document.imported);
   const baseCategory = live ? "General" : "Personal";
   const [prefs, setPrefs] = useState(defaults);
-  const [ready, setReady] = useState(false);
   const [changedStyle, setChangedStyle] = useState("");
   const [phone, setPhone] = useState(false);
   const [styling, setStyling] = useState(false);
@@ -617,9 +617,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         : undefined,
     [live, page, current],
   );
-  function receive(doc: Workspace) {
-    past.current = [];
-    future.current = [];
+  function receive(doc: Workspace, restore = false) {
     const hydrated = {
       ...doc.data,
       items: fillCatchUp(
@@ -629,13 +627,23 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         doc.data.schedule,
       ),
     };
-    setData(hydrated);
-    setPrefs(doc.prefs);
-    setExtras(doc.extras);
-    setImported(doc.imported);
-    setCategory("");
-    setFilter("All items");
-    notify(null);
+    // Preserve the identity of unchanged slices. In particular, a Shelf edit
+    // must not reset the timeline's scroll position, filters or planner undo.
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b);
+    if (restore || !same(hydrated, data)) {
+      past.current = [];
+      future.current = [];
+      setData(hydrated);
+      notify((old) => (old?.history ? null : old));
+    }
+    if (!same(prefs, doc.prefs)) setPrefs(doc.prefs);
+    if (!same(extras, doc.extras)) setExtras(doc.extras);
+    if (!same(imported, doc.imported)) setImported(doc.imported);
+    if (restore) {
+      setCategory("");
+      setFilter("All items");
+    }
     return {
       schema: doc.schema,
       timeZone: zone,
@@ -648,6 +656,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const {
     status: sync,
     pendingCount,
+    checkInbox,
     isCurrent,
     syncInbox,
     verifyPreview,
@@ -655,7 +664,18 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     connection,
     current,
     ready,
-    !!popup && popup.name !== "proposals",
+    !!popup &&
+      [
+        "edit",
+        "new",
+        "routines",
+        "gcal",
+        "googleEvent",
+        "assistant",
+        "brief",
+        "available",
+        "settings",
+      ].includes(popup.name),
     !!popup?.fields,
     receive,
   );
@@ -752,6 +772,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   useEffect(() => {
     if (!live || !ready || data.schedule?.mode === "manual") return;
     function detect() {
+      if (document.hidden) return;
       const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
       setData((prev) =>
         prev.schedule?.mode === "manual" ||
@@ -774,7 +795,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
       window.removeEventListener("focus", detect);
       document.removeEventListener("visibilitychange", detect);
     };
-  }, [live, ready, data.schedule, zone]);
+  }, [live, ready, data.schedule?.mode, zone]);
   useEffect(() => {
     if (ready && !live) {
       try {
@@ -1934,6 +1955,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
               )}
               {pnl === "proposals" && live && (
                 <Proposals
+                  checkInbox={checkInbox}
                   focusId={popup.proposalId}
                   status={sync}
                   isCurrent={isCurrent}
@@ -2047,7 +2069,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                         local={connection.local}
                         status={sync}
                         restore={(next) => {
-                          receive(next);
+                          receive(next, true);
                           close();
                           notify({ text: "Backup restored" });
                         }}

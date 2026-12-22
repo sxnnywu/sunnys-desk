@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   Check,
   ChevronLeft,
@@ -23,6 +23,7 @@ type InboxData = { version: string; proposals: Proposal[] };
 type Decision = "approve" | "dismiss" | "undo";
 type Selection = { history: boolean; id?: string };
 type Props = {
+  checkInbox: RefObject<((changed: boolean) => void) | null>;
   status: string;
   zone: string;
   focusId?: string;
@@ -232,6 +233,7 @@ function Preview({ entry, zone }: { entry: Proposal; zone: string }) {
 }
 
 export default function Proposals({
+  checkInbox,
   status,
   zone,
   focusId,
@@ -246,9 +248,13 @@ export default function Proposals({
   const [notice, setNotice] = useState("");
   const loading = useRef<AbortController | null>(null);
   const deciding = useRef(false);
+  const due = useRef(0);
 
   async function receive(next: InboxData, changed = false) {
     const count = next.proposals.filter((p) => p.status === "pending").length;
+    // Permissions can expire independently of a desk write. Only re-check
+    // them periodically while a pending request is actually on screen.
+    due.current = count ? Date.now() + 60000 : Infinity;
     setData(next);
     // Keep the reviewed request in front even if another app submits one
     // while this modal is open. Never substitute a different request for
@@ -271,7 +277,10 @@ export default function Proposals({
       const res = await fetch("/api/proposals", {
         headers,
         cache: "no-store",
-        signal: controller.signal,
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(10000),
+        ]),
       });
       if (!res.ok) throw Error();
       const next: InboxData = await res.json();
@@ -279,22 +288,27 @@ export default function Proposals({
       setError("");
       await receive(next);
     } catch {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
+        due.current = 0;
         setError("Couldn’t load schedule changes. Refresh to try again.");
+      }
+    } finally {
+      if (loading.current === controller) loading.current = null;
     }
   }
   useEffect(() => {
+    // The shared desk poll also retries a failed or deferred inbox read.
+    checkInbox.current = (changed) => {
+      if (changed) due.current = 0;
+      if (changed || (!loading.current && Date.now() >= due.current))
+        void refresh();
+    };
     void refresh();
-    const timer = window.setInterval(refresh, 30000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      checkInbox.current = null;
       loading.current?.abort();
     };
-  }, []);
+  }, [checkInbox]);
 
   async function decide(id: string, action: Decision) {
     if (!data || deciding.current) return;

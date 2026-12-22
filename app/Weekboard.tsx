@@ -265,6 +265,7 @@ function Stack({
       )}
       {typing ? (
         <form
+          data-unsaved="true"
           onSubmit={(e) => {
             e.preventDefault();
             const field = e.currentTarget.elements.namedItem(
@@ -322,7 +323,7 @@ export default function Weekboard({ p }: { p: PlannerProps }) {
     aim("");
   };
   return (
-    <div className="wb">
+    <div className="wb" data-dragging={!!dragged}>
       <div className="wb-toolbar">
         <h1>
           <button onClick={() => p.open("jump")} aria-label="Jump to date">

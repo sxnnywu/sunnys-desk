@@ -10,7 +10,7 @@ import {
   sameOrigin,
   json,
 } from "../../../server/access";
-import { readDesk, updateDesk } from "../../../server/storage";
+import { readDesk, readDeskSince, updateDesk } from "../../../server/storage";
 import {
   createReading,
   createSchema,
@@ -39,7 +39,19 @@ export async function GET(req: Request) {
       400,
     );
   try {
-    const { record } = await readDesk();
+    const includePending = req.headers.get("x-include-pending") === "1";
+    const base = req.headers.get("x-current-version");
+    const revision = req.headers.get("x-desk-revision");
+    const result =
+      !dates.length && includePending && base && revision
+        ? await readDeskSince(revision)
+        : await readDesk();
+    if (!result)
+      return new Response(null, {
+        status: 204,
+        headers: { "Cache-Control": "private, no-store", Vary: "Cookie" },
+      });
+    const { record, etag } = result;
     // Capacity and active items change with the clock even when the
     // underlying document version is unchanged.
     if (dates.length)
@@ -47,12 +59,10 @@ export async function GET(req: Request) {
         ...getDay(record.document, dates[0]),
         version: record.version,
       });
-    const inbox =
-      req.headers.get("x-include-pending") === "1"
-        ? { pendingCount: pendingCount(record) }
-        : {};
-    if (req.headers.get("x-current-version") === record.version)
-      return json({ unchanged: true, ...inbox });
+    const inbox = includePending
+      ? { pendingCount: pendingCount(record), revision: etag }
+      : {};
+    if (base === record.version) return json({ unchanged: true, ...inbox });
     // Return a canonical snapshot without rewriting private data on a read.
     const doc = record.document as { extras?: Record<string, unknown> } | null;
     if (doc?.extras) Object.assign(doc.extras, migrateShelf(doc.extras));
@@ -135,8 +145,16 @@ async function write(req: Request) {
     }
     if (Buffer.byteLength(JSON.stringify(document)) > 3500000)
       return json({}, 413);
-    const version = await updateDesk(document, request.version);
-    return version ? json({ version, item }) : json({ conflict: true }, 409);
+    const saved = await updateDesk(document, request.version);
+    if (!saved) return json({ conflict: true }, 409);
+    // Start the next conditional read at this write, including any pending
+    // requests carried forward by the transaction. Never expose the history.
+    return json({
+      version: saved.record.version,
+      revision: saved.etag,
+      pendingCount: pendingCount(saved.record),
+      item,
+    });
   } catch (error) {
     if (error instanceof RangeError) return json({ error: error.message }, 400);
     return json({ unavailable: true }, 503);

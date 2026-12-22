@@ -1,5 +1,5 @@
 import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
-import { cookies } from "next/headers";
+import { cookies } from "next/headers.js";
 import { z } from "zod";
 import type { ChangeMode } from "../lib/changeTypes";
 import { extraPermissions } from "../lib/extraPermissions";

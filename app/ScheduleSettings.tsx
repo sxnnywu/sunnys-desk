@@ -803,6 +803,7 @@ export function ScheduleSettings(props: SettingsProps) {
         </div>
         <form
           className="ei"
+          data-unsaved="true"
           aria-label={sections[draft.kind]}
           onSubmit={(e) => {
             e.preventDefault();

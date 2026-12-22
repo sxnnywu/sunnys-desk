@@ -295,7 +295,10 @@ export default function TaskLibrary({
     }
   }
   return (
-    <div className="task-lib">
+    <div
+      className="task-lib"
+      data-unsaved={!!draft || !!title || !!due || category !== baseCategory}
+    >
       <div className="lib-tabs">
         {(["Inbox", "Search", "Archive", "Trash"] as Tab[]).map((t) => (
           <button

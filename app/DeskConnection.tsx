@@ -1,6 +1,14 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import Script from "next/script";
+import { flushSync } from "react-dom";
 import { Download, RefreshCw, LogOut, Sun, Upload } from "lucide-react";
 import { migrateShelf } from "../lib/shelf";
 import { validDesk } from "../lib/deskFormat";
@@ -9,6 +17,7 @@ import "./deskConnection.css";
 export type Connection<T> = {
   local: boolean;
   version: string;
+  revision?: string;
   document: T;
   pendingCount?: number;
 };
@@ -156,6 +165,13 @@ export function DeskGate<T>({
 
 type SyncStatus =
   "saved" | "saving" | "offline" | "conflict" | "expired" | "too-large";
+
+const pollMs = 4000;
+function hasDraft() {
+  return !!document.querySelector(
+    '[data-unsaved="true"]:not(.sh-capture), [data-dragging="true"], [data-dragging="move"], [data-dragging="resize"]',
+  );
+}
 export function useDeskSync<T>(
   connection: Connection<T> | null,
   current: T,
@@ -168,15 +184,23 @@ export function useDeskSync<T>(
   const [pendingCount, setPendingCount] = useState(
     connection?.pendingCount ?? 0,
   );
-  const latest = useRef({ current, busy, dirty, receive });
+  const raw = useMemo(
+    () => (connection ? JSON.stringify(current) : ""),
+    [connection, current],
+  );
+  const latest = useRef({ current, raw, busy, dirty, receive });
   const version = useRef(connection?.version);
+  const revision = useRef(connection?.revision);
+  const checkInbox = useRef<((changed: boolean) => void) | null>(null);
+  const reading = useRef<AbortController | null>(null);
+  const revalidate = useRef<() => Promise<void>>(async () => {});
   const saved = useRef("");
   const working = useRef(false);
   const paused = useRef(false);
   const channel = useRef<BroadcastChannel | null>(null);
   const timer = useRef<number>(0);
-  useEffect(() => {
-    latest.current = { current, busy, dirty, receive };
+  useLayoutEffect(() => {
+    latest.current = { current, raw, busy, dirty, receive };
   });
   function reschedule(ms = 200) {
     window.clearTimeout(timer.current);
@@ -184,11 +208,9 @@ export function useDeskSync<T>(
   }
   async function save() {
     if (!connection || working.current || paused.current) return;
-    const snapshot = JSON.stringify(latest.current.current);
-    if (snapshot === saved.current) {
-      setStatus("saved");
-      return;
-    }
+    const snapshot = latest.current.raw;
+    if (snapshot === saved.current) return;
+    reading.current?.abort();
     working.current = true;
     setStatus("saving");
     try {
@@ -212,10 +234,15 @@ export function useDeskSync<T>(
         return;
       }
       if (!res.ok) throw Error();
-      version.current = (await res.json()).version;
+      const result = await res.json();
+      version.current = result.version;
+      revision.current = result.revision;
+      checkInbox.current?.(true);
+      if (typeof result.pendingCount === "number")
+        setPendingCount(result.pendingCount);
       saved.current = snapshot;
       channel.current?.postMessage(version.current);
-      if (snapshot !== JSON.stringify(latest.current.current)) reschedule();
+      if (snapshot !== latest.current.raw) reschedule();
       else setStatus("saved");
     } catch {
       setStatus("offline");
@@ -224,72 +251,119 @@ export function useDeskSync<T>(
       working.current = false;
     }
   }
-  // A live shelf or logging form may have local fields the desk has not
-  // received yet. Never replace its backing record during a remote refresh.
-  function editingExtras() {
-    return !!document.querySelector(
-      '.ex-page [data-unsaved="true"], .ex-page dialog[open]',
-    );
-  }
-  async function refresh() {
-    if (
-      !connection ||
-      document.hidden ||
-      working.current ||
-      paused.current ||
-      latest.current.busy ||
-      editingExtras() ||
-      JSON.stringify(latest.current.current) !== saved.current
-    )
-      return;
-    const base = version.current;
-    try {
-      const res = await fetch("/api/desk", {
-        cache: "no-store",
-        headers: { ...deskHeaders, "x-current-version": base! },
-      });
-      const remote = await res.json();
-      if (
-        base !== version.current ||
-        latest.current.busy ||
-        editingExtras() ||
-        working.current ||
-        JSON.stringify(latest.current.current) !== saved.current
-      )
-        return;
-      if (res.status === 401) {
-        location.reload();
-        return;
-      }
-      if (!res.ok) throw Error();
-      setPendingCount(remote.pendingCount ?? 0);
-      if (!remote.unchanged && validDesk(remote.document)) {
-        version.current = remote.version;
-        // Loading generated repeats must not echo a remote edit back to
-        // storage as a new planner version, invalidating the owner's Undo.
-        saved.current = JSON.stringify(latest.current.receive(remote.document));
-      }
-      setStatus("saved");
-    } catch {
-      setStatus("offline");
-    }
-  }
   useEffect(() => {
     if (!connection || !ready) return;
-    const raw = JSON.stringify(current);
     if (!saved.current) saved.current = raw;
     if (raw !== saved.current && !paused.current) {
       setStatus("saving");
       reschedule();
-    }
-  }, [connection, ready, current]);
+    } else if (!working.current && !paused.current)
+      setStatus((s) => (s === "saving" ? "saved" : s));
+  }, [connection, ready, raw]);
   useEffect(() => {
     if (!connection || !ready) return;
+    let poll = 0;
+    let delay = pollMs;
+    const available = () =>
+      !document.hidden && navigator.onLine && !paused.current;
+    const schedule = () => {
+      window.clearTimeout(poll);
+      if (available()) poll = window.setTimeout(refresh, delay);
+    };
+    function blocked() {
+      return (
+        working.current ||
+        latest.current.busy ||
+        latest.current.dirty ||
+        latest.current.raw !== saved.current ||
+        hasDraft()
+      );
+    }
+    // One read at a time. Re-check the base and the current draft after the
+    // response body arrives, as a local edit can start during either await.
+    async function refresh() {
+      if (reading.current || !available()) return;
+      window.clearTimeout(poll);
+      if (blocked()) return schedule();
+      const base = version.current!;
+      const controller = new AbortController();
+      reading.current = controller;
+      const stale = () =>
+        controller.signal.aborted ||
+        !available() ||
+        version.current !== base ||
+        blocked();
+      try {
+        const res = await fetch("/api/desk", {
+          cache: "no-store",
+          headers: {
+            ...deskHeaders,
+            "x-current-version": base,
+            ...(revision.current && { "x-desk-revision": revision.current }),
+          },
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(10000),
+          ]),
+        });
+        if (stale()) return;
+        if (res.status === 401 || res.status === 403) {
+          paused.current = true;
+          setStatus("expired");
+          return;
+        }
+        if (!res.ok) throw Error();
+        let changed = false;
+        if (res.status !== 204) {
+          const remote = await res.json();
+          if (stale()) return;
+          if (!remote.unchanged && remote.version !== base) {
+            if (!remote.version || !validDesk(remote.document)) throw Error();
+            // Mark the hydrated snapshot as saved so generated repeats never
+            // echo back to storage or invalidate the owner's undo.
+            flushSync(() => {
+              saved.current = JSON.stringify(
+                latest.current.receive(remote.document),
+              );
+              version.current = remote.version;
+            });
+          }
+          changed =
+            revision.current !== remote.revision || base !== version.current;
+          revision.current = remote.revision;
+          setPendingCount(remote.pendingCount ?? 0);
+        }
+        checkInbox.current?.(changed);
+        delay = pollMs;
+        setStatus("saved");
+      } catch {
+        if (stale()) return;
+        delay = Math.min(delay * 2, 30000);
+        setStatus("offline");
+      } finally {
+        if (reading.current === controller) {
+          reading.current = null;
+          schedule();
+        }
+      }
+    }
+    const cancel = () => {
+      window.clearTimeout(poll);
+      reading.current?.abort();
+      reading.current = null;
+    };
+    const invalidate = () => {
+      cancel();
+      return refresh();
+    };
+    revalidate.current = invalidate;
     const before = (e: BeforeUnloadEvent) => {
       if (
         working.current ||
         latest.current.dirty ||
-        JSON.stringify(latest.current.current) !== saved.current
+        latest.current.raw !== saved.current ||
+        hasDraft() ||
+        document.querySelector('.sh-capture[data-unsaved="true"]')
       ) {
         e.preventDefault();
         e.returnValue = true;
@@ -297,26 +371,36 @@ export function useDeskSync<T>(
     };
     const wake = () => {
       if (document.hidden) {
+        cancel();
+        void save();
+      } else if (latest.current.raw !== saved.current) {
+        schedule();
         void save();
       } else void refresh();
     };
     if (typeof BroadcastChannel !== "undefined") {
       channel.current = new BroadcastChannel("desk-saved");
-      channel.current.onmessage = () => void refresh();
+      channel.current.onmessage = invalidate;
     }
-    const interval = window.setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
+    schedule();
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
+    window.addEventListener("offline", cancel);
+    window.addEventListener("pageshow", wake);
     window.addEventListener("beforeunload", before);
     document.addEventListener("visibilitychange", wake);
     return () => {
       window.clearTimeout(timer.current);
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("online", refresh);
+      cancel();
+      revalidate.current = async () => {};
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", wake);
+      window.removeEventListener("offline", cancel);
+      window.removeEventListener("pageshow", wake);
       window.removeEventListener("beforeunload", before);
       document.removeEventListener("visibilitychange", wake);
       channel.current?.close();
+      channel.current = null;
     };
   }, [connection, ready]);
   function isCurrent(base: string) {
@@ -325,13 +409,13 @@ export function useDeskSync<T>(
       !paused.current &&
       !latest.current.dirty &&
       version.current === base &&
-      JSON.stringify(latest.current.current) === saved.current
+      latest.current.raw === saved.current
     );
   }
   async function syncInbox(base: string, count: number, changed = false) {
     setPendingCount(count);
     if (changed) channel.current?.postMessage(base);
-    if (base !== version.current) await refresh();
+    if (changed || base !== version.current) await revalidate.current();
   }
   // A device or assistant may have edited the desk while a preview was
   // open. Verify its base before applying. PUT still checks for a later race.
@@ -355,7 +439,14 @@ export function useDeskSync<T>(
       return false;
     }
   }
-  return { status, pendingCount, isCurrent, syncInbox, verifyPreview };
+  return {
+    status,
+    pendingCount,
+    checkInbox,
+    isCurrent,
+    syncInbox,
+    verifyPreview,
+  };
 }
 
 export function downloadDesk(value: unknown) {

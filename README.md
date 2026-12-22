@@ -12,7 +12,7 @@ A personal planner and media library, accessible from the dashboard or an AI ass
 
 ```mermaid
 flowchart TD
-    UI[Dashboard] --> API[Desk API]
+    UI[Dashboard] <-->|Versioned saves and conditional reads| API[Desk API]
     Agent[Assistant] --> MCP[MCP tools]
     UI & MCP & API --> Engine[Shared scheduling engine]
     UI & MCP & API --> Shelf[Shared Shelf rules and validation]

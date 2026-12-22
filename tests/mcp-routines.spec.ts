@@ -561,7 +561,7 @@ test("night changes check the following date and undo restores exceptions, weekd
         ],
       },
     };
-    const version = await updateDesk(original, "initial");
+    const version = (await updateDesk(original, "initial"))?.record.version;
     await propose("nextBusy", version!, changeNight("23:45", "00:45"), true);
     const request = await propose(
       "change",
@@ -878,7 +878,7 @@ test("a miss and replanning are atomic, historical completion is separate, and n
       data: { routines: object[] };
     };
     doc.data.routines[0] = { ...doc.data.routines[0], minutes: 20 };
-    const version = await updateDesk(doc, edit.version);
+    const version = (await updateDesk(doc, edit.version))?.record.version;
     expect(
       (await call("get_schedule_change", { requestId: "edit" })).status,
     ).toBe("stale");

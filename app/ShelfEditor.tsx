@@ -223,6 +223,7 @@ export function ShelfEditor({
   return (
     <dialog
       className="ex-dialog shelf-editor"
+      data-unsaved="true"
       aria-label="Shelf item"
       ref={dialog}
       onCancel={(event) => {
@@ -255,7 +256,6 @@ export function ShelfEditor({
       ) : (
         <form
           className="shelf-editor-form"
-          data-unsaved="true"
           onSubmit={(event) => {
             event.preventDefault();
             submit();

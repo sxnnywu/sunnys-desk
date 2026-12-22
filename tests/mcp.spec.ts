@@ -1437,10 +1437,14 @@ test("shelf and append-only log permissions are independent, retry safe, and kee
   }
 });
 
-test("Shelf edits sync both ways between a live dashboard and an OAuth client", async ({
+test("an open Shelf follows OAuth edits, collection changes and archives without a reload or focus event", async ({
   page,
   baseURL,
 }) => {
+  test.setTimeout(60000);
+  const live = expect.configure({ timeout: 8000 });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
   const origin = new URL(baseURL!).origin;
   const desk = await isolatedDesk(page, origin);
   const { call, revoke } = operations(page, desk.headers);
@@ -1451,9 +1455,14 @@ test("Shelf edits sync both ways between a live dashboard and an OAuth client", 
       "shelf:manage",
     ]);
     client = agent;
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(agent, name, args);
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return result.structuredContent;
+    };
     const find = async (args: Record<string, unknown>) =>
-      (await call(agent, "find_learning_items", args)).structuredContent as {
-        items: Reading[];
+      (await tool("find_learning_items", args)) as {
+        items: (Reading & { version: string })[];
         total: number;
       };
     await page.goto("/?live=1");
@@ -1463,28 +1472,92 @@ test("Shelf edits sync both ways between a live dashboard and an OAuth client", 
       .click();
     const capture = page.getByLabel("Title, link or idea");
     await expect(capture).toBeVisible();
-    const first = (
-      (
-        await call(agent, "save_learning_item", {
-          requestId: randomUUID(),
-          title: "Through the lens",
-        })
-      ).structuredContent as { item: Reading }
-    ).item;
+    const title = "Through the lens";
+    const { item: first } = (await tool("save_learning_item", {
+      requestId: randomUUID(),
+      title,
+    })) as { item: Reading };
     expect(first).toMatchObject({
       status: "Saved",
       savedOn: expect.any(String),
       hasNotes: false,
     });
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const status = page.getByLabel("Status for Through the lens", {
-      exact: true,
-    });
-    await expect(status).toHaveValue("Saved");
+    // Keep the tab in the foreground and wait for actual background checks.
+    const status = page.getByLabel("Status for " + title, { exact: true });
+    await live(status).toHaveValue("Saved");
     await status.selectOption("Up next");
-    await expect
-      .poll(async () => (await find({ id: first.id })).items[0].status)
-      .toBe("Up next");
+    const current = async () => (await find({ id: first.id })).items[0];
+    await expect.poll(current).toMatchObject({ status: "Up next" });
+    const update = async (patch: Record<string, unknown>) =>
+      tool("update_learning_item", {
+        requestId: randomUUID(),
+        id: first.id,
+        version: (await current()).version,
+        ...patch,
+      });
+
+    await button("Continue").click();
+    await expect(button(title)).toHaveCount(0);
+    await tool("save_learning_item", {
+      requestId: randomUUID(),
+      title: "A history of light",
+      tags: ["Science"],
+    });
+    await update({
+      status: "In progress",
+      tags: ["Optics"],
+      favourite: true,
+      pinned: true,
+      notes: "Compare the two lenses.",
+    });
+    await live(status).toHaveValue("In progress");
+    await expect(button("Continue")).toHaveAttribute("aria-pressed", "true");
+    for (const flag of ["Favourite", "Pinned"])
+      await expect(button(flag + " · " + title)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    await button("Edit notes for " + title).click();
+    const editor = page.getByRole("dialog", { name: "Shelf item" });
+    await expect(editor.getByLabel("Notes")).toHaveValue(
+      "Compare the two lenses.",
+    );
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
+
+    await button("Library").click();
+    const search = page.getByLabel("Search shelf");
+    await search.fill("lens");
+    await expect(button("Optics 1")).toBeVisible();
+    const changeCollection = async (
+      action: "rename" | "merge",
+      name: string,
+      target: string,
+    ) => {
+      const { version } = (await tool("list_shelf_collections", {})) as {
+        version: string;
+      };
+      await tool("manage_shelf_collection", {
+        requestId: randomUUID(),
+        version,
+        action,
+        name,
+        target,
+      });
+    };
+    await changeCollection("rename", "Optics", "Physics");
+    await live(button("Physics 1")).toBeVisible();
+    await expect(button("Optics 1")).toHaveCount(0);
+    await changeCollection("merge", "Physics", "Science");
+    await live(button("Science 2")).toBeVisible();
+    await expect(button("Physics 1")).toHaveCount(0);
+    await expect(search).toHaveValue("lens");
+    await expect(button("Science")).toHaveCount(1);
+
+    await search.clear();
+    await expect(button(title)).toBeVisible();
+    await update({ status: "Archived" });
+    await live(button(title)).toHaveCount(0);
+    await expect(button("A history of light")).toBeVisible();
     await capture.fill("From the desk");
     await capture.press("Enter");
     await expect

@@ -120,6 +120,12 @@ export function WeeklyEditor({
       </p>
       <form
         className="lib-add"
+        data-unsaved={
+          !!draft.id ||
+          !!draft.title ||
+          draft.count !== 3 ||
+          draft.category !== baseCategory
+        }
         onSubmit={(e) => {
           e.preventDefault();
           if (!draft.title.trim()) return;

@@ -1780,7 +1780,14 @@ export default function FlexibleRoutines({
     }
   }
   return (
-    <div ref={root} className="rf" tabIndex={-1}>
+    <div
+      ref={root}
+      className="rf"
+      tabIndex={-1}
+      data-unsaved={
+        !!preview || screen.view === "edit" || screen.view === "session"
+      }
+    >
       {(!home || preview) && (
         <button className="rf-link" onClick={back}>
           <ArrowLeft size={14} /> Back

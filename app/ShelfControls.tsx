@@ -275,7 +275,11 @@ export function ManageCollections({
     }
   }
   return (
-    <ShelfDialog name="Manage collections" close={close}>
+    <ShelfDialog
+      name="Manage collections"
+      close={close}
+      editing={!!name || !!action}
+    >
       <p>
         Each tag is a collection. Changes apply to every item with that tag.
       </p>

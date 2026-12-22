@@ -7,6 +7,7 @@ import {
   closeSync,
   unlinkSync,
   existsSync,
+  statSync,
 } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -28,23 +29,46 @@ function localRead(dir: string, name: Store): Stored {
     return { document: null, version: "empty" };
   return JSON.parse(readFileSync(path, "utf8"));
 }
-async function readStore(name: Store, forUpdate = false) {
+function localRevision(path: string) {
+  const info = statSync(path, { bigint: true });
+  return `"${info.ino}-${info.mtimeNs}-${info.size}"`;
+}
+// The storage revision also changes for inbox-only mutations, which deliberately
+// don't advance the optimistic concurrency version of the editable document.
+async function readIfChanged(name: Store, revision?: string) {
   const folder = localFolder();
-  if (folder) return { record: localRead(folder, name), etag: undefined };
+  if (folder) {
+    if (name === "connections")
+      return { record: localRead(folder, name), etag: undefined };
+    // Local saves replace the file atomically. Check before reading so a
+    // concurrent rename can at worst cause one extra read on the next poll.
+    const etag = localRevision(join(folder, "desk.json"));
+    return revision === etag ? null : { record: localRead(folder, name), etag };
+  }
   const entry = await get(`workspace/${name}.json`, {
     access: "private",
     useCache: false,
+    // Only forward a single opaque entity tag, never a list or wildcard.
+    ifNoneMatch:
+      revision && /^(?:"[^"\s,]{1,200}"|[\w.-]{1,200})$/.test(revision)
+        ? revision
+        : undefined,
     // Compressed responses can carry a weak ETag. A conditional write
     // needs the strong tag from the same read as the version we check.
-    headers: forUpdate ? { "Accept-Encoding": "identity" } : undefined,
+    headers: { "Accept-Encoding": "identity" },
   });
   if (!entry)
     return { record: { document: null, version: "empty" }, etag: undefined };
-  if (entry.statusCode !== 200) throw Error("Unavailable");
+  if (entry.statusCode === 304) return null;
   return {
     record: (await new Response(entry.stream).json()) as Stored,
     etag: entry.blob.etag,
   };
+}
+async function readStore(name: Store) {
+  const result = await readIfChanged(name);
+  if (!result) throw Error("Unexpected conditional response");
+  return result;
 }
 // The storage ETag (or file lock) covers both the desk and its private inbox.
 // A queue-only action advances the ETag but leaves the planner version alone.
@@ -66,7 +90,8 @@ async function mutate(name: Store, change: Mutation) {
     try {
       const previous = localRead(folder, name);
       const next = change(previous);
-      if (!next || next === previous) return next;
+      if (!next) return null;
+      if (next === previous) return { record: next, etag: undefined };
       const path = join(folder, name + ".json");
       const temp = join(folder, randomUUID() + ".tmp");
       writeFileSync(temp, JSON.stringify(next), {
@@ -79,17 +104,21 @@ async function mutate(name: Store, change: Mutation) {
           mode: 0o600,
         });
       renameSync(temp, path);
-      return next;
+      return {
+        record: next,
+        etag: name === "desk" ? localRevision(path) : undefined,
+      };
     } finally {
       closeSync(fd);
       unlinkSync(lock);
     }
   } else {
-    const { record, etag } = await readStore(name, true);
+    const { record, etag } = await readStore(name);
     const next = change(record);
-    if (!next || next === record) return next;
+    if (!next) return null;
+    if (next === record) return { record, etag };
     try {
-      await put(`workspace/${name}.json`, JSON.stringify(next), {
+      const saved = await put(`workspace/${name}.json`, JSON.stringify(next), {
         access: "private",
         contentType: "application/json",
         addRandomSuffix: false,
@@ -97,7 +126,7 @@ async function mutate(name: Store, change: Mutation) {
           ? { ifMatch: etag, allowOverwrite: true }
           : { allowOverwrite: false }),
       });
-      return next;
+      return { record: next, etag: saved.etag };
     } catch (error) {
       if (
         error instanceof BlobPreconditionFailedError ||
@@ -111,6 +140,8 @@ async function mutate(name: Store, change: Mutation) {
 
 // Grants live outside desk snapshots so restoring a backup cannot restore access.
 export const readDesk = () => readStore("desk");
+export const readDeskSince = (revision: string) =>
+  readIfChanged("desk", revision);
 
 // Outgoing links can be assigned or removed after the planner save. Keep
 // Google's incoming events (including their source identity) in the comparison.
@@ -190,7 +221,7 @@ function carryForward(previous: Stored, next: Stored) {
   return { ...next, history: { requests, undo } };
 }
 
-export async function mutateDesk(change: (record: Stored) => Stored) {
+async function commitDesk(change: (record: Stored) => Stored) {
   // Re-run the *checks* against the winner if two writes raced. Caller must
   // still match the version it read, even if only the queue changed.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -202,14 +233,18 @@ export async function mutateDesk(change: (record: Stored) => Stored) {
   throw Error("Concurrent save");
 }
 
+export async function mutateDesk(change: (record: Stored) => Stored) {
+  return (await commitDesk(change)).record;
+}
+
 export async function updateDesk(document: unknown, expected: string) {
   const version = randomUUID();
-  const next = await mutateDesk((record) => {
+  const next = await commitDesk((record) => {
     if (record.version !== expected) return record;
     const history = record.history && { requests: record.history.requests };
     return { document, version, history };
   });
-  return next.version === version ? version : null;
+  return next.record.version === version ? next : null;
 }
 export const readConnections = () => readStore("connections");
 export const updateConnections = async (document: unknown, expected: string) =>
@@ -217,4 +252,4 @@ export const updateConnections = async (document: unknown, expected: string) =>
     await mutate("connections", (record) =>
       record.version === expected ? { document, version: randomUUID() } : null,
     )
-  )?.version;
+  )?.record.version;

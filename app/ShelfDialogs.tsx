@@ -10,10 +10,12 @@ import { previewShelfImport } from "../lib/shelfImport";
 export function ShelfDialog({
   name,
   close,
+  editing = true,
   children,
 }: {
   name: string;
   close: () => void;
+  editing?: boolean;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -27,7 +29,7 @@ export function ShelfDialog({
       onCancel={close}
       aria-label={name}
     >
-      <div className="ex-form" data-unsaved="true">
+      <div className="ex-form" data-unsaved={editing}>
         <div className="ex-between">
           <h2>{name}</h2>
           <button

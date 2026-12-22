@@ -806,7 +806,14 @@ function JournalLog({
 }
 
 function Logs(props: Props) {
-  const [view, setView] = useExtra(props, "logView");
+  const [preferred, saveView] = useExtra(props, "logView");
+  // A different device's preferred tab must not unmount the open log.
+  const [active, select] = useState(preferred);
+  const view = props.live ? active : preferred;
+  function setView(next: ExtrasData["logView"]) {
+    select(next);
+    saveView(next);
+  }
   return (
     <>
       <Heading
