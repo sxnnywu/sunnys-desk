@@ -149,7 +149,7 @@ export default function TaskLibrary({
   const books =
     tab === "Search" && q
       ? shelf.filter((r) =>
-          match(q, r.title, r.kind, r.note, r.context, r.creator, r.url),
+          match(q, r.title, r.category, r.description, r.notes, ...r.tags),
         )
       : [];
   const hidden = removed.filter(
@@ -222,7 +222,7 @@ export default function TaskLibrary({
         <Row
           key={"s-" + b.id}
           title={b.title}
-          info={"Shelf · " + b.kind + " · " + b.status}
+          info={["Shelf", b.category, b.status].filter(Boolean).join(" · ")}
           open={() => viewShelf(b.id)}
         >
           {null}

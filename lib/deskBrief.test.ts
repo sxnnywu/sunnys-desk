@@ -83,12 +83,15 @@ test("a podcast fits the remaining walk, without making a second block", () => {
   const podcast = {
     id: "show",
     title: "An episode",
-    kind: "Podcast" as const,
-    status: "Continue" as const,
-    minutes: 18,
+    category: "Podcasts" as const,
+    status: "In progress" as const,
+    tags: [],
   };
   assert.equal(shelfFit([podcast], brief)?.walk?.id, walk.id);
-  assert.equal(shelfFit([{ ...podcast, minutes: 35 }], brief)?.walk, undefined);
+  assert.equal(
+    shelfFit([{ ...podcast, status: "Archived" }], brief),
+    undefined,
+  );
   assert.equal(shelfFit([{ ...podcast, status: "Dropped" }], brief), undefined);
   assert.equal(
     shelfFit(
@@ -109,7 +112,15 @@ test("open-ended work caps a suggestion even if the task has been checked off", 
   assert.equal(brief.open, 100);
   assert.equal(
     shelfFit(
-      [{ id: "s", title: "An article", kind: "Article", status: "Saved" }],
+      [
+        {
+          id: "s",
+          title: "An article",
+          category: "Articles",
+          tags: [],
+          status: "Saved",
+        },
+      ],
       brief,
     ),
     undefined,

@@ -14,7 +14,8 @@ import { join } from "node:path";
 import type { ChangeMode, Proposal } from "../lib/changeTypes";
 import type { getDay } from "../lib/plannerRead";
 import type { dayPlan, weekBrief } from "../server/planningTools";
-import { emptyExtras } from "../lib/extrasData";
+import { emptyExtras, type Reading } from "../lib/extrasData";
+import { migrateShelf } from "../lib/shelf";
 import {
   extraPermissions,
   permissionLabels,
@@ -71,7 +72,11 @@ function sample(reservation = 45) {
       boundaries: [],
     },
     extras: {
-      shelf: [{ title: "PRIVATE_BOOK" }],
+      ...migrateShelf({
+        shelf: [
+          { id: "book", title: "PRIVATE_BOOK", kind: "Book", status: "Saved" },
+        ],
+      }),
       money: { entries: [{ label: "PRIVATE_EXPENSE" }] },
     },
     prefs: {
@@ -286,8 +291,10 @@ test("two independently approved clients read the same planner and can be revoke
         "get_schedule_settings",
         "get_time_summary",
         "get_week_brief",
+        "list_shelf_collections",
         "log_meal",
         "log_transaction",
+        "manage_shelf_collection",
         "propose_routine_change",
         "propose_schedule_change",
         "propose_schedule_settings",
@@ -295,6 +302,27 @@ test("two independently approved clients read the same planner and can be revoke
         "suggest_day_plan",
         "update_learning_item",
       ]);
+      const schemas = Object.fromEntries(
+        tools.map((tool) => [tool.name, tool.inputSchema]),
+      );
+      expect(schemas.save_learning_item.required?.slice().sort()).toEqual([
+        "requestId",
+        "title",
+      ]);
+      expect(schemas.save_learning_item.properties).not.toHaveProperty(
+        "hasNotes",
+      );
+      expect(schemas.update_learning_item.properties).toMatchObject({
+        appendNotes: expect.any(Object),
+        addTags: expect.any(Object),
+        queuePosition: expect.any(Object),
+      });
+      expect(schemas.find_learning_items.properties).toMatchObject({
+        id: expect.any(Object),
+        view: expect.any(Object),
+        finishedFrom: expect.any(Object),
+        minRating: expect.any(Object),
+      });
       for (const tool of tools) {
         const advanced =
           tool.name.endsWith("_schedule_change") ||
@@ -302,7 +330,8 @@ test("two independently approved clients read the same planner and can be revoke
           tool.name === "propose_routine_change";
         const feature =
           tool.name.endsWith("_learning_item") ||
-          tool.name === "find_learning_items"
+          tool.name === "find_learning_items" ||
+          tool.name.includes("_shelf_collection")
             ? "shelf:manage"
             : tool.name === "log_transaction"
               ? "money:log"
@@ -311,11 +340,13 @@ test("two independently approved clients read the same planner and can be revoke
                 : undefined;
         expect(tool.annotations).toMatchObject({
           readOnlyHint: feature
-            ? tool.name === "find_learning_items"
+            ? tool.name === "find_learning_items" ||
+              tool.name === "list_shelf_collections"
             : !advanced || tool.name === "get_schedule_change",
           destructiveHint:
             tool.name === "apply_schedule_change" ||
-            tool.name === "update_learning_item",
+            tool.name === "update_learning_item" ||
+            tool.name === "manage_shelf_collection",
           idempotentHint: true,
           openWorldHint: false,
         });
@@ -1234,10 +1265,10 @@ test("shelf and append-only log permissions are independent, retry safe, and kee
     const save = {
       requestId: randomUUID(),
       title: "A short episode",
-      url: "https://example.org/episode",
-      kind: "Podcast",
-      context: "walk",
-      minutes: 15,
+      description: "https://example.org/episode",
+      category: "Podcasts",
+      tags: ["Audio"],
+      notes: "Highlights",
     };
     const saved = (await call(shelf, "save_learning_item", save))
       .structuredContent as { item: { id: string; version: string } };
@@ -1245,21 +1276,39 @@ test("shelf and append-only log permissions are independent, retry safe, and kee
     expect(
       (await call(shelf, "save_learning_item", save)).structuredContent,
     ).toEqual(saved);
-    const find = async (minutes: number) =>
-      (await call(shelf, "find_learning_items", { minutes, context: "walk" }))
-        .structuredContent;
-    expect(await find(10)).toEqual({ items: [] });
-    expect(await find(20)).toEqual({ items: [saved.item] });
+    const find = async (query: string) =>
+      (
+        await call(shelf, "find_learning_items", {
+          query,
+          category: "Podcasts",
+          tags: ["audio"],
+        })
+      ).structuredContent;
+    expect(await find("Unknown")).toMatchObject({ items: [] });
+    expect(await find("highlights")).toMatchObject({ items: [saved.item] });
     const edit = {
       id: saved.item.id,
       version: saved.item.version,
       requestId: randomUUID(),
-      resume: "7:30",
-      status: "Continue",
+      appendNotes: "At 7:30",
+      status: "In progress",
     };
+    const edited = (await call(shelf, "update_learning_item", edit))
+      .structuredContent as { item: Reading };
+    expect(edited).toMatchObject({
+      item: {
+        status: "In progress",
+        notes: expect.stringMatching(/^Highlights\s+At 7:30$/),
+        description: save.description,
+        tags: save.tags,
+        hasNotes: true,
+        startedOn: expect.any(String),
+      },
+    });
     expect(
       (await call(shelf, "update_learning_item", edit)).structuredContent,
-    ).toMatchObject({ item: { status: "Continue", resume: "7:30" } });
+    ).toEqual(edited);
+    expect(await find("highlights")).toMatchObject({ items: [edited.item] });
     expect(
       (
         await call(shelf, "update_learning_item", {
@@ -1273,7 +1322,8 @@ test("shelf and append-only log permissions are independent, retry safe, and kee
       (
         await call(shelf, "save_learning_item", {
           requestId: randomUUID(),
-          url: "javascript:alert(1)",
+          title: "Invalid flag",
+          hasNotes: true,
         })
       ).isError,
     ).toBe(true);
@@ -1384,5 +1434,65 @@ test("shelf and append-only log permissions are independent, retry safe, and kee
     await Promise.allSettled(clients.map((c) => c.close()));
     await desk.restore();
     await revoke("Ash", "Elm");
+  }
+});
+
+test("Shelf edits sync both ways between a live dashboard and an OAuth client", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = new URL(baseURL!).origin;
+  const desk = await isolatedDesk(page, origin);
+  const { call, revoke } = operations(page, desk.headers);
+  await desk.save({ ...sample(), extras: emptyExtras });
+  let client: Client | undefined;
+  try {
+    const agent = await connect(page, origin, "Ivy", 43205, "read", [
+      "shelf:manage",
+    ]);
+    client = agent;
+    const find = async (args: Record<string, unknown>) =>
+      (await call(agent, "find_learning_items", args)).structuredContent as {
+        items: Reading[];
+        total: number;
+      };
+    await page.goto("/?live=1");
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: "Shelf", exact: true })
+      .click();
+    const capture = page.getByLabel("Title, link or idea");
+    await expect(capture).toBeVisible();
+    const first = (
+      (
+        await call(agent, "save_learning_item", {
+          requestId: randomUUID(),
+          title: "Through the lens",
+        })
+      ).structuredContent as { item: Reading }
+    ).item;
+    expect(first).toMatchObject({
+      status: "Saved",
+      savedOn: expect.any(String),
+      hasNotes: false,
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const status = page.getByLabel("Status for Through the lens", {
+      exact: true,
+    });
+    await expect(status).toHaveValue("Saved");
+    await status.selectOption("Up next");
+    await expect
+      .poll(async () => (await find({ id: first.id })).items[0].status)
+      .toBe("Up next");
+    await capture.fill("From the desk");
+    await capture.press("Enter");
+    await expect
+      .poll(async () => (await find({ query: "From the desk" })).total)
+      .toBe(1);
+  } finally {
+    await client?.close();
+    await desk.restore();
+    await revoke("Ivy");
   }
 });

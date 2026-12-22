@@ -11,79 +11,123 @@ async function navigate(page: Page, name: string) {
     .click();
 }
 
-test("a link can be saved on its own, enriched, suggested, and finished on mobile", async ({
+test("mobile Shelf keeps clickable descriptions, tags, notes and corrected dates across reloads", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await expect(button(page, "Navigation")).toBeVisible();
   await navigate(page, "Shelf");
   const capture = page.getByLabel("Title, link or idea");
   const href = "https://www.example.com/show/8";
+  const title = "A river in winter";
   await capture.fill(href);
   await capture.press("Enter");
   const link = page.getByRole("link", { name: "Open link for example.com" });
   await expect(link).toHaveAttribute("href", href);
   await expect(link).toHaveAttribute("rel", /noreferrer/);
-  await page.getByText("example.com", { exact: true }).click();
+  await button(page, "example.com").click();
+
   const editor = page.getByRole("dialog", { name: "Shelf item" });
-  await expect(editor.getByLabel("Link", { exact: true })).toHaveValue(href);
-  await editor.getByLabel("Title", { exact: true }).fill("A river in winter");
-  await editor.getByLabel("Format").selectOption("Podcast");
-  await editor.getByLabel("Minutes").fill("16");
-  await editor.getByLabel("Context").fill("Trail");
-  await editor.getByLabel("Where to pick up").fill("00:45");
-  await editor.getByLabel("Takeaway").fill("Listen for the birds.");
+  await expect(editor.getByRole("link")).toHaveAttribute("href", href);
+  await editor.getByLabel("Title", { exact: true }).fill(title);
+  await editor.getByLabel("Category").selectOption("Podcasts");
+  await editor.getByLabel("Status").selectOption("In progress");
+  await expect(editor.getByLabel("Date started")).toHaveValue("2027-03-01");
+  await editor.getByLabel("Date started").fill("2027-02-26");
+  await button(page, "Rate 4 stars").click();
+  await button(page, "Favourite").click();
+  const input = editor.getByLabel("Tags", { exact: true });
+  for (const name of ["Birdsong", "  birdsong  "]) {
+    await input.fill(name);
+    await input.press("Enter");
+  }
+  await expect(button(page, "Remove tag Birdsong")).toHaveCount(1);
+  await button(page, "Edit description").click();
+  await editor
+    .getByLabel("Description")
+    .fill("Episode 8. Listen at " + href + ".");
+  const thought = "Listen for the birds.\n\nThe river is quieter in winter.";
+  await editor.getByLabel("Notes").fill(thought);
+  expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
   await button(page, "Save changes").click();
   await expect(editor).toBeHidden();
+
   await page.reload();
+  await expect(button(page, "Navigation")).toBeVisible();
   await navigate(page, "Shelf");
-  await button(page, "Find a fit").click();
-  await page.getByLabel("Minutes free").fill("15");
-  await page.getByLabel("Context").fill("Trail");
-  await expect(page.getByText(/Nothing fits yet/)).toBeVisible();
-  await page.getByLabel("Minutes free").fill("16");
-  const card = page
-    .getByRole("article")
-    .filter({ hasText: "A river in winter" });
-  await expect(card).toContainText("16m");
-  await expect(card).toContainText("00:45");
-  await button(page, "Leave open").click();
-  await expect(card).toHaveCount(0);
-  await button(page, "Find a fit").click();
-  await card.getByRole("button", { name: "Start" }).click();
-  await card.getByRole("button", { name: "Finish", exact: true }).click();
-  await expect(page.getByText("Listen for the birds.")).toBeVisible();
-  await expect(page.getByText(/Finished Today/)).toBeVisible();
+  await button(page, "Continue").click();
+  await expect(page.getByRole("link", { name: href })).toHaveAttribute(
+    "href",
+    href,
+  );
+  await expect(button(page, "Favourite · " + title)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await button(page, "Edit notes for " + title).click();
+  await expect(editor.getByLabel("Notes")).toBeFocused();
+  await expect(editor.getByLabel("Notes")).toHaveValue(thought);
+  await expect(editor.getByLabel("Date started")).toHaveValue("2027-02-26");
+  await expect(button(page, "Rate 4 stars")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await editor.getByLabel("Status").selectOption("Finished");
+  await expect(editor.getByLabel("Date finished")).toHaveValue("2027-03-01");
+  await editor.getByLabel("Date finished").fill("2027-02-28");
+  await button(page, "Save changes").click();
+  await expect(button(page, title)).toHaveCount(0);
+  await button(page, "Library").click();
+  await button(page, title).click();
+  await expect(editor.getByLabel("Date finished")).toHaveValue("2027-02-28");
+  await expect(editor.getByLabel("Category")).toHaveValue("Podcasts");
+  await button(page, "Close").click();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 });
 
-test("shelf details work without tags, unsafe links are rejected", async ({
+test("Shelf links only safe web addresses and preserves punctuation and plain text", async ({
   page,
 }) => {
   await page.goto("/");
   await navigate(page, "Shelf");
-  await page.getByLabel("Title, link or idea").fill("A new thought");
+  const capture = page.getByLabel("Title, link or idea");
+  for (const unsafe of [
+    "javascript:alert(1)",
+    "https://user:password@example.com/",
+  ]) {
+    await capture.fill(unsafe);
+    await capture.press("Enter");
+    await expect(
+      page.getByRole("alert").filter({ hasText: "without sign-in details" }),
+    ).toBeVisible();
+  }
+  await capture.fill("A new thought");
   await button(page, "Add details").click();
   const editor = page.getByRole("dialog", { name: "Shelf item" });
-  await editor
-    .getByLabel("Link", { exact: true })
-    .fill("https://user:password@example.com/");
+  const safe = "https://example.org/wiki/Flow_(psychology)";
+  const text =
+    "See (" +
+    safe +
+    ").\nhttps://user:password@example.com/ javascript:alert(1)";
+  await editor.getByLabel("Description").fill(text);
   await button(page, "Save item").click();
-  await expect(editor.getByRole("alert")).toContainText(
-    "without sign-in details",
-  );
-  await editor.getByLabel("Link", { exact: true }).clear();
-  await button(page, "Save item").click();
-  await expect(editor).toBeHidden();
-  await expect(page.getByText("A new thought", { exact: true })).toBeVisible();
-  await page.getByLabel("Title, link or idea").fill("javascript:alert(1)");
-  await button(page, "Save").click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "http" }),
-  ).toBeVisible();
-  await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await button(page, "A new thought").click();
+  await expect(editor.getByRole("link")).toHaveCount(1);
+  await expect(editor.getByRole("link")).toHaveAttribute("href", safe);
+  await button(page, "Edit description").click();
+  await expect(editor.getByLabel("Description")).toHaveValue(text);
+  await button(page, "Delete item").click();
+  await button(page, "Keep editing").click();
+  await button(page, "Delete item").click();
+  await button(page, "Delete permanently").click();
+  await expect(button(page, "A new thought")).toHaveCount(0);
+  await button(page, "Undo").click();
+  await expect(button(page, "A new thought")).toBeVisible();
 });
 
 test("meal details stay optional, keep zero, and let the owner remove one value", async ({

@@ -1246,7 +1246,7 @@ export default function EditItem({
                   .filter(
                     (r) =>
                       r.id !== book?.id &&
-                      [r.title, r.creator, r.series]
+                      [r.title, r.description, ...r.tags]
                         .join(" ")
                         .toLowerCase()
                         .includes(bookQuery.toLowerCase()),
@@ -1254,15 +1254,12 @@ export default function EditItem({
                   .slice(0, 30)
                   .map((r) => (
                     <option value={r.id} key={r.id}>
-                      {r.title} · {r.kind}
+                      {r.title}
+                      {r.category && " · " + r.category}
                     </option>
                   ))}
               </select>
-              <small>
-                {book?.resume
-                  ? "Continue from " + book.resume
-                  : "Shares this block’s time."}
-              </small>
+              <small>Shares this block’s time.</small>
             </details>
           )}
           {kind === "task" && inline && !more && (

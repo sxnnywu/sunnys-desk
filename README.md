@@ -1,6 +1,6 @@
 # Sunny’s Desk
 
-A personal planner for scheduling tasks and routines through a web dashboard or an AI assistant.
+A personal planner and media library, accessible from the dashboard or an AI assistant.
 
 ## Tech stack
 
@@ -15,9 +15,12 @@ flowchart TD
     UI[Dashboard] --> API[Desk API]
     Agent[Assistant] --> MCP[MCP tools]
     UI & MCP & API --> Engine[Shared scheduling engine]
+    UI & MCP & API --> Shelf[Shared Shelf rules and validation]
     API & MCP --> Store[(Versioned private workspace)]
     Store --> Config[Source events, time zones, profiles and vacations]
     Config --> Engine
+    Store --> Items[Shelf items, dates, flags, notes and queue order]
+    Items -->|Tags| Collections[Collections and pins]
 ```
 
 ## Scheduling engine

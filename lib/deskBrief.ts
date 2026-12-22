@@ -87,7 +87,9 @@ export function briefWeek(data: BriefData, date: string, clock: DeskClock) {
 
 export function shelfFit(shelf: Reading[], brief: ReturnType<typeof briefDay>) {
   const active = shelf.filter(
-    (r) => !brief.day.some((i) => i.shelfId === r.id),
+    (r) =>
+      (r.status === "Saved" || r.status === "In progress") &&
+      !brief.day.some((i) => i.shelfId === r.id),
   );
   for (const walk of brief.later) {
     if (
@@ -100,17 +102,15 @@ export function shelfFit(shelf: Reading[], brief: ReturnType<typeof briefDay>) {
     const end = effectiveEnd(walk, brief.day);
     if (end === null || walk.start === null) continue;
     const [podcast] = searchShelf(active, {
-      kind: "Podcast",
-      minutes: end - Math.max(walk.start, brief.from),
+      category: "Podcasts",
       limit: 1,
     });
     if (podcast) return { reading: podcast, walk };
   }
   const minutes = Math.min(brief.open, brief.longest);
   if (minutes < 10 || brief.pool.uncertain) return;
-  const [reading] = searchShelf(active, { minutes, limit: 1 });
-  if (reading)
-    return { reading, minutes: reading.minutes ?? Math.min(20, minutes) };
+  const [reading] = searchShelf(active, { limit: 1 });
+  if (reading) return { reading, minutes: Math.min(20, minutes) };
 }
 
 // Only apply a complete, unchanged preview to the projected day. This is an

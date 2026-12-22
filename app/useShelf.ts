@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { migrateShelf, type ShelfState } from "../lib/shelf";
 import { DEMO_TODAY, addDays } from "../lib/planner";
 import {
   defaultMoney,
   emptyExtras,
   type ExtrasData,
   type MoneyData,
-  type Reading,
 } from "../lib/extrasData";
 
 export type ExtraStore = {
@@ -55,53 +55,6 @@ export function useExtra<K extends keyof ExtrasData>(
   return [live ? (extras[key] ?? emptyExtras[key]) : sample, save] as const;
 }
 
-const starters: Reading[] = [
-  {
-    id: "book",
-    title: "Pride and Prejudice",
-    kind: "Book",
-    status: "Continue",
-    resume: "Jane Austen · Chapter 8",
-  },
-  {
-    id: "idea",
-    title: "What does an AI model remember?",
-    kind: "Question",
-    status: "Continue",
-    resume: "Look up context windows",
-  },
-  {
-    id: "psych",
-    title: "Why some habits stick",
-    kind: "Article",
-    status: "Continue",
-    resume: "Section 2 · Cues",
-  },
-  {
-    id: "pod",
-    title: "A brief history of colour",
-    kind: "Podcast",
-    status: "Saved",
-    context: "On a walk",
-    minutes: 18,
-  },
-  {
-    id: "book2",
-    title: "A Room of One’s Own",
-    kind: "Book",
-    status: "Saved",
-    resume: "Virginia Woolf",
-  },
-  {
-    id: "film",
-    title: "How film scores tell a story",
-    kind: "Video",
-    status: "Saved",
-    context: "At my desk",
-    minutes: 12,
-  },
-];
-
 const exampleMoney: MoneyData = {
   entries: [
     {
@@ -129,7 +82,7 @@ const exampleMoney: MoneyData = {
   labels: defaultMoney.labels,
 };
 const demoExtras: ExtrasData = {
-  shelf: starters,
+  shelf: [],
   money: exampleMoney,
   goals: [],
   logView: "Money",
@@ -139,6 +92,53 @@ const demoExtras: ExtrasData = {
   })),
 };
 
-export function useShelf(store: ExtraStore) {
-  return useExtra(store, "shelf");
+// Demo storage keeps the item array and tag preferences together. Read the
+// previous array format on demand and only replace it after a successful edit.
+const demoKey = "sunnys-desk:shelf";
+export function useShelf({
+  live,
+  extras = emptyExtras,
+  saveExtras,
+}: ExtraStore) {
+  const [sample, setSample] = useState<ShelfState>({ shelf: [] });
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (live) return;
+    function load() {
+      try {
+        const data = JSON.parse(localStorage.getItem(demoKey) ?? "[]");
+        setSample(migrateShelf(Array.isArray(data) ? { shelf: data } : data));
+        setError("");
+      } catch {
+        setError(
+          "Couldn't read the saved demo Shelf. Your browser copy is unchanged.",
+        );
+      }
+    }
+    load();
+    function sync(event: Event) {
+      setSample((event as CustomEvent<ShelfState>).detail);
+    }
+    window.addEventListener(demoKey, sync);
+    return () => window.removeEventListener(demoKey, sync);
+  }, [live]);
+  function save(next: ShelfState) {
+    if (live) return saveExtras({ ...emptyExtras, ...extras, ...next });
+    if (error) throw new RangeError(error);
+    try {
+      localStorage.setItem(demoKey, JSON.stringify(next));
+    } catch {
+      throw new RangeError(
+        "Couldn't save to browser storage. Check available space.",
+      );
+    }
+    window.dispatchEvent(new CustomEvent(demoKey, { detail: next }));
+  }
+  const state = live ? extras : sample;
+  return [
+    state.shelf ?? emptyExtras.shelf,
+    save,
+    state.shelfTags,
+    error,
+  ] as const;
 }

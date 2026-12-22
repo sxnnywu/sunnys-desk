@@ -1344,7 +1344,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         shelfId: r.id,
         kind: "flex",
         date: date < TODAY ? TODAY : date,
-        minutes: r.minutes ?? 20,
+        minutes: 20,
         start: null,
         end: null,
       },

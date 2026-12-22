@@ -112,7 +112,8 @@ test("meal summaries distinguish blank values from entered zeros and skip activi
 test("goal progress uses assigned sources and only dated shelf finishes in the current week", () => {
   const book = {
     title: "Book",
-    kind: "Book" as const,
+    tags: [],
+    category: "Books" as const,
     status: "Finished" as const,
   };
   const source: GoalSource = {

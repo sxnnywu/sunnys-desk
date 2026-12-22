@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Script from "next/script";
 import { Download, RefreshCw, LogOut, Sun, Upload } from "lucide-react";
+import { migrateShelf } from "../lib/shelf";
 import { validDesk } from "../lib/deskFormat";
 import "./deskConnection.css";
 
@@ -431,6 +432,9 @@ export function BackupControls<T>({
             if (source.size > 3500000) throw Error();
             const value = JSON.parse(await source.text());
             if (!validDesk(value)) throw Error();
+            if (value.extras)
+              Object.assign(value.extras, migrateShelf(value.extras));
+            if (new Blob([JSON.stringify(value)]).size > 3500000) throw Error();
             setCandidate(value);
           } catch {
             fail("Choose a valid Sunny’s Desk backup under 3.5 MB.");

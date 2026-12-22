@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { scheduleClock, type Schedule } from "../lib/schedule";
 import { validDesk } from "../lib/deskFormat";
+import { migrateShelf } from "../lib/shelf";
 import { emptyExtras, type ExtrasData } from "../lib/extrasData";
 import type { Activity } from "../lib/logs";
 import { digest, type Grant } from "./mcpAuth";
@@ -59,6 +60,8 @@ export async function writeExtra(
       extras: { ...emptyExtras, ...original.extras },
       logs: original.data.logs,
     });
+    if (scope === "shelf:manage")
+      Object.assign(data.extras, migrateShelf(data.extras));
     const result = update({
       ...data,
       today: scheduleClock(original.data.schedule).today,

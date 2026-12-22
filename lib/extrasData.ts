@@ -1,18 +1,5 @@
-export type Reading = {
-  id: string;
-  title: string;
-  kind: "Book" | "Question" | "Article" | "Podcast" | "Video" | "Link" | "Note";
-  status: "Continue" | "Saved" | "Finished" | "Dropped";
-  creator?: string;
-  series?: string;
-  episode?: string;
-  resume?: string;
-  note?: string;
-  url?: string;
-  minutes?: number;
-  context?: string;
-  finishedOn?: string;
-};
+import type { ShelfState } from "./shelf.ts";
+export type { Reading } from "./shelf.ts";
 
 export type Flow = "Expense" | "Income";
 export type Transaction = {
@@ -34,8 +21,7 @@ export type Goal = {
   category?: string;
   due?: string;
 };
-export type ExtrasData = {
-  shelf: Reading[];
+export type ExtrasData = ShelfState & {
   money: MoneyData;
   snapshots: { date: string; count: number }[];
   logView: "Money" | "Meals" | "Activity";

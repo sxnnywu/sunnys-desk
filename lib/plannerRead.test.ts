@@ -235,7 +235,14 @@ test("only requested planner fields leave the workspace, and availability has no
     },
     extras: {
       money: { entries: [{ label: "private-expense" }] },
-      shelf: [{ title: "private-book" }],
+      shelf: [
+        {
+          id: "private-id",
+          title: "private-book",
+          kind: "Book",
+          status: "Saved",
+        },
+      ],
     },
   };
   const original = structuredClone(desk);

@@ -97,7 +97,7 @@ function ModePicker({
 
 const permissionHelp: Record<ExtraPermission, string> = {
   "shelf:manage":
-    "Find, save and update items, including links and reading notes.",
+    "Read, save, edit and delete Shelf items, notes and collections.",
   "money:log": "Add expenses or income. No history access or payments.",
   "meals:log": "Add meal entries. No access to past meals.",
 };

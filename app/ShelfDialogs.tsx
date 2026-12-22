@@ -4,79 +4,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarPlus, Check, Link2, Unlink, X } from "lucide-react";
 import type { Reading } from "../lib/extrasData";
 import { label, time, TODAY, type Item } from "../lib/planner";
-import { previewShelfImport } from "../lib/shelf";
+import { categories, statuses, type CreateInput } from "../lib/shelf";
+import { previewShelfImport } from "../lib/shelfImport";
 
-// The card's progress action edits just the bookmark. Opening its title
-// still exposes the complete record, including notes and status.
-export function SavePlace({
-  entry,
-  close,
-  save,
-  edit,
-}: {
-  entry: Reading;
-  close: () => void;
-  save: (next: Reading) => void;
-  edit: (next: Reading) => void;
-}) {
-  const [resume, setResume] = useState(entry.resume ?? "");
-  const [episode, setEpisode] = useState(entry.episode ?? "");
-  const next = {
-    ...entry,
-    resume: resume.trim() || undefined,
-    episode: episode.trim() || undefined,
-  };
-  const audio = entry.kind === "Podcast" || entry.kind === "Video";
-  return (
-    <ShelfDialog name="Save your place" close={close}>
-      <b className="ex-wrap">{entry.title}</b>
-      <form
-        className="ex-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save(next);
-        }}
-      >
-        {(audio || entry.episode) && (
-          <label>
-            Episode
-            <input
-              value={episode}
-              maxLength={160}
-              placeholder="Name or number"
-              onChange={(e) => setEpisode(e.target.value)}
-            />
-          </label>
-        )}
-        <label>
-          Where to pick up
-          <input
-            value={resume}
-            maxLength={240}
-            placeholder={
-              audio
-                ? "Timestamp, e.g. 12:40"
-                : entry.kind === "Book"
-                  ? "Page or chapter"
-                  : "Next step"
-            }
-            onChange={(e) => setResume(e.target.value)}
-          />
-        </label>
-        <div className="ex-save">
-          <button type="button" className="ex-ghost" onClick={() => edit(next)}>
-            All details
-          </button>
-          <button className="ex-btn" type="submit">
-            Save place
-          </button>
-        </div>
-      </form>
-    </ShelfDialog>
-  );
-}
-
-function ShelfDialog({
+export function ShelfDialog({
   name,
   close,
   children,
@@ -116,28 +47,27 @@ function ShelfDialog({
 
 type BatchProps = {
   entries: Reading[];
-  formats: string[];
   initialText: string;
   budget?: number;
-  save: (rows: Reading[]) => void;
+  save: (rows: CreateInput[]) => void;
   close: () => void;
 };
 
 export function PasteShelf({
   entries,
-  formats,
   initialText,
   budget,
   save,
   close,
 }: BatchProps) {
   const [text, setText] = useState(initialText);
-  const [kind, setKind] = useState<Reading["kind"]>("Book");
-  const [status, setStatus] = useState<"Saved" | "Continue">("Saved");
+  const [category, setCategory] = useState<Reading["category"]>();
+  const [error, fail] = useState("");
+  const [status, setStatus] = useState<Reading["status"]>("Saved");
   const [errorsOnly, setErrorsOnly] = useState(false);
   const rows = useMemo(
-    () => previewShelfImport(text, entries, kind, status),
-    [text, entries, kind, status],
+    () => previewShelfImport(text, entries, category, status),
+    [text, entries, category, status],
   );
   const additions = rows.flatMap((r) => (r.item ? [r.item] : []));
   const skipped = rows.length - additions.length;
@@ -153,16 +83,19 @@ export function PasteShelf({
     <ShelfDialog name="Paste a list" close={close}>
       <p>
         One title or link per line. From a spreadsheet, paste up to three
-        columns in order — title, creator, link.
+        columns in order — title, details, link.
       </p>
       <div className="ex-grid">
         <label>
-          Format
+          Category
           <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as Reading["kind"])}
+            value={category ?? ""}
+            onChange={(e) =>
+              setCategory((e.target.value || undefined) as Reading["category"])
+            }
           >
-            {formats.map((k) => (
+            <option value="">No category</option>
+            {categories.map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>
@@ -173,8 +106,9 @@ export function PasteShelf({
             value={status}
             onChange={(e) => setStatus(e.target.value as typeof status)}
           >
-            <option value="Saved">Saved for later</option>
-            <option value="Continue">In progress</option>
+            {statuses.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
           </select>
         </label>
       </div>
@@ -183,7 +117,7 @@ export function PasteShelf({
         <textarea
           rows={5}
           placeholder={
-            kind === "Podcast"
+            category === "Podcasts"
               ? "A history of sound\nThe weekly interview"
               : "The secret garden\nLittle women"
           }
@@ -225,10 +159,7 @@ export function PasteShelf({
                       value={r.line}
                       className={r.issue ? "ex-skipped" : ""}
                     >
-                      <span>
-                        {r.name}
-                        {r.item?.creator && " · " + r.item.creator}
-                      </span>
+                      <span>{r.name}</span>
                       {r.issue ? (
                         <small>{r.issue}</small>
                       ) : (
@@ -247,6 +178,7 @@ export function PasteShelf({
           )}
         </>
       )}
+      {error && <p role="alert">{error}</p>}
       <div className="ex-save">
         <button className="ex-ghost" onClick={close}>
           Cancel
@@ -254,11 +186,13 @@ export function PasteShelf({
         <button
           className="ex-btn"
           disabled={!additions.length || rows.length > 500 || tooLarge}
-          onClick={() =>
-            save(
-              additions.map((item) => ({ ...item, id: crypto.randomUUID() })),
-            )
-          }
+          onClick={() => {
+            try {
+              save(additions);
+            } catch (error) {
+              fail((error as Error).message);
+            }
+          }}
         >
           Add {additions.length || ""}{" "}
           {additions.length === 1 ? "item" : "items"}

@@ -1,0 +1,184 @@
+.ex-dialog.shelf-editor {
+  width: min(94vw, 590px);
+  padding: 0;
+  overflow: hidden;
+}
+.shelf-editor-form {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  max-height: calc(90dvh - 2px);
+}
+.shelf-editor-form > .ex-between {
+  padding: 16px var(--ex-pad) 8px;
+}
+.shelf-editor-fields {
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px var(--ex-pad) 18px;
+}
+.shelf-editor-meta,
+.shelf-editor-dates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.shelf-editor-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+.shelf-editor-group,
+.shelf-editor-rating {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.shelf-editor-rating > div,
+.shelf-editor-notes > span,
+.shelf-editor-tags,
+.shelf-editor-flags {
+  display: flex;
+  align-items: center;
+}
+.shelf-editor-rating button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 42px;
+  border-radius: var(--ex-control);
+}
+.shelf-editor-rating button:is(:hover, [aria-pressed="true"]) {
+  color: var(--ink);
+}
+.shelf-editor-flags,
+.shelf-editor-tags {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shelf-editor-flags button,
+.shelf-editor-tags button:not(.ex-close) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 13px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: var(--ex-control);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.shelf-editor-flags button:is(:hover, [aria-pressed="true"]),
+.shelf-editor-tags button:not(.ex-close) {
+  color: var(--ink);
+  background: var(--soft);
+}
+.shelf-editor-flags button[aria-pressed="true"] {
+  border-color: var(--focus);
+}
+.shelf-editor-tags {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--ex-control);
+}
+.shelf-editor-tags:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--soft);
+}
+.shelf-editor .shelf-editor-tags input,
+.shelf-editor .shelf-editor-tags input:focus {
+  flex: 1 1 175px;
+  min-height: 32px;
+  border: 0;
+  box-shadow: none;
+  padding: 3px;
+}
+.shelf-editor-dates .pf-field input::placeholder {
+  color: transparent;
+}
+.shelf-editor-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-underline-offset: 3px;
+}
+.shelf-editor-group .shelf-editor-description {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 450;
+  max-height: 9em;
+  overflow: auto;
+}
+.shelf-editor-notes > span {
+  gap: 6px;
+}
+.shelf-editor-notes textarea {
+  min-height: 140px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.shelf-editor-actions {
+  border-top: 1px solid var(--line);
+  padding: 14px var(--ex-pad);
+}
+.shelf-editor-actions p[role="alert"] {
+  margin: 0 0 12px;
+}
+.shelf-editor .ex-save {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.shelf-editor .ex-save .ex-close {
+  margin-right: auto;
+}
+.shelf-editor .ex-save .ex-close:hover {
+  color: var(--alert);
+}
+.shelf-editor .ex-save .ex-btn {
+  flex: none;
+}
+.shelf-editor-confirm {
+  padding: var(--ex-pad);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .shelf-editor-meta,
+  .shelf-editor-dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .shelf-editor-rating {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .shelf-editor-rating button {
+    width: 34px;
+    height: 34px;
+  }
+  .shelf-editor-flags {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+  }
+  .shelf-editor-flags button {
+    min-height: 36px;
+    padding-inline: 4px;
+  }
+  .shelf-editor-dates label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 365px) {
+  .shelf-editor .shelf-editor-meta select {
+    padding-inline: 4px;
+  }
+  .shelf-editor .ex-save :is(.ex-ghost, .ex-btn) {
+    padding-inline: 8px;
+  }
+  .shelf-editor .ex-save .ex-btn svg {
+    display: none;
+  }
+}

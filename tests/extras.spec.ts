@@ -16,37 +16,50 @@ async function navigate(page: Page, target: string) {
     .click();
 }
 
-test("save a question, continue it, record a takeaway, and find it again after a reload", async ({
+test("title-only capture, notes filtering and archived retrieval survive reload", async ({
   page,
 }) => {
   await page.goto("/");
   await navigate(page, "Shelf");
   const title = "Why do birds migrate?";
-  await page.getByLabel("Title, link or idea").fill(title);
-  await button(page, "Save").click();
-  await row(page, title).getByRole("button", { name: "Start" }).click();
-  await page.getByText(title, { exact: true }).click();
+  const capture = page.getByLabel("Title, link or idea");
+  await capture.fill(title);
+  await capture.press("Enter");
+  await expect(capture).toHaveValue("");
+  const status = page.getByLabel("Status for " + title);
+  await expect(status).toHaveValue("Saved");
+  await button(page, "Add notes for " + title).click();
   const editor = page.getByRole("dialog", { name: "Shelf item" });
-  await expect(editor.getByLabel("Format")).toHaveValue("Question");
-  await editor.getByLabel("Takeaway").fill("Observe the changing seasons.");
-  await editor.getByLabel("Where to pick up").fill("Read chapter 2");
-  await editor.getByLabel("Status").selectOption("Finished");
+  await expect(editor.getByLabel("Category")).toHaveValue("");
+  await expect(editor.getByLabel("Date saved")).toHaveValue("2027-03-01");
+  await expect(editor.getByLabel("Date started")).toHaveValue("");
+  await expect(editor.getByLabel("Date finished")).toHaveValue("");
+  await editor.getByLabel("Notes").fill("Observe the changing seasons.");
   await button(page, "Save changes").click();
-  await expect(row(page, title)).toContainText("Read chapter 2");
+  await status.selectOption("Archived");
+  await expect(button(page, title)).toHaveCount(0);
+
   await page.reload();
   await navigate(page, "Shelf");
-  await button(page, "Finished").click();
-  await page.getByText(title, { exact: true }).click();
-  await expect(editor.getByLabel("Takeaway")).toHaveValue(
-    "Observe the changing seasons.",
-  );
-  await editor.getByLabel("Status").selectOption("Dropped");
+  await expect(button(page, title)).toHaveCount(0);
+  const search = page.getByLabel("Search shelf");
+  await search.fill("changing seasons");
+  await expect(status).toHaveValue("Archived");
+  await search.clear();
+  await button(page, "Filters").click();
+  await page.getByLabel("Filter by status").selectOption("Archived");
+  await button(page, "Has notes").click();
+  await expect(button(page, title)).toBeVisible();
+  await status.selectOption("Saved");
+  await expect(button(page, title)).toHaveCount(0);
+  await page.getByLabel("Filter by status").selectOption("");
+  await button(page, "Edit notes for " + title).click();
+  await editor.getByLabel("Notes").fill("  \n  ");
   await button(page, "Save changes").click();
-  await expect(button(page, "Dropped")).toHaveAttribute("aria-pressed", "true");
-  await row(page, title).getByRole("button", { name: "Resume" }).click();
-  await expect(
-    page.getByRole("article").filter({ hasText: title }),
-  ).toContainText("Read chapter 2");
+  await expect(button(page, title)).toHaveCount(0);
+  await button(page, "Has notes").click();
+  await expect(button(page, "Add notes for " + title)).toBeVisible();
+  await expect(status).toHaveValue("Saved");
 });
 
 test("money separates sources from categories, supports edits, backdating, deletion and undo", async ({

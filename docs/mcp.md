@@ -67,7 +67,7 @@ The planner defaults to **Read only**. Request `planner:changes` alongside `plan
 
 | Permission | Scope | What it allows |
 | --- | --- | --- |
-| Learning shelf | `shelf:manage` | Search items including notes, save links and ideas, and update progress or status |
+| Learning shelf | `shelf:manage` | Read, save, edit and delete Shelf items, notes and tag-based collections |
 | Log money | `money:log` | Append one expense or income record in dollars |
 | Log meals | `meals:log` | Append one meal or drink with optional nutrition details |
 
@@ -99,7 +99,7 @@ For a ChatGPT workspace with custom MCP app support, create a private app with t
 
 For an existing private app, refresh its tools. Reconnect if you need additional scopes. When Dot uses the same ChatGPT connection, both share its permissions and history. Client confirmation prompts can still appear independently of desk approval.
 
-With **Learning shelf** enabled, try “I’m reading Pride and Prejudice by Jane Austen. Save my place at page 92.” For a backlog item, try “Save the podcast Evening Walks for later.” The first belongs in **Continue**, the second in **Saved**. Search for a matching entry before adding a new one.
+With **Learning shelf** enabled, try “Show my favourite books rated four stars or higher” or “Move Evening Walks to the top of Up next.” Search for a matching item before adding one.
 
 A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports), OAuth discovery, DCR and PKCE S256. Use the exact URL without a trailing slash. The server accepts loopback HTTP callbacks for native apps and OpenAI's ChatGPT connector callbacks. It rejects other hosted callbacks. A client that only supports static bearer keys or client metadata documents needs another integration.
 
@@ -117,13 +117,17 @@ A generic client needs [Streamable HTTP](https://modelcontextprotocol.io/specifi
 | `apply_schedule_change` | `{"version":"<version>","requestId":"task-001","change":{"action":"add","title":"Buy stamps","date":"2027-03-05","due":"2027-03-08"}}` | An applied change or a pending preview if approval is required |
 | `get_schedule_change` | `{"requestId":"plan-001"}` | Status of a request from this connection |
 | `get_time_summary` | `{"date":"2027-03-01"}` | Planned minutes by day and category, automatic ends, overlaps and the previous week's total |
-| `find_learning_items` | `{"kind":"Podcast","context":"walk","minutes":25}` | Up to three Continue or Saved items by default. Use `status: "All"` to include Finished and Dropped |
-| `save_learning_item` | `{"requestId":"shelf-001","kind":"Podcast","title":"Evening Walks","creator":"Alex","context":"walk","minutes":20}` | A saved shelf item with an ID and version |
-| `update_learning_item` | `{"requestId":"shelf-002","id":"<item id>","version":"<item version>","status":"Continue","series":"Spring","episode":"Episode 8","resume":"12:30"}` | Updated shelf item. Search again if someone has changed it |
+| `find_learning_items` | `{"category":"Books","flags":["favourite"],"minRating":4}` | Matches and total. Pass `nextOffset` as `offset` for another page, or use `id` for one item |
+| `save_learning_item` | `{"requestId":"shelf-001","title":"Evening Walks"}` | A saved item with a stable ID and version. Use `description` for links and `notes` for reflections |
+| `update_learning_item` | `{"requestId":"shelf-002","id":"<item id>","version":"<item version>","status":"Up next","queuePosition":1}` | Updated item. Use `appendNotes`, `addTags` or `removeTags` for incremental changes |
+| `list_shelf_collections` | `{}` | Tag names, counts, pins and a collection version. Use `tags` in `find_learning_items` to get members |
+| `manage_shelf_collection` | `{"requestId":"shelf-003","version":"<collection version>","action":"rename","name":"Audio","target":"Listening"}` | Updated collection version. Also supports create, merge, remove, pin and unpin |
 | `log_transaction` | `{"requestId":"money-001","type":"Expense","amount":18.50,"label":"Groceries"}` | Confirmation of a single new entry |
 | `log_meal` | `{"requestId":"meal-001","title":"Soup","meal":"Lunch"}` | Confirmation of a single meal. Only include calories or macro grams when supplied |
 
-For shelf and log writes, use a unique request ID per action. Retry the same action with identical arguments and ID. The desk keeps up to 100 recent receipts privately until the corresponding grants expire. Shelf saves and updates accept optional `creator`, `series`, `episode` and `resume` fields. Omit unchanged fields on updates or use `null` to clear one of these details. Shelf actions leave the planner unchanged.
+For shelf and log writes, use a unique request ID per action. Retry the same action with identical arguments and ID. The desk keeps up to 100 recent receipts privately until the corresponding grants expire. Shelf actions leave the planner unchanged.
+
+Omit unchanged fields on updates. Use `null` to clear notes, description or rating. Archive with `"status":"Archived"`, find with `"status":"All"` and restore by choosing another status. For permanent deletion, send `"action":"delete"` with the item ID, version and request ID. Refresh stale item or collection versions before retrying an edit.
 
 Read `get_day` for the affected dates and supply its current `version`. For a move, identify the original `date` and set `toDate`. Changing only the start preserves duration or an automatic end. Use a new request ID for a new action and reuse the exact arguments on a retry. A group of up to 12 changes belongs in one proposal. The server retains up to 24 current proposals and roughly 50 recent decisions privately outside the exported desk. The planner and each decision are saved in one conditional write. A stale client must read the day again.
 
@@ -145,7 +149,7 @@ From the repository root with Node 24, run `npm ci`, `npm run build` and `npm ru
 
 The production issuer uses Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. The production domain, OAuth issuer and MCP endpoint must use the same host. The hosted desk must already have Google sign-in and private Blob storage configured. Preview deployments cannot issue grants. Registration alone grants no access. Access tokens last up to one hour. Refresh credentials rotate and expire with the grant. Connections are held in a separate private object, outside planner backups. No client secret belongs in a repository or chat message.
 
-Run `npm test` for planner parity and privacy checks. Run `npm run e2e -- tests/mcp-routines.spec.ts` for offline routine approval, retry, stale request and undo checks using synthetic data. For the browser and SDK checks on macOS, build first, then use the same empty temporary folder in both terminals.
+Run `npm test` for planner parity and privacy checks. Run `npm run e2e -- tests/mcp-routines.spec.ts tests/mcp-shelf.spec.ts` for offline routine and Shelf checks using synthetic data. For the browser and SDK checks on macOS, build first, then use the same empty temporary folder in both terminals.
 
 ```sh
 export DESK_LOCAL_DIR=$(mktemp -d /private/tmp/desk-mcp.XXXXXX)

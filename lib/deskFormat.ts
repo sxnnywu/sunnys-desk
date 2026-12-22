@@ -1,3 +1,4 @@
+import { migrateShelf } from "./shelf.ts";
 import { validRoutines } from "./flexible.ts";
 import { validSchedule, validZone } from "./schedule.ts";
 import type { Item } from "./planner.ts";
@@ -45,6 +46,13 @@ export function validDesk(value: unknown) {
     !Array.isArray(doc.prefs.favorites)
   )
     return false;
+  if (doc.extras !== undefined) {
+    try {
+      migrateShelf(doc.extras);
+    } catch {
+      return false;
+    }
+  }
   const { items, logs, series, boundaries } = doc.data;
   if (
     ![items, logs, series, boundaries, doc.prefs.categories].every(
