@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import { Download, RefreshCw, LogOut, Sun, Upload } from "lucide-react";
 import { migrateShelf } from "../lib/shelf";
 import { validDesk } from "../lib/deskFormat";
+import { clearThumbnails } from "./thumbnailCache";
 import "./deskConnection.css";
 
 export type Connection<T> = {
@@ -568,8 +569,10 @@ export function BackupControls<T>({
               method: "DELETE",
               headers,
             });
-            if (res.ok) location.reload();
-            else fail("Sign out failed. Try again.");
+            if (res.ok) {
+              await clearThumbnails();
+              location.reload();
+            } else fail("Sign out failed. Try again.");
           }}
         >
           <LogOut size={17} />

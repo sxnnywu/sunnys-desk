@@ -40,11 +40,12 @@ function localRevision(path: string) {
 async function readIfChanged(name: Store, revision?: string) {
   const folder = localFolder();
   if (folder) {
-    if (name !== "desk")
+    const path = join(folder, name + ".json");
+    if (name === "connections" || (name === "book-covers" && !existsSync(path)))
       return { record: localRead(folder, name), etag: undefined };
     // Local saves replace the file atomically. Check before reading so a
     // concurrent rename can at worst cause one extra read on the next poll.
-    const etag = localRevision(join(folder, "desk.json"));
+    const etag = localRevision(path);
     return revision === etag ? null : { record: localRead(folder, name), etag };
   }
   const entry = await get(`workspace/${name}.json`, {
@@ -147,6 +148,16 @@ export const readDeskSince = (revision: string) =>
 export async function readCoverEntries() {
   const { record } = await readStore("book-covers");
   return (record.document ?? []) as CoverEntry[];
+}
+export async function readCoverIndex(revision?: string) {
+  const result = await readIfChanged("book-covers", revision);
+  if (!result) return null;
+  // A new desk has no cover blob yet. Use its empty version for HTTP only,
+  // so the first write still creates the blob without an If-Match condition.
+  const tag = result.etag || result.record.version;
+  const etag = tag.startsWith('"') ? tag : `"${tag}"`;
+  if (revision === etag) return null;
+  return { etag, entries: (result.record.document ?? []) as CoverEntry[] };
 }
 export async function mergeCoverEntries(
   changes: CoverEntry[],

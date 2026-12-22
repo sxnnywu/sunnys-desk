@@ -12,6 +12,7 @@ import {
 import {
   mergeCoverEntries,
   readCoverEntries,
+  readCoverIndex,
   readDesk,
 } from "../server/storage";
 import type { Reading } from "../lib/shelf";
@@ -94,7 +95,12 @@ const headers = {
   "x-desk": "1",
   "content-type": "application/json",
 };
-const read = () => GET(new Request(url, { headers }));
+const read = (revision?: string) =>
+  GET(
+    new Request(url, {
+      headers: { ...headers, ...(revision && { "If-None-Match": revision }) },
+    }),
+  );
 const post = (body: object, change: Record<string, string> = {}) =>
   POST(
     new Request(url, {
@@ -105,7 +111,21 @@ const post = (body: object, change: Record<string, string> = {}) =>
   );
 
 test("both read and write require desk access and same-origin requests", async () => {
+  const revision = (await read()).headers.get("etag")!;
   expect((await GET(new Request(url, { headers: { host } }))).status).toBe(403);
+  expect(
+    (
+      await GET(
+        new Request(url, {
+          headers: {
+            ...headers,
+            "If-None-Match": revision,
+            origin: "https://other.test",
+          },
+        }),
+      )
+    ).status,
+  ).toBe(403);
   expect(
     (await post({ action: "discover" }, { origin: "https://other.test" }))
       .status,
@@ -116,8 +136,84 @@ test("both read and write require desk access and same-origin requests", async (
   ).toBe(403);
   process.env = { NODE_ENV: "test" };
   expect((await read()).status).toBe(403);
+  expect((await read(revision)).status).toBe(403);
   expect((await post({ action: "discover" })).status).toBe(403);
   expect(requests).toHaveLength(0);
+});
+
+test("unchanged and empty indexes return a private, bodyless 304 until a cover changes", async () => {
+  const empty = await read();
+  const first = empty.headers.get("ETag")!;
+  expect(first).toMatch(/^"[^"]+"$/);
+  expect(await empty.json()).toEqual({ entries: [] });
+  expect((await read(first)).status).toBe(304);
+  await mergeCoverEntries([entry]);
+  const created = await read(first);
+  expect(created.status).toBe(200);
+  expect(await created.json()).toEqual({ entries: [entry] });
+  const second = created.headers.get("ETag")!;
+  expect(second).not.toBe(first);
+  for (const tag of [second, "W/" + second]) {
+    const same = await read(tag);
+    expect(same.status).toBe(304);
+    expect(same.body).toBeNull();
+    expect(same.headers.get("ETag")).toBe(second);
+    expect(same.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(same.headers.get("Vary")).toBe("Cookie");
+  }
+  const updated = { ...entry, cover: chosen, manual: true };
+  await mergeCoverEntries([updated]);
+  const latest = await read(second);
+  expect(latest.status).toBe(200);
+  expect(latest.headers.get("ETag")).not.toBe(second);
+  expect(await latest.json()).toEqual({ entries: [updated] });
+  expect((await readDesk()).record).toEqual(original);
+});
+
+test("invalid or multiple cover validators fall back to a full read", async () => {
+  await mergeCoverEntries([entry]);
+  const tag = (await read()).headers.get("ETag")!;
+  for (const invalid of [
+    "*",
+    tag + ", " + tag,
+    tag.slice(1, -1),
+    '"' + "x".repeat(201) + '"',
+  ]) {
+    const response = await read(invalid);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ entries: [entry] });
+  }
+});
+
+test("a matching cover validator skips the private Blob body in one conditional read", async () => {
+  const payload = Buffer.from(JSON.stringify({ exp: 4102444800 })).toString(
+    "base64url",
+  );
+  process.env = {
+    NODE_ENV: "test",
+    BLOB_STORE_ID: "fixture",
+    VERCEL_OIDC_TOKEN: `test.${payload}.stub`,
+  };
+  const store = offline.get("https://fixture.private.blob.vercel-storage.com");
+  const query = (revision: string) =>
+    store.intercept({
+      method: "GET",
+      path: "/workspace/book-covers.json?cache=0",
+      headers: { "accept-encoding": "identity", "if-none-match": revision },
+    });
+  const etag = '"latest"';
+  query('"previous"').reply(
+    200,
+    { version: "v1", document: [entry] },
+    { headers: { etag } },
+  );
+  expect(await readCoverIndex('"previous"')).toEqual({
+    etag,
+    entries: [entry],
+  });
+  query(etag).reply(304);
+  expect(await readCoverIndex(etag)).toBeNull();
+  offline.assertNoPendingInterceptors();
 });
 
 test("missing, retitled and non-book targets cannot trigger a lookup or cover write", async () => {

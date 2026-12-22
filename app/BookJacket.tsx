@@ -13,16 +13,22 @@ import { Search, Images } from "lucide-react";
 import { coverUrl, type BookCover, type CoverEntry } from "../lib/bookCovers";
 import type { Reading } from "../lib/shelf";
 import { BookPlaceholder } from "./BookPlaceholder";
+import { clearThumbnails, thumbnail, type Thumbnail } from "./thumbnailCache";
 import "./bookJacket.css";
 
 const endpoint = "/api/book-covers";
-async function request<T>(body?: object, signal?: AbortSignal): Promise<T> {
+// This is a single-owner desk. Keep the index in this page's memory only.
+// Sign-out reloads the page. Never persist book titles in browser storage.
+type Index = { entries: Map<string, CoverEntry>; tag?: string };
+let snapshot: Index | undefined;
+
+async function request<T>(body: object, signal?: AbortSignal): Promise<T> {
   const timeout = AbortSignal.timeout(22000);
   const res = await fetch(endpoint, {
-    method: body ? "POST" : "GET",
+    method: "POST",
     cache: "no-store",
     headers: { "x-desk": "1", "content-type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
+    body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!res.ok) throw Error("Cover lookup unavailable");
@@ -43,16 +49,22 @@ export function BookCovers({
   books: Reading[];
   children: ReactNode;
 }) {
-  const [entries, setEntries] = useState<Map<string, CoverEntry>>(
-    () => new Map(),
+  const [entries, setEntries] = useState<Map<string, CoverEntry>>(() =>
+    live && snapshot ? snapshot.entries : new Map(),
   );
   const [ready, setReady] = useState(false);
   const channel = useRef<BroadcastChannel | null>(null);
   const read = useRef<AbortController | null>(null);
   const accept = useCallback((entry: CoverEntry) => {
-    read.current?.abort();
-    setEntries((prev) => new Map(prev).set(entry.id, entry));
-    channel.current?.postMessage("updated");
+    const previous = snapshot?.entries.get(entry.id);
+    if (!entry.manual && previous?.manual && previous.title === entry.title)
+      return;
+    // A single entry isn't a complete snapshot. Revalidate from scratch
+    // next time so we also get changes made elsewhere during this write.
+    const entries = new Map(snapshot?.entries).set(entry.id, entry);
+    snapshot = { entries };
+    setEntries(entries);
+    if (entry.manual) channel.current?.postMessage("updated");
   }, []);
   const needIndex = live && books.length > 0;
   useEffect(() => {
@@ -62,12 +74,42 @@ export function BookCovers({
       read.current?.abort();
       const controller = (read.current = new AbortController());
       try {
-        const { entries } = await request<{ entries: CoverEntry[] }>(
-          undefined,
-          controller.signal,
-        );
-        if (!controller.signal.aborted) {
-          setEntries(new Map(entries.map((e) => [e.id, e])));
+        const before = snapshot;
+        const tag = before?.tag;
+        const response = await fetch(endpoint, {
+          cache: "no-store",
+          headers: { "x-desk": "1", ...(tag && { "If-None-Match": tag }) },
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(22000),
+          ]),
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 403 || response.status === 401) {
+          snapshot = undefined;
+          setEntries(new Map());
+          setReady(false);
+          void clearThumbnails();
+          return;
+        }
+        if (!response.ok && response.status !== 304) return;
+        const data: { entries: CoverEntry[] } | null =
+          response.status === 304 ? null : await response.json();
+        if (controller.signal.aborted) return;
+        // A selection can finish before even the first index read. Repeat
+        // that read to keep the selection and fill in the rest of the shelf.
+        if (snapshot !== before) {
+          void refresh();
+          return;
+        }
+        if (data) {
+          snapshot = {
+            entries: new Map(data.entries.map((e) => [e.id, e])),
+            tag: response.headers.get("ETag") ?? undefined,
+          };
+        }
+        if (snapshot) {
+          setEntries(snapshot.entries);
           setReady(true);
         }
       } catch {
@@ -118,11 +160,7 @@ export function BookCovers({
           entry.id === id &&
           entry.title === title
         )
-          setEntries((prev) =>
-            prev.get(entry.id)?.manual && prev.get(entry.id)?.title === title
-              ? prev
-              : new Map(prev).set(entry.id, entry),
-          );
+          accept(entry);
       } catch {
         if (++attempts < 4) schedule();
       }
@@ -136,7 +174,7 @@ export function BookCovers({
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("online", schedule);
     };
-  }, [live, ready, id, title]);
+  }, [live, ready, id, title, accept]);
   const value = useMemo(
     () => ({ entries, accept, live }),
     [entries, accept, live],
@@ -150,31 +188,81 @@ function useCover(item: Reading) {
 }
 export function BookJacket({ item }: { item: Reading }) {
   const cover = useCover(item);
-  const url = cover && coverUrl(cover);
-  const [loaded, setLoaded] = useState("");
-  const [failed, setFailed] = useState("");
+  const url = cover ? coverUrl(cover) : undefined;
   return (
     <span className="bj-jacket" aria-hidden="true">
-      {(!url || loaded !== url) && <BookPlaceholder title={item.title} />}
-      {url && url !== failed && (
+      {url ? (
+        <JacketImage
+          key={url}
+          url={url}
+          title={item.title}
+          cache={cover?.source === "openlibrary"}
+        />
+      ) : (
+        <BookPlaceholder title={item.title} />
+      )}
+    </span>
+  );
+}
+
+function JacketImage({
+  url,
+  title,
+  cache,
+}: {
+  url: string;
+  title: string;
+  cache: boolean;
+}) {
+  const [src, setSrc] = useState(cache ? undefined : url);
+  const [loaded, setLoaded] = useState(false);
+  const result = useRef<Thumbnail | undefined>(undefined);
+  useEffect(() => {
+    if (!cache) return;
+    let closed = false;
+    let objectUrl: string | undefined;
+    // A missing Cache API, denied storage or CORS must never prevent a
+    // normal image load. A confirmed 404 can keep its illustration.
+    void thumbnail(url)
+      .then((image) => {
+        if (closed || image === "missing") return;
+        result.current = image;
+        if (image) objectUrl = URL.createObjectURL(image.blob);
+        setSrc(objectUrl ?? url);
+      })
+      .catch(() => {
+        if (!closed) setSrc(url);
+      });
+    return () => {
+      closed = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [cache, url]);
+  function failed() {
+    result.current?.failed?.();
+    setLoaded(false);
+    setSrc(undefined);
+  }
+  return (
+    <>
+      {!loaded && <BookPlaceholder title={title} />}
+      {src && (
         <img
-          src={url}
+          src={src}
           alt=""
           referrerPolicy="no-referrer"
           loading="lazy"
           decoding="async"
-          style={{ opacity: loaded === url ? 1 : 0 }}
+          style={{ opacity: loaded ? 1 : 0 }}
           onLoad={(e) => {
-            if (e.currentTarget.naturalWidth > 8) setLoaded(url);
-            else setFailed(url);
+            if (e.currentTarget.naturalWidth <= 8) return failed();
+            setLoaded(true);
+            result.current?.loaded?.();
           }}
-          onError={() => {
-            setLoaded("");
-            setFailed(url);
-          }}
+          onError={failed}
         />
       )}
-    </span>
+    </>
   );
 }
 

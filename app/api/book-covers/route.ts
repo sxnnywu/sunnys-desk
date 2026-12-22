@@ -3,6 +3,7 @@ import { authorized, json, sameOrigin } from "../../../server/access";
 import {
   readDesk,
   readCoverEntries,
+  readCoverIndex,
   mergeCoverEntries,
 } from "../../../server/storage";
 import {
@@ -19,7 +20,24 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   if (!sameOrigin(req) || !(await authorized())) return json({}, 403);
   try {
-    return json({ entries: await readCoverEntries() });
+    // Accept one validator from the in-memory cache, even if a proxy marked
+    // it weak during compression. Never forward a wildcard or list to Blob.
+    const revision = req.headers
+      .get("If-None-Match")
+      ?.match(/^(?:W\/)?("[^"\s,]{1,200}")$/)?.[1];
+    const index = await readCoverIndex(revision);
+    if (!index)
+      return new Response(null, {
+        status: 304,
+        headers: {
+          "Cache-Control": "private, no-store",
+          Vary: "Cookie",
+          ETag: revision!,
+        },
+      });
+    const response = json({ entries: index.entries });
+    response.headers.set("ETag", index.etag);
+    return response;
   } catch {
     return json({}, 503);
   }

@@ -29,6 +29,8 @@ Saving or renaming a book from the dashboard or MCP starts a background title se
 
 Cover IDs and manual choices live in a separate private `workspace/book-covers.json` file. Cover updates leave the planner version and undo history intact. Unmatched books use illustrated covers. Open a book and choose **Change cover** to pick another edition.
 
+The open tab keeps the index in memory and checks its ETag when Books reopens. Expanded grids request covers near the visible rows. The browser keeps up to 96 recently loaded Open Library thumbnails for up to three hours, subject to provider cache headers. Signing out clears this cache. Google Books uses the browser’s normal HTTP cache.
+
 ## Scheduling engine
 
 Fixed events stay put during automatic planning. Manual edits can override a single occurrence. Nested routines share their parent’s time.

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { searchShelf, type Patch, type Reading } from "../lib/shelf";
 import { BookCoverPicker, BookJacket } from "./BookJacket";
+import { BookPlaceholder } from "./BookPlaceholder";
 import "./bookshelf.css";
 
 type Props = {
@@ -73,23 +74,63 @@ function BookStack() {
   );
 }
 
+// Share one observer across a dialog, including later pages and search results.
+// Native image lazy loading alone can fetch several screens past the viewport.
+function createGridObserver() {
+  let observer: IntersectionObserver;
+  const pending = new Map<Element, () => void>();
+  return (button: Element, load: () => void) => {
+    if (typeof IntersectionObserver === "undefined") {
+      load();
+      return;
+    }
+    observer ??= new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries)
+          if (isIntersecting) pending.get(target)?.();
+      },
+      { root: button.closest("dialog"), rootMargin: "150px 0px" },
+    );
+    pending.set(button, load);
+    observer.observe(button);
+    return () => {
+      observer.unobserve(button);
+      pending.delete(button);
+    };
+  };
+}
+
 function Volume({
   item,
   open,
+  observe,
   children,
 }: {
   item: Reading;
   open: () => void;
+  observe?: ReturnType<typeof createGridObserver>;
   children?: ReactNode;
 }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [ready, setReady] = useState(!observe);
+  useEffect(() => {
+    if (observe && !ready) return observe(ref.current!, () => setReady(true));
+  }, [observe, ready]);
   return (
     <button
+      ref={ref}
       className="bs-volume"
       aria-label={item.title}
       title={item.title}
       onClick={open}
     >
-      <BookJacket item={item} />
+      {ready ? (
+        <BookJacket item={item} />
+      ) : (
+        <span className="bj-jacket" aria-hidden="true">
+          <BookPlaceholder title={item.title} />
+        </span>
+      )}
       {children}
     </button>
   );
@@ -115,7 +156,9 @@ function BookRail({
   add: () => void;
 }) {
   const strip = useRef<HTMLDivElement>(null);
-  const [columns, setColumns] = useState(7);
+  // Begin with only the four shared slots. A warm index can start downloads
+  // before we measure the actual desk width, including the phone preview.
+  const [columns, setColumns] = useState(4);
   useLayoutEffect(() => {
     if (rail !== "tbr") return;
     const desk = strip.current!.closest(".desk") ?? document.documentElement;
@@ -358,6 +401,7 @@ function BrowseBooks({
 }) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(35);
+  const observe = useMemo(createGridObserver, []);
   const results = useMemo(
     () =>
       view === "search" ? searchShelf(items, { status: "All", query }) : items,
@@ -386,7 +430,12 @@ function BrowseBooks({
       {results.length === 0 && <p>No matching books.</p>}
       <div className="bs-grid">
         {results.slice(0, limit).map((item) => (
-          <Volume key={item.id} item={item} open={() => select(item.id)}>
+          <Volume
+            key={item.id}
+            item={item}
+            open={() => select(item.id)}
+            observe={observe}
+          >
             {view === "search" && (
               <span className="bs-status">{item.status}</span>
             )}
