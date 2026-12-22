@@ -533,6 +533,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
   const [changedStyle, setChangedStyle] = useState("");
   const [phone, setPhone] = useState(false);
   const [styling, setStyling] = useState(false);
+  const pageKey = live ? "sunnys-desk:page" : "sunnys-desk:demo-page";
   const [page, setPage] = useState<Page>("Planner");
   const [date, setDate] = useState(TODAY);
   const [weekTab, tab] = useState(false);
@@ -686,6 +687,21 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     );
     lastToday.current = initialClock.today;
     setDate(initialClock.today);
+    const params = new URLSearchParams(window.location.search);
+    // Restore before the first visible render. Planner-specific links still
+    // open the planner, even when another section was active in this tab.
+    if (
+      !["mode", "editor", "theme", "style", "gallery"].some((key) =>
+        params.has(key),
+      )
+    ) {
+      try {
+        const saved = sessionStorage.getItem(pageKey);
+        if (saved && Object.hasOwn(pages, saved)) setPage(saved as Page);
+      } catch {
+        // Browser storage is optional.
+      }
+    }
     try {
       const stored =
         connection?.document ?? JSON.parse(localStorage.getItem(key) ?? "null");
@@ -707,7 +723,6 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
         });
         setPrefs(stored.prefs);
       }
-      const params = new URLSearchParams(window.location.search);
       if (params.size)
         queueMicrotask(() =>
           history.replaceState(null, "", window.location.pathname),
@@ -769,6 +784,14 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
     } catch {}
     setReady(true);
   }, []);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    try {
+      sessionStorage.setItem(pageKey, page);
+    } catch {
+      // Navigation still works with storage disabled.
+    }
+  }, [ready, pageKey, page]);
   useEffect(() => {
     if (!live || !ready || data.schedule?.mode === "manual") return;
     function detect() {
@@ -2131,6 +2154,7 @@ function Desk({ connection }: { connection: Connection<Workspace> | null }) {
                             ].map((s) => "sunnys-desk:" + s),
                           ])
                             localStorage.removeItem(k);
+                          sessionStorage.removeItem(pageKey);
                         } catch {}
                         location.reload();
                       }}

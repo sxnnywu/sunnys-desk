@@ -102,18 +102,23 @@ export function DeskGate<T>({
   const [problem, fail] = useState("");
   useEffect(() => {
     const params = new URL(location.href).searchParams;
-    if (params.get("demo") === "1") sessionStorage.setItem("desk-demo", "1");
-    if (params.get("live") === "1") sessionStorage.removeItem("desk-demo");
-    const demo =
-      sessionStorage.getItem("desk-demo") === "1" ||
-      (params.get("live") !== "1" &&
-        localStorage.getItem("desk-fixture") === "demo");
-    if (
-      demo &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
-    ) {
-      setEntry(null);
-      return;
+    if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      const live = params.get("live") === "1";
+      let demo = !live && params.get("demo") === "1";
+      try {
+        if (live) sessionStorage.removeItem("desk-demo");
+        else if (demo) sessionStorage.setItem("desk-demo", "1");
+        else
+          demo =
+            sessionStorage.getItem("desk-demo") === "1" ||
+            localStorage.getItem("desk-fixture") === "demo";
+      } catch {
+        // A blocked storage API must not prevent a live desk from opening.
+      }
+      if (demo) {
+        setEntry(null);
+        return;
+      }
     }
     const controller = new AbortController();
     fetch("/api/desk", {
